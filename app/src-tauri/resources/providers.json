@@ -354,6 +354,25 @@
     }
   },
   {
+    "id": "docker-model-runner",
+    "name": "Docker Model Runner",
+    "icon": "docker-model-runner",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:12434/engines/v1",
+    "key_required": false,
+    "docs_url": "https://docs.docker.com/ai/model-runner/api-reference/",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "Docker's docs list http://localhost:12434/engines/v1 as the base URL for OpenAI SDKs and clients. Host TCP access must be enabled in Docker Model Runner settings first. No API key: the docs say the Authorization header is ignored.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
     "id": "edenai",
     "name": "Eden AI",
     "icon": "edenai",
@@ -440,6 +459,25 @@
     "quirks": {
       "ratelimit_headers": "none",
       "images": "native"
+    }
+  },
+  {
+    "id": "gpt4all",
+    "name": "GPT4All",
+    "icon": "gpt4all",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:4891/v1",
+    "key_required": false,
+    "docs_url": "https://docs.gpt4all.io/gpt4all_api_server/home.html",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "GPT4All's local API server listens on port 4891 by default (configurable as API Server Port) with base URL http://localhost:4891/v1. You must enable it in the GPT4All app settings first. The docs mention no authentication.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
     }
   },
   {
@@ -600,6 +638,25 @@
     }
   },
   {
+    "id": "jan",
+    "name": "Jan",
+    "icon": "jan",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:1337/v1",
+    "key_required": false,
+    "docs_url": "https://docs.jan.ai/desktop/api-server",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "Jan's local API server defaults to 127.0.0.1 port 1337 with base path /v1, and you must start the server in Jan first. An API key is optional: leave the key field empty in Jan to disable authentication, otherwise save the key here.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
     "id": "kilo",
     "name": "Kilo Gateway",
     "icon": "kilo",
@@ -624,6 +681,45 @@
     }
   },
   {
+    "id": "koboldcpp",
+    "name": "KoboldCpp",
+    "icon": "koboldcpp",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:5001/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/LostRuins/koboldcpp/blob/concedo/README.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "KoboldCpp serves on port 5001 by default; its OpenAI-compatible API is at http://localhost:5001/v1. The --password launch flag requires clients to send an API key: save it as this provider's key if you set one.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "lemonade",
+    "name": "Lemonade Server (AMD)",
+    "icon": "lemonade",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:13305/v1",
+    "key_required": false,
+    "key_env": "LEMONADE_API_KEY",
+    "docs_url": "https://github.com/lemonade-sdk/lemonade/blob/main/README.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "The Lemonade README documents http://localhost:13305/v1 as the OpenAI-compatible base URL (some examples there use /api/v1, which is also documented). Optional LEMONADE_API_KEY on the server (sent as a bearer token): save it as this provider's key if you set one.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
     "id": "litellm",
     "name": "LiteLLM Proxy",
     "icon": "litellm",
@@ -639,6 +735,84 @@
     "tags": [
       "local",
       "router"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "llamacpp",
+    "name": "llama.cpp (llama-server)",
+    "icon": "llamacpp",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:9931/v1",
+    "key_required": false,
+    "key_env": "LLAMA_API_KEY",
+    "docs_url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "llama-server's current README documents 127.0.0.1:9931 as the default (--port, env LLAMA_ARG_PORT); older releases and many Docker examples use 8080, so change the base URL if yours differs. Optional --api-key (env LLAMA_API_KEY): save it as this provider's key if you set one.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "llamafile",
+    "name": "llamafile",
+    "icon": "llamafile",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:8080/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/mozilla-ai/llamafile/blob/main/docs/api.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "In server mode llamafile's default base address is http://127.0.0.1:8080 with OpenAI-compatible APIs under /v1 (inherited from llama-server). Optional --api-key or --api-key-file: save it as this provider's key if you set one. Port 8080 is also used by LocalAI and MLX server.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "lmstudio",
+    "name": "LM Studio",
+    "icon": "lmstudio",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:1234/v1",
+    "key_required": false,
+    "docs_url": "https://lmstudio.ai/docs/developer/openai-compat",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "LM Studio's OpenAI-compatible docs use http://localhost:1234/v1 (port 1234). Authentication is off by default and can be enabled under Developers > Server Settings; if you enable it, save the token as this provider's key. The docs do not call 1234 the default, so change the base URL if you changed the server port.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "localai",
+    "name": "LocalAI",
+    "icon": "localai",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:8080/v1",
+    "key_required": false,
+    "key_env": "LOCALAI_API_KEY",
+    "docs_url": "https://github.com/mudler/LocalAI/blob/master/docs/content/start/quickstart.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "LocalAI listens on port 8080 and serves the OpenAI-compatible API under /v1; authentication is off by default. Optional LOCALAI_API_KEY on the server: save it as this provider's key if you set one. Port 8080 is also used by llamafile.",
+    "region": "Local",
+    "tags": [
+      "local"
     ],
     "quirks": {
       "ratelimit_headers": "none"
@@ -726,6 +900,25 @@
       }
     ],
     "catalog_id": "mistral",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "mlx-lm",
+    "name": "MLX server (macOS)",
+    "icon": "mlx-lm",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:8080/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "`mlx_lm.server` starts on port 8080 of localhost and serves /v1/chat/completions and /v1/models. macOS (Apple silicon) only, and untested in LampCode. The documentation mentions no authentication. Port 8080 is also used by llamafile and LocalAI.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
     "quirks": {
       "ratelimit_headers": "none"
     }
@@ -1151,6 +1344,25 @@
     "catalog_id": "scaleway"
   },
   {
+    "id": "sglang",
+    "name": "SGLang",
+    "icon": "sglang",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:30000/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/server_arguments.mdx",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "`python -m sglang.launch_server` defaults to host 127.0.0.1 and port 30000, with the OpenAI-compatible API under /v1. Optional --api-key (default none): save it as this provider's key if you set one.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
     "id": "siliconflow",
     "name": "SiliconFlow",
     "icon": "siliconflow",
@@ -1200,6 +1412,44 @@
       }
     ],
     "catalog_id": "stepfun-ai",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "tabbyapi",
+    "name": "TabbyAPI (ExLlama)",
+    "icon": "tabbyapi",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:5000/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/theroyallab/tabbyAPI/blob/main/config_sample.yml",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "TabbyAPI's config_sample.yml sets host 127.0.0.1 and port 5000, and it serves OpenAI-compatible routes under /v1. Unlike most local servers, token authentication is ON by default (disable_auth: false): save the key from TabbyAPI's api_tokens.yml as this provider's key. Port 5000 is also used by text-generation-webui.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "textgen-webui",
+    "name": "text-generation-webui",
+    "icon": "textgen-webui",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:5000/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/oobabooga/text-generation-webui/blob/main/docs/12%20-%20OpenAI%20API.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "The OpenAI-compatible API is off until you start the UI with --api. It then serves http://127.0.0.1:5000/v1 (change with --api-port or OPENEDAI_PORT). Optional --api-key: save it as this provider's key if you set one. Port 5000 is also used by TabbyAPI.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
     "quirks": {
       "ratelimit_headers": "none"
     }
@@ -1322,6 +1572,26 @@
         "required": true
       }
     ]
+  },
+  {
+    "id": "vllm",
+    "name": "vLLM",
+    "icon": "vllm",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:8000/v1",
+    "key_required": false,
+    "key_env": "VLLM_API_KEY",
+    "docs_url": "https://docs.vllm.ai/en/latest/cli/serve/",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "`vllm serve` listens on port 8000 by default and serves the OpenAI-compatible API under /v1. Optional --api-key (env VLLM_API_KEY): save it as this provider's key if you set one.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
   },
   {
     "id": "xai",

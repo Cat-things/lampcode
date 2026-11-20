@@ -1,0 +1,20 @@
+{
+  "id": "lemonade",
+  "name": "Lemonade Server (AMD)",
+  "icon": "lemonade",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:13305/v1",
+  "key_required": false,
+  "key_env": "LEMONADE_API_KEY",
+  "docs_url": "https://github.com/lemonade-sdk/lemonade/blob/main/README.md",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "The Lemonade README documents http://localhost:13305/v1 as the OpenAI-compatible base URL (some examples there use /api/v1, which is also documented). Optional LEMONADE_API_KEY on the server (sent as a bearer token): save it as this provider's key if you set one.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

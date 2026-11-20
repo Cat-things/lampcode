@@ -1,0 +1,20 @@
+{
+  "id": "vllm",
+  "name": "vLLM",
+  "icon": "vllm",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:8000/v1",
+  "key_required": false,
+  "key_env": "VLLM_API_KEY",
+  "docs_url": "https://docs.vllm.ai/en/latest/cli/serve/",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "`vllm serve` listens on port 8000 by default and serves the OpenAI-compatible API under /v1. Optional --api-key (env VLLM_API_KEY): save it as this provider's key if you set one.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

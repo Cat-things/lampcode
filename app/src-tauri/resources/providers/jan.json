@@ -1,0 +1,19 @@
+{
+  "id": "jan",
+  "name": "Jan",
+  "icon": "jan",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:1337/v1",
+  "key_required": false,
+  "docs_url": "https://docs.jan.ai/desktop/api-server",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "Jan's local API server defaults to 127.0.0.1 port 1337 with base path /v1, and you must start the server in Jan first. An API key is optional: leave the key field empty in Jan to disable authentication, otherwise save the key here.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

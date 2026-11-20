@@ -394,7 +394,6 @@ Task 2.6 batch 5 (checked 2026-11-20): shipped Kilo Gateway, OpenCode Zen, Reque
 ## Out of scope / deferred
 
 - macOS builds: nice-to-have; code stays portable, but no signing/notarization or CI for it.
-- MLX server preset: only meaningful on macOS, included as a preset but untested.
 - **Bedrock credential sources beyond env, saved key and the shared credentials file**: SSO, IMDS / container credentials, `credential_process` and assume-role profiles are out of scope. They need extra HTTP calls (outside the host allowlist) or external programs. Users on SSO can export short-lived keys into `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`.
 - **Azure Microsoft Entra ID sign-in** (device code via `azure_identity`): not shipped, key only (`api-key` header). `azure_identity` depends on `azure_core`, which brings its own HTTP client that would bypass `GuardedClient`, plus an optional OpenSSL dependency. Revisit with a hand-written device-code flow through the guarded client.
 - **Bedrock model list**: `ListFoundationModels` does not return cross-region inference profile ids (for example `us.anthropic...`). Those can be typed by hand; `ListInferenceProfiles` is a possible follow-up.

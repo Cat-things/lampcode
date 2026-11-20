@@ -1,0 +1,19 @@
+{
+  "id": "llamafile",
+  "name": "llamafile",
+  "icon": "llamafile",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:8080/v1",
+  "key_required": false,
+  "docs_url": "https://github.com/mozilla-ai/llamafile/blob/main/docs/api.md",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "In server mode llamafile's default base address is http://127.0.0.1:8080 with OpenAI-compatible APIs under /v1 (inherited from llama-server). Optional --api-key or --api-key-file: save it as this provider's key if you set one. Port 8080 is also used by LocalAI and MLX server.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

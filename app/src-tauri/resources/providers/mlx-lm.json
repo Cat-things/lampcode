@@ -1,0 +1,19 @@
+{
+  "id": "mlx-lm",
+  "name": "MLX server (macOS)",
+  "icon": "mlx-lm",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:8080/v1",
+  "key_required": false,
+  "docs_url": "https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "`mlx_lm.server` starts on port 8080 of localhost and serves /v1/chat/completions and /v1/models. macOS (Apple silicon) only, and untested in LampCode. The documentation mentions no authentication. Port 8080 is also used by llamafile and LocalAI.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

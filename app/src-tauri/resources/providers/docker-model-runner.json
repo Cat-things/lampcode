@@ -1,0 +1,19 @@
+{
+  "id": "docker-model-runner",
+  "name": "Docker Model Runner",
+  "icon": "docker-model-runner",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:12434/engines/v1",
+  "key_required": false,
+  "docs_url": "https://docs.docker.com/ai/model-runner/api-reference/",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "Docker's docs list http://localhost:12434/engines/v1 as the base URL for OpenAI SDKs and clients. Host TCP access must be enabled in Docker Model Runner settings first. No API key: the docs say the Authorization header is ignored.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}
