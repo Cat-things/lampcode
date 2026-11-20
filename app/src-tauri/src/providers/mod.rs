@@ -2,6 +2,7 @@
 //! stream of [`ChatEvent`]s; presets add per-provider quirks on top.
 
 pub mod adapters;
+pub mod aws_creds;
 pub mod catalog;
 pub mod creds;
 pub mod hub;

@@ -84,7 +84,9 @@ export type KeyPreview = {
 	masked: string,
 };
 
-export type KeySource = "Env" | "Keychain" | "AgeFile";
+export type KeySource = "Env" | "Keychain" | "AgeFile" | 
+/**  A named profile in the shared AWS credentials file (Bedrock only). */
+"Profile";
 
 export type KeyState = 
 /**  Local provider, no key needed. */

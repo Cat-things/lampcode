@@ -44,6 +44,7 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 chrono = { version = "0.4.45", default-features = false, features = ["serde", "std", "clock"] }
 uuid = { version = "1.29.3", features = ["v4"] }
 tauri-plugin-dialog = "2.8.4"
+aws-lc-rs = "1.19.0"
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 
 
@@ -56,7 +57,6 @@ panic = "abort"
 strip = true
 
 [dev-dependencies]
-aws-lc-rs = "1.19.0"
 axum = "0.8.9"
 base64 = "0.23.1"
 tempfile = "3"

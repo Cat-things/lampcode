@@ -14,6 +14,8 @@ pub enum KeySource {
     Env,
     Keychain,
     AgeFile,
+    /// A named profile in the shared AWS credentials file (Bedrock only).
+    Profile,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -314,6 +316,11 @@ impl KeyStore {
         }
         // A locked, existing age file returns Locked: the UI asks to unlock first.
         self.age.delete(provider_id)
+    }
+
+    /// Where the saved key for this provider lives, without reading its value out.
+    pub fn source(&self, provider_id: &str) -> Result<Option<KeySource>, KeyError> {
+        Ok(self.resolve(provider_id)?.map(|(_, source)| source))
     }
 
     pub fn preview(&self, provider_id: &str) -> Result<Option<KeyPreview>, KeyError> {

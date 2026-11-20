@@ -2,12 +2,16 @@
 //! machine (both unit tested), wired to HTTP through the guarded client.
 
 pub mod anthropic;
+pub mod azure;
+pub mod bedrock;
 pub mod cohere;
+pub mod eventstream;
 pub mod gemini;
 mod google;
 pub mod ollama;
 pub mod openai_chat;
 pub mod openai_responses;
+pub mod sigv4;
 pub mod vertex;
 
 use super::{ChatEvent, EventStream, Preset, Protocol, Provider, ProviderError, ratelimit};
@@ -69,6 +73,15 @@ impl Endpoint {
         }
     }
 
+    /// Add the credential header the provider's protocol expects: `api-key`
+    /// for Azure, `Authorization: Bearer` for everything else that uses this.
+    pub fn auth(&self, h: &mut HeaderMap) {
+        match self.preset.protocol {
+            Protocol::Azure => azure::apply_key(self, h),
+            _ => self.bearer(h),
+        }
+    }
+
     pub fn require_key(&self) -> Result<(), ProviderError> {
         if self.preset.key_required && self.key.is_none() {
             return Err(ProviderError::NoKey(self.preset.name.clone()));
@@ -86,16 +99,8 @@ pub fn build(endpoint: Endpoint) -> Result<Box<dyn Provider>, ProviderError> {
         Protocol::Ollama => Box::new(ollama::Ollama(endpoint)),
         Protocol::Gemini => Box::new(gemini::Gemini(endpoint)),
         Protocol::Vertex => Box::new(vertex::Vertex::new(endpoint)?),
-        // These adapters land later in milestone 2.5.
-        p @ (Protocol::Bedrock | Protocol::Azure) => {
-            let name = serde_json::to_value(p)
-                .ok()
-                .and_then(|v| v.as_str().map(String::from))
-                .unwrap_or_default();
-            return Err(ProviderError::Other(format!(
-                "the {name} protocol is not supported by this build yet"
-            )));
-        }
+        Protocol::Bedrock => Box::new(bedrock::Bedrock::new(endpoint)?),
+        Protocol::Azure => Box::new(azure::Azure::new(endpoint)?),
         Protocol::OpenaiResponses => Box::new(openai_responses::OpenAiResponses(endpoint)),
         Protocol::Cohere => Box::new(cohere::Cohere(endpoint)),
     })
@@ -236,14 +241,6 @@ mod tests {
     }
 
     #[test]
-    fn protocols_without_an_adapter_yet_name_themselves() {
-        for p in ["bedrock", "azure"] {
-            let err = build(endpoint(p)).err().expect("no adapter yet");
-            assert!(matches!(&err, ProviderError::Other(m) if m.contains(p)), "{err}");
-        }
-    }
-
-    #[test]
     fn protocols_with_an_adapter_build() {
         for p in [
             "openai_chat",
@@ -254,6 +251,41 @@ mod tests {
             "cohere",
         ] {
             assert!(build(endpoint(p)).is_ok(), "{p}");
+        }
+    }
+
+    #[test]
+    fn every_protocol_has_an_adapter() {
+        use crate::providers::Protocol::*;
+        // Exhaustive on purpose: a new protocol must be wired into `build`.
+        for p in [
+            OpenaiChat,
+            Anthropic,
+            Ollama,
+            OpenaiResponses,
+            Gemini,
+            Vertex,
+            Bedrock,
+            Azure,
+            Cohere,
+            Cloudflare,
+        ] {
+            let name = serde_json::to_value(p).unwrap();
+            let mut ep = endpoint(name.as_str().unwrap());
+            // Credentials and region shapes that the multi-part protocols need.
+            match p {
+                Bedrock => {
+                    ep.base_url = "https://bedrock-runtime.us-east-1.amazonaws.com".into();
+                    ep.key = Some(Arc::new(SecretString::from(
+                        r#"{"access_key_id":"AKIDEXAMPLE","secret_access_key":"x"}"#,
+                    )));
+                }
+                Azure => ep.key = Some(Arc::new(SecretString::from("k"))),
+                Vertex => continue, // needs a real service account, covered in providers_google.rs
+                _ => {}
+            }
+            let r = build(ep);
+            assert!(r.is_ok(), "{name}: {:?}", r.err());
         }
     }
 }

@@ -20,6 +20,12 @@ pub enum Reply {
         delay_ms: u64,
         headers: Vec<(&'static str, String)>,
     },
+    /// Stream these raw binary chunks (for example event stream frames).
+    Bytes {
+        content_type: &'static str,
+        chunks: Vec<Vec<u8>>,
+        delay_ms: u64,
+    },
     /// A plain response.
     Status {
         status: u16,
@@ -143,6 +149,24 @@ async fn handle(
                 b = b.header(k, v);
             }
             b.body(Body::from_stream(s)).unwrap()
+        }
+        Reply::Bytes {
+            content_type,
+            chunks,
+            delay_ms,
+        } => {
+            let s = futures_util::stream::unfold(chunks.into_iter(), move |mut it| async move {
+                let c = it.next()?;
+                if delay_ms > 0 {
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                }
+                Some((Ok::<_, std::io::Error>(Bytes::from(c)), it))
+            });
+            Response::builder()
+                .status(200)
+                .header("content-type", content_type)
+                .body(Body::from_stream(s))
+                .unwrap()
         }
         Reply::Stall { chunks } => {
             let first = futures_util::stream::iter(chunks.into_iter().map(|c| Ok::<_, std::io::Error>(Bytes::from(c))));

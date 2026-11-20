@@ -260,7 +260,7 @@ impl Provider for OpenAiChat {
         let q = &e.preset.quirks;
         let body = build_body(&req, q);
         let mut headers = e.base_headers();
-        e.bearer(&mut headers);
+        e.auth(&mut headers);
         let rb = e
             .client
             .request(reqwest::Method::POST, &e.url("chat/completions"))
@@ -284,7 +284,7 @@ impl Provider for OpenAiChat {
         let e = &self.0;
         e.require_key()?;
         let mut headers = e.base_headers();
-        e.bearer(&mut headers);
+        e.auth(&mut headers);
         let rb = e
             .client
             .request(reqwest::Method::GET, &e.url("models"))

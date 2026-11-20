@@ -99,6 +99,27 @@ impl AwsCreds {
         })
     }
 
+    pub fn new(access_key_id: String, secret_access_key: String, session_token: Option<String>) -> Self {
+        Self {
+            access_key_id: SecretString::from(access_key_id),
+            secret_access_key: SecretString::from(secret_access_key),
+            session_token: session_token.map(SecretString::from),
+        }
+    }
+
+    /// The same JSON document `parse` reads, for handing resolved credentials
+    /// to an adapter through the endpoint's single key slot.
+    pub fn to_secret_json(&self) -> SecretString {
+        let mut v = serde_json::json!({
+            "access_key_id": self.access_key_id(),
+            "secret_access_key": self.secret_access_key(),
+        });
+        if let Some(t) = self.session_token() {
+            v["session_token"] = t.into();
+        }
+        SecretString::from(v.to_string())
+    }
+
     pub fn access_key_id(&self) -> &str {
         self.access_key_id.expose_secret()
     }

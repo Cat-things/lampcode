@@ -3,15 +3,19 @@
 //! outbound allowlist: only configured, enabled providers are reachable.
 
 use super::adapters::{self, Endpoint};
+use super::aws_creds::{self, ChainError};
 use super::catalog::Catalog;
 use super::preset::{FreeTier, Origin, ParamSpec, Preset, PresetRegistry, Protocol, Tag};
 use super::{Provider, ProviderError, RateLimitInfo};
-use crate::security::keys::{KeyError, KeyPreview, KeyStore};
+use crate::security::keys::{KeyError, KeyPreview, KeySource, KeyStore};
 use crate::security::net::{Allowlist, GuardedClient};
+use age::secrecy::ExposeSecret;
 use serde::Serialize;
 use specta::Type;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, RwLock};
+
+type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub const ALLOW_SOURCE: &str = "configured provider";
 
@@ -58,6 +62,8 @@ pub struct Hub {
     ratelimits: Mutex<HashMap<String, RateLimitInfo>>,
     /// Non-secret URL params per provider id (a mirror of the app settings).
     params: RwLock<BTreeMap<String, BTreeMap<String, String>>>,
+    /// Environment lookup for the AWS credential chain (replaceable in tests).
+    env: EnvLookup,
 }
 
 impl Hub {
@@ -68,7 +74,14 @@ impl Hub {
             client: GuardedClient::new(allowlist),
             ratelimits: Mutex::new(HashMap::new()),
             params: RwLock::new(BTreeMap::new()),
+            env: Arc::new(|name| std::env::var(name).ok()),
         }
+    }
+
+    /// Use this environment instead of the process one (tests).
+    pub fn with_env(mut self, env: EnvLookup) -> Self {
+        self.env = env;
+        self
     }
 
     /// Replace the URL param values. Call before `refresh_allowlist`.
@@ -95,15 +108,53 @@ impl Hub {
     /// Tell the key store which env var overrides each provider's key.
     pub fn register_env_vars(&self, keys: &KeyStore) {
         for p in self.registry.read().unwrap().all() {
+            // Bedrock's env vars are read by the AWS credential chain, which
+            // needs the whole set; the key store must not mistake the access
+            // key id alone for the provider's saved secret.
+            if p.protocol == Protocol::Bedrock {
+                continue;
+            }
             if let Some(var) = &p.key_env {
                 keys.register_env_var(&p.id, var);
             }
         }
     }
 
-    fn key_state(p: &Preset, keys: &KeyStore) -> KeyState {
+    /// Resolve Bedrock credentials: env, then the saved key, then the shared
+    /// credentials file (see `aws_creds`).
+    fn aws_resolve(&self, p: &Preset, keys: &KeyStore) -> Result<Option<aws_creds::Resolved>, ChainError> {
+        let mut saved = || match keys.get(&p.id) {
+            Ok(Some(k)) => Ok(Some(k.expose_secret().to_string())),
+            Ok(None) => Ok(None),
+            Err(KeyError::Locked) => Err(ChainError::Locked),
+            Err(e) => Err(ChainError::Invalid(
+                crate::security::redact(&e.to_string()).into_owned(),
+            )),
+        };
+        aws_creds::resolve(&*self.env, &mut saved)
+    }
+
+    fn key_state(&self, p: &Preset, keys: &KeyStore) -> KeyState {
         if !p.key_required {
             return KeyState::NotNeeded;
+        }
+        if p.protocol == Protocol::Bedrock {
+            return match self.aws_resolve(p, keys) {
+                Ok(Some(r)) => {
+                    let source = match &r.source {
+                        aws_creds::Source::Env => KeySource::Env,
+                        aws_creds::Source::Profile(_) => KeySource::Profile,
+                        aws_creds::Source::Saved => keys.source(&p.id).ok().flatten().unwrap_or(KeySource::Keychain),
+                    };
+                    KeyState::Set(KeyPreview {
+                        source,
+                        masked: r.describe(),
+                    })
+                }
+                Ok(None) => KeyState::Missing,
+                Err(ChainError::Locked) => KeyState::Locked,
+                Err(ChainError::Invalid(m)) => KeyState::Error(crate::security::redact(&m).into_owned()),
+            };
         }
         match keys.preview(&p.id) {
             Ok(Some(k)) => KeyState::Set(k),
@@ -117,7 +168,7 @@ impl Hub {
         let reg = self.registry.read().unwrap();
         reg.all()
             .map(|p| {
-                let key = Self::key_state(p, keys);
+                let key = self.key_state(p, keys);
                 let params_ok = p.resolve_base_url(&self.params_for(&p.id)).is_ok();
                 let configured = params_ok && matches!(key, KeyState::NotNeeded | KeyState::Set(_));
                 ProviderView {
@@ -150,9 +201,16 @@ impl Hub {
             .views(keys, disabled)
             .into_iter()
             .filter(|v| v.configured && !v.disabled)
-            .filter_map(|v| {
-                self.preset(&v.id)
-                    .and_then(|p| p.resolved_host(&self.params_for(&p.id)))
+            .filter_map(|v| self.preset(&v.id))
+            .flat_map(|p| {
+                let host = p.resolved_host(&self.params_for(&p.id));
+                // Bedrock lists models on a second host, the control plane.
+                let control = host
+                    .as_deref()
+                    .filter(|_| p.protocol == Protocol::Bedrock)
+                    .and_then(|h| h.strip_prefix("bedrock-runtime"))
+                    .map(|rest| format!("bedrock{rest}"));
+                host.into_iter().chain(control)
             })
             .collect();
         self.client.allowlist().replace_source(ALLOW_SOURCE, hosts);
@@ -165,7 +223,18 @@ impl Hub {
         let base_url = preset
             .resolve_base_url(&self.params_for(id))
             .map_err(ProviderError::Other)?;
-        let key = if preset.key_required {
+        let key = if preset.protocol == Protocol::Bedrock {
+            match self.aws_resolve(&preset, keys) {
+                Ok(Some(r)) => Some(Arc::new(r.creds.to_secret_json())),
+                Ok(None) => return Err(ProviderError::NoKey(preset.name.clone())),
+                Err(ChainError::Locked) => {
+                    return Err(ProviderError::Other(
+                        "unlock the encrypted key file first (Providers page)".into(),
+                    ));
+                }
+                Err(ChainError::Invalid(m)) => return Err(ProviderError::Other(m)),
+            }
+        } else if preset.key_required {
             match keys.get(id) {
                 Ok(Some(k)) => Some(Arc::new(k)),
                 Ok(None) => return Err(ProviderError::NoKey(preset.name.clone())),
@@ -313,5 +382,135 @@ mod tests {
         assert!(matches!(h.endpoint("groq", &keys), Err(ProviderError::NoKey(_))));
         assert!(h.endpoint("ollama", &keys).is_ok());
         assert!(h.endpoint("nope", &keys).is_err());
+    }
+
+    // ----- AWS Bedrock: credentials from env, saved key or the profile file
+
+    fn bedrock_hub(env: &[(&str, String)]) -> Hub {
+        let preset = crate::providers::preset::parse_preset(
+            "b.json",
+            r#"{"id":"bedrock","name":"Bedrock","icon":"x","protocol":"bedrock",
+            "base_url":"https://bedrock-runtime.{region}.amazonaws.com","key_env":"AWS_ACCESS_KEY_ID",
+            "docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US",
+            "params":[{"id":"region","label":"AWS region","required":true}]}"#,
+        )
+        .unwrap();
+        let m: std::collections::HashMap<String, String> =
+            env.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        let h = Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        )
+        .with_env(Arc::new(move |k| m.get(k).cloned()));
+        h.set_params(
+            [(
+                "bedrock".to_string(),
+                [("region".to_string(), "us-east-1".to_string())].into_iter().collect(),
+            )]
+            .into_iter()
+            .collect(),
+        );
+        h
+    }
+
+    fn fake_aws_secret() -> String {
+        ["aws", "-secret-", "0123456789abcdefghij"].concat()
+    }
+
+    #[test]
+    fn bedrock_is_configured_by_env_credentials_and_the_preview_names_the_source() {
+        let h = bedrock_hub(&[
+            ("AWS_ACCESS_KEY_ID", ["AKIA", "FAKEFAKE", "WXYZ"].concat()),
+            ("AWS_SECRET_ACCESS_KEY", fake_aws_secret()),
+        ]);
+        let keys = memory_store();
+        h.register_env_vars(&keys);
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(v.configured);
+        let KeyState::Set(p) = &v.key else {
+            panic!("{:?}", v.key)
+        };
+        assert_eq!(p.source, crate::security::keys::KeySource::Env);
+        assert_eq!(p.masked, "env AWS_ACCESS_KEY_ID ...WXYZ");
+        let json = serde_json::to_string(&h.views(&keys, &[])).unwrap();
+        assert!(!json.contains(&fake_aws_secret()));
+        // Both Bedrock hosts become reachable: inference and the model list.
+        h.refresh_allowlist(&keys, &[]);
+        assert!(
+            h.client()
+                .allowlist()
+                .is_allowed("bedrock-runtime.us-east-1.amazonaws.com")
+        );
+        assert!(h.client().allowlist().is_allowed("bedrock.us-east-1.amazonaws.com"));
+        // The adapter gets the resolved credentials as its one key.
+        let ep = h.endpoint("bedrock", &keys).unwrap();
+        let creds = crate::providers::creds::AwsCreds::parse(age::secrecy::ExposeSecret::expose_secret(
+            ep.key.as_deref().unwrap(),
+        ))
+        .unwrap();
+        assert_eq!(creds.secret_access_key(), fake_aws_secret());
+    }
+
+    #[test]
+    fn bedrock_profile_file_counts_as_configured() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("credentials");
+        std::fs::write(
+            &file,
+            format!(
+                "[default]
+aws_access_key_id = AKIAFAKEFILE0000
+aws_secret_access_key = {}
+",
+                fake_aws_secret()
+            ),
+        )
+        .unwrap();
+        let h = bedrock_hub(&[("AWS_SHARED_CREDENTIALS_FILE", file.to_string_lossy().into_owned())]);
+        let keys = memory_store();
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(v.configured);
+        let KeyState::Set(p) = &v.key else {
+            panic!("{:?}", v.key)
+        };
+        assert_eq!(p.source, crate::security::keys::KeySource::Profile);
+        assert_eq!(p.masked, "AWS profile default");
+        assert!(h.endpoint("bedrock", &keys).is_ok());
+    }
+
+    #[test]
+    fn bedrock_saved_key_works_and_no_source_means_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = bedrock_hub(&[("HOME", dir.path().to_string_lossy().into_owned())]);
+        let keys = memory_store();
+        let v = h.views(&keys, &[]).remove(0);
+        assert_eq!(v.key, KeyState::Missing);
+        assert!(!v.configured);
+        assert!(matches!(h.endpoint("bedrock", &keys), Err(ProviderError::NoKey(_))));
+
+        let saved = serde_json::json!({"access_key_id": "AKIAFAKESAVD0000", "secret_access_key": fake_aws_secret()});
+        keys.set("bedrock", SecretString::from(saved.to_string())).unwrap();
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(v.configured);
+        let KeyState::Set(p) = &v.key else {
+            panic!("{:?}", v.key)
+        };
+        assert_eq!(p.source, crate::security::keys::KeySource::Keychain);
+        assert!(!p.masked.contains(&fake_aws_secret()));
+    }
+
+    #[test]
+    fn the_access_key_id_env_var_is_never_taken_for_the_saved_secret() {
+        // `key_env` in a Bedrock preset must not make the key store hand the
+        // bare access key id to the adapter as if it were the whole secret.
+        let h = bedrock_hub(&[]);
+        let keys = crate::security::keys::KeyStore::with_env(
+            Box::new(crate::security::keys::tests_support::MemoryBackend::default()),
+            crate::security::keys::AgeFile::new(std::env::temp_dir().join("lampcode-test-never-written.age")),
+            Box::new(|n| (n == "AWS_ACCESS_KEY_ID").then(|| "AKIAFAKEONLYID00".to_string())),
+        );
+        h.register_env_vars(&keys);
+        assert!(keys.get("bedrock").unwrap().is_none());
     }
 }
