@@ -9,7 +9,7 @@
   "docs_url": "https://inference-docs.cerebras.ai/resources/openai",
   "checked": "2026-11-20",
   "free_tier": "trial_credits",
-  "free_tier_note": "Free Trial of $5 in credits that expire 30 days after they are granted. No renewing free tier.",
+  "free_tier_note": "New accounts receive $5 in free credits after adding a verified payment method; credits expire 30 days after they are granted. Playground and API access stay inactive until a payment method is added. No renewing free tier.",
   "region": "Unknown",
   "tags": [],
   "catalog_id": "cerebras"

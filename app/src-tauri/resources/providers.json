@@ -140,7 +140,7 @@
     "docs_url": "https://inference-docs.cerebras.ai/resources/openai",
     "checked": "2026-11-20",
     "free_tier": "trial_credits",
-    "free_tier_note": "Free Trial of $5 in credits that expire 30 days after they are granted. No renewing free tier.",
+    "free_tier_note": "New accounts receive $5 in free credits after adding a verified payment method; credits expire 30 days after they are granted. Playground and API access stay inactive until a payment method is added. No renewing free tier.",
     "region": "Unknown",
     "tags": [],
     "catalog_id": "cerebras"
@@ -384,7 +384,7 @@
     "base_url": "https://api.hyperbolic.ai/inference/v1",
     "key_env": "HYPERBOLIC_API_KEY",
     "signup_url": "https://app.hyperbolic.ai/settings/api-keys",
-    "docs_url": "https://hyperbolic.ai/docs/inference/quickstart.md",
+    "docs_url": "https://hyperbolic.ai/docs/inference/overview.md",
     "checked": "2026-11-20",
     "free_tier": "trial_credits",
     "free_tier_note": "Free Tier accounts can use inference after phone verification, which adds a $1 credit. Otherwise a Pro upgrade needs a one-time deposit of at least $5.",
@@ -533,8 +533,8 @@
     "docs_url": "https://docs.tokenfactory.nebius.com/",
     "checked": "2026-11-20",
     "free_tier": "unknown",
-    "free_tier_note": "Formerly marketed as Nebius AI Studio; the docs now live under Token Factory.",
-    "region": "Unknown",
+    "free_tier_note": "Formerly marketed as Nebius AI Studio; the docs now live under Token Factory. Public endpoints show Region Global and the processing location can change without notice.",
+    "region": "Global",
     "tags": [],
     "catalog_id": "nebius"
   },

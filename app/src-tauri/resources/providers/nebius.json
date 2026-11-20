@@ -9,8 +9,8 @@
   "docs_url": "https://docs.tokenfactory.nebius.com/",
   "checked": "2026-11-20",
   "free_tier": "unknown",
-  "free_tier_note": "Formerly marketed as Nebius AI Studio; the docs now live under Token Factory.",
-  "region": "Unknown",
+  "free_tier_note": "Formerly marketed as Nebius AI Studio; the docs now live under Token Factory. Public endpoints show Region Global and the processing location can change without notice.",
+  "region": "Global",
   "tags": [],
   "catalog_id": "nebius"
 }
