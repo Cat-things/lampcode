@@ -8,7 +8,9 @@
 //! resolve anywhere and the token would cross the open internet in clear text.
 
 use super::hub::Hub;
-use super::preset::{FreeTier, Origin, Preset, PresetRegistry, Protocol, is_private_network_host, parse_user_preset};
+use super::preset::{
+    FreeTier, Origin, Preset, PresetRegistry, Protocol, is_loopback_host, is_private_network_host, parse_user_preset,
+};
 use crate::security::keys::KeyStore;
 use age::secrecy::SecretString;
 use serde::{Deserialize, Serialize};
@@ -38,12 +40,9 @@ pub struct AddedServer {
     pub plain_http: bool,
 }
 
+/// Same rule as preset validation and keyless consent (see `is_loopback_host`).
 fn is_this_machine(host: &url::Host<&str>) -> bool {
-    match host {
-        url::Host::Ipv4(ip) => ip.is_loopback(),
-        url::Host::Ipv6(ip) => ip.is_loopback(),
-        url::Host::Domain(d) => d.eq_ignore_ascii_case("localhost"),
-    }
+    is_loopback_host(&host.to_string())
 }
 
 /// Addresses nothing should ever be sent to: unspecified, multicast, broadcast
@@ -51,7 +50,11 @@ fn is_this_machine(host: &url::Host<&str>) -> bool {
 fn is_unusable_ip(host: &url::Host<&str>) -> bool {
     match host {
         url::Host::Ipv4(ip) => ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast() || ip.is_link_local(),
-        url::Host::Ipv6(ip) => ip.is_unspecified() || ip.is_multicast() || ip.segments()[0] & 0xffc0 == 0xfe80,
+        url::Host::Ipv6(ip) => match ip.to_ipv4_mapped() {
+            // ::ffff:a.b.c.d is judged as the IPv4 address it wraps.
+            Some(v4) => is_unusable_ip(&url::Host::Ipv4(v4)),
+            None => ip.is_unspecified() || ip.is_multicast() || ip.segments()[0] & 0xffc0 == 0xfe80,
+        },
         url::Host::Domain(_) => false,
     }
 }
@@ -99,6 +102,27 @@ fn parse_address(address: &str) -> Result<url::Url, String> {
     Ok(url)
 }
 
+/// Provider id for a server: a readable slug plus 8 hex characters of the SHA-256 of the
+/// full normalized authority. The slug alone is lossy (`a.b` and `a-b` agree, and long
+/// hosts are cut), so the hash keeps ids from different hosts apart. A token is stored
+/// under the id, so two hosts sharing an id would share a token.
+fn server_id(authority: &str) -> String {
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, authority.as_bytes());
+    let hex: String = digest.as_ref().iter().take(4).map(|b| format!("{b:02x}")).collect();
+    let readable: String = slug(authority).chars().take(40).collect();
+    let readable = readable.trim_end_matches('-');
+    format!("server-{readable}-{hex}")
+}
+
+fn authority_of(base_url: &str) -> Option<String> {
+    let u = url::Url::parse(base_url).ok()?;
+    let host = u.host_str()?.to_ascii_lowercase();
+    Some(match u.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host,
+    })
+}
+
 /// Lowercase letters, digits and dashes, for the provider id.
 fn slug(s: &str) -> String {
     let mut out = String::new();
@@ -137,7 +161,7 @@ pub fn build_preset(input: &AddServerInput) -> Result<(Preset, String), String> 
     };
     let base_url = format!("{}://{authority}{path}", url.scheme());
     let preset = Preset {
-        id: format!("server-{}", slug(&authority)),
+        id: server_id(&authority),
         name: format!("Self-hosted {authority}"),
         icon: "server".into(),
         protocol: input.protocol,
@@ -189,6 +213,14 @@ pub fn add(
     let json = serde_json::to_string(&preset).map_err(|e| e.to_string())?;
     parse_user_preset(&format!("{}.json", preset.id), &json).map_err(|e| e.to_string())?;
     let none = BTreeMap::new();
+
+    // A token saved under this id belongs to whatever host the id pointed at before. If this
+    // add points it at another host, drop that token so it cannot follow the id.
+    if let Some(prev) = hub.preset(&preset.id)
+        && authority_of(&prev.base_url) != authority_of(&preset.base_url)
+    {
+        let _ = keys.delete(&preset.id);
+    }
 
     let token = input.token.as_deref().map(str::trim).filter(|t| !t.is_empty());
     if let Some(t) = token {
@@ -342,7 +374,7 @@ mod tests {
         .unwrap();
         assert!(!p.key_required && p.key_env.is_none());
         assert_eq!(host, "192.168.1.20");
-        assert_eq!(p.id, "server-192-168-1-20-8080");
+        assert!(p.id.starts_with("server-192-168-1-20-8080-"), "{}", p.id);
         assert_eq!(p.protocol, Protocol::OpenaiChat);
         assert!(!serde_json::to_string(&p).unwrap().contains("tok_secret_value"));
         let json = serde_json::to_string_pretty(&p).unwrap();
@@ -532,5 +564,158 @@ mod tests {
         assert!(!w.user.exists() || std::fs::read_dir(&w.user).unwrap().count() == 0);
         assert!(w.optin.is_empty());
         assert!(w.keys.get("server-evil-example-com").unwrap().is_none());
+    }
+
+    #[test]
+    fn ids_are_injective_across_hosts() {
+        let id = |a: &str| built(a, Protocol::OpenaiChat).unwrap().0.id;
+        assert_ne!(id("https://llm.example.com"), id("https://llm-example.com"));
+        assert_ne!(id("https://a.example.com:8080"), id("https://a.example.com:8081"));
+        let long_a = format!("https://{}a.example.com", "x".repeat(70));
+        let long_b = format!("https://{}b.example.com", "x".repeat(70));
+        assert_ne!(
+            id(&long_a),
+            id(&long_b),
+            "hosts that differ only past the readable part"
+        );
+        assert_eq!(
+            id("https://llm.example.com"),
+            id("HTTPS://LLM.example.com/"),
+            "same host, same id"
+        );
+        assert!(id(&long_a).len() < 80);
+        assert!(
+            id("llm.example.com")
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        );
+    }
+
+    #[test]
+    fn a_blank_token_re_add_to_a_different_host_never_sends_the_old_token() {
+        let mut w = world();
+        let old = "tok_for_the_first_host_123";
+        let first = add(
+            &w.hub,
+            &w.keys,
+            &source_builtin_dir(),
+            &w.user,
+            input("https://llm.example.com", Protocol::OpenaiChat, Some(old)),
+            &mut w.optin,
+        )
+        .unwrap();
+        let second = add(
+            &w.hub,
+            &w.keys,
+            &source_builtin_dir(),
+            &w.user,
+            input("https://llm-example.com", Protocol::OpenaiChat, None),
+            &mut w.optin,
+        )
+        .unwrap();
+        assert_ne!(first.id, second.id);
+        apply(&w);
+        assert!(w.keys.get(&second.id).unwrap().is_none());
+        assert!(w.hub.endpoint(&second.id, &w.keys).unwrap().key.is_none());
+        // The first server keeps its own token.
+        assert!(w.hub.endpoint(&first.id, &w.keys).unwrap().key.is_some());
+    }
+
+    #[test]
+    fn a_blank_token_re_add_to_the_same_host_keeps_the_token() {
+        let mut w = world();
+        let a = add(
+            &w.hub,
+            &w.keys,
+            &source_builtin_dir(),
+            &w.user,
+            input(
+                "https://llm.example.com",
+                Protocol::OpenaiChat,
+                Some("tok_keep_me_123456"),
+            ),
+            &mut w.optin,
+        )
+        .unwrap();
+        add(
+            &w.hub,
+            &w.keys,
+            &source_builtin_dir(),
+            &w.user,
+            input("https://llm.example.com", Protocol::Ollama, None),
+            &mut w.optin,
+        )
+        .unwrap();
+        assert!(w.keys.get(&a.id).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_stored_key_is_dropped_when_the_pack_with_that_id_points_elsewhere() {
+        let mut w = world();
+        let (preset, _) = build_preset(&input("https://new.example.com", Protocol::OpenaiChat, None)).unwrap();
+        // A hand-made pack that already uses this id for another host, with a token saved for it.
+        let mut old = preset.clone();
+        old.base_url = "https://old.example.com/v1".into();
+        std::fs::create_dir_all(&w.user).unwrap();
+        std::fs::write(
+            w.user.join(format!("{}.json", old.id)),
+            serde_json::to_string(&old).unwrap(),
+        )
+        .unwrap();
+        w.hub
+            .replace_registry(PresetRegistry::load(&source_builtin_dir(), Some(&w.user)).unwrap());
+        w.keys
+            .set(&old.id, SecretString::from("tok_for_the_old_host_123"))
+            .unwrap();
+
+        let added = add(
+            &w.hub,
+            &w.keys,
+            &source_builtin_dir(),
+            &w.user,
+            input("https://new.example.com", Protocol::OpenaiChat, None),
+            &mut w.optin,
+        )
+        .unwrap();
+        assert_eq!(added.id, old.id);
+        assert!(
+            w.keys.get(&added.id).unwrap().is_none(),
+            "the old host token must not follow the id"
+        );
+    }
+
+    #[test]
+    fn ipv4_mapped_ipv6_cannot_smuggle_an_unusable_address() {
+        for bad in [
+            "https://[::ffff:169.254.169.254]",
+            "https://[::ffff:0.0.0.0]",
+            "https://[::ffff:224.0.0.1]",
+            "https://169.254.169.254",
+        ] {
+            assert!(built(bad, Protocol::OpenaiChat).is_err(), "{bad}");
+        }
+        assert!(built("https://[::ffff:8.8.8.8]", Protocol::OpenaiChat).is_ok());
+    }
+
+    #[test]
+    fn loopback_is_the_whole_127_block_everywhere() {
+        let (p, _) = built("http://127.0.0.2:8000", Protocol::OpenaiChat).unwrap();
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(
+            crate::providers::preset::parse_user_preset("x.json", &json).is_ok(),
+            "pack validates"
+        );
+        assert!(p.is_loopback(&BTreeMap::new()));
+        let mut w = world();
+        let added = add(
+            &w.hub,
+            &w.keys,
+            &source_builtin_dir(),
+            &w.user,
+            input("127.0.0.2:8000", Protocol::OpenaiChat, None),
+            &mut w.optin,
+        )
+        .unwrap();
+        assert!(!added.plain_http && w.optin.is_empty());
     }
 }

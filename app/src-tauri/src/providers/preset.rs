@@ -132,12 +132,9 @@ impl Preset {
     }
 
     /// True when the base URL, with params filled in, points at this machine
-    /// (127.0.0.1, ::1, localhost). An unresolvable URL is not loopback.
+    /// (see [`is_loopback_host`]). An unresolvable URL is not loopback.
     pub fn is_loopback(&self, values: &BTreeMap<String, String>) -> bool {
-        matches!(
-            self.resolved_host(values).as_deref(),
-            Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
-        )
+        self.resolved_host(values).as_deref().is_some_and(is_loopback_host)
     }
 
     /// The resolved URL is plain http to a host that is not this machine, so
@@ -276,7 +273,7 @@ impl Preset {
             let loopback = |u: &str| {
                 url::Url::parse(u)
                     .ok()
-                    .is_some_and(|p| matches!(p.host_str(), Some("127.0.0.1" | "localhost" | "[::1]" | "::1")))
+                    .is_some_and(|p| p.host_str().is_some_and(is_loopback_host))
             };
             if loopback(&self.base_url) && self.variants.iter().any(|v| !loopback(&v.base_url)) {
                 return Err("a keyless preset with a loopback base_url cannot have a remote variant".into());
@@ -290,7 +287,7 @@ impl Preset {
         }
         for u in std::iter::once(&self.base_url).chain(self.variants.iter().map(|v| &v.base_url)) {
             let parsed = url::Url::parse(u).map_err(|e| format!("base_url {u:?}: {e}"))?;
-            let local = matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+            let local = parsed.host_str().is_some_and(is_loopback_host);
             let lan = allow_private_http && parsed.host().as_ref().is_some_and(is_private_network_host);
             if parsed.scheme() != "https" && !(parsed.scheme() == "http" && (local || lan)) {
                 return Err(if allow_private_http {
@@ -345,6 +342,16 @@ fn file_name(p: &Path) -> String {
     p.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// The one rule for "this machine": `localhost`, `::1`, or any address in
+/// 127.0.0.0/8. Validation, keyless consent, detection and Add server all use it.
+/// Accepts the bracketed IPv6 form that `Url::host_str` returns.
+pub fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim_start_matches('[').trim_end_matches(']');
+    h.eq_ignore_ascii_case("localhost")
+        || h.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
+        || h.parse::<std::net::Ipv6Addr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// True for an IP literal in a private range: 10/8, 172.16/12, 192.168/16, the
@@ -788,6 +795,36 @@ mod tests {
         ] {
             assert!(parse_user_preset("a.json", &with(bad)).is_err(), "user {bad}");
         }
+    }
+
+    #[test]
+    fn loopback_means_the_same_everywhere() {
+        for h in [
+            "127.0.0.1",
+            "127.0.0.2",
+            "127.255.0.9",
+            "localhost",
+            "LOCALHOST",
+            "::1",
+            "[::1]",
+        ] {
+            assert!(is_loopback_host(h), "{h}");
+        }
+        for h in [
+            "128.0.0.1",
+            "126.0.0.1",
+            "localhost.evil.test",
+            "127.0.0.1.evil.test",
+            "0.0.0.0",
+            "[::2]",
+            "192.168.1.1",
+        ] {
+            assert!(!is_loopback_host(h), "{h}");
+        }
+        let with = |url: &str| minimal("a").replace("https://api.example.com/v1", url);
+        let p = parse_preset("a.json", &with("http://127.0.0.2:8000/v1")).expect("validate accepts 127/8");
+        assert!(p.is_loopback(&BTreeMap::new()));
+        assert!(parse_preset("a.json", &with("http://128.0.0.2:8000/v1")).is_err());
     }
 
     #[test]

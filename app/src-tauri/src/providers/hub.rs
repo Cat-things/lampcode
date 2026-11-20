@@ -174,7 +174,14 @@ impl Hub {
     /// Probe loopback for local servers and store what answered. Call after `start_scan`.
     /// Detection changes no allowlist entry and no provider setting.
     pub async fn scan_now(&self) {
-        let presets: Vec<Preset> = self.registry.read().unwrap().all().cloned().collect();
+        // Only bundled presets decide what is probed: a user pack cannot add a probe target.
+        let presets: Vec<Preset> = {
+            let reg = self.registry.read().unwrap();
+            reg.all()
+                .filter(|p| reg.origin(&p.id) == Some(Origin::Builtin))
+                .cloned()
+                .collect()
+        };
         let servers = detect::scan(&self.client, &presets).await;
         *self.detected.lock().unwrap() = DetectState {
             scanning: false,
@@ -669,6 +676,56 @@ mod tests {
                 .warning
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn user_packs_never_add_probe_targets() {
+        use axum::{Router, routing::get};
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        let app = Router::new().route(
+            "/v1/models",
+            get(move || {
+                let h = h.clone();
+                async move {
+                    h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    axum::Json(serde_json::json!({"object":"list","data":[]}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let json = format!(
+            r#"{{"id":"mine","name":"Mine","icon":"x","protocol":"openai_chat","base_url":"http://127.0.0.1:{port}/v1",
+            "key_required":false,"docs_url":"https://example.com","checked":"2026-11-20","free_tier":"local",
+            "region":"Local","tags":["local"]}}"#
+        );
+        let empty = tempfile::tempdir().unwrap();
+        let user = tempfile::tempdir().unwrap();
+        std::fs::write(user.path().join("mine.json"), &json).unwrap();
+        let h = Hub::new(
+            PresetRegistry::load(empty.path(), Some(user.path())).unwrap(),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        );
+        assert!(h.preset("mine").is_some());
+        h.start_scan();
+        h.scan_now().await;
+        assert!(h.detect_state().servers.is_empty());
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0, "never probed");
+
+        // The same file as a bundled preset is probed.
+        let builtin = tempfile::tempdir().unwrap();
+        std::fs::write(builtin.path().join("mine.json"), &json).unwrap();
+        let h = Hub::new(
+            PresetRegistry::load(builtin.path(), None).unwrap(),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        );
+        h.start_scan();
+        h.scan_now().await;
+        assert_eq!(h.detect_state().servers.len(), 1);
     }
 
     fn variant_hub(key_required: bool, base: &str) -> Hub {

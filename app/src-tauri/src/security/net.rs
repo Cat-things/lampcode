@@ -101,6 +101,8 @@ pub enum NetError {
 #[derive(Clone)]
 pub struct GuardedClient {
     client: reqwest::Client,
+    /// Same defaults, but never follows a redirect (used for probes).
+    no_redirect: reqwest::Client,
     allowlist: Arc<Allowlist>,
 }
 
@@ -131,7 +133,18 @@ impl GuardedClient {
             .user_agent(concat!("LampCode/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("http client builds");
-        Self { client, allowlist }
+        let no_redirect = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(120))
+            .user_agent(concat!("LampCode/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("http client builds");
+        Self {
+            client,
+            no_redirect,
+            allowlist,
+        }
     }
 
     pub fn allowlist(&self) -> &Arc<Allowlist> {
@@ -167,6 +180,20 @@ impl GuardedClient {
     ) -> Result<reqwest::RequestBuilder, NetError> {
         let u = self.check(url, Some(host))?;
         Ok(self.client.request(method, u))
+    }
+}
+
+impl GuardedClient {
+    /// Like [`request_once_to`](Self::request_once_to), but a redirect is returned
+    /// to the caller as a plain response and never followed.
+    pub fn request_once_to_no_redirect(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        host: &str,
+    ) -> Result<reqwest::RequestBuilder, NetError> {
+        let u = self.check(url, Some(host))?;
+        Ok(self.no_redirect.request(method, u))
     }
 }
 

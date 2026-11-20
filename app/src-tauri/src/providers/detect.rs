@@ -79,13 +79,7 @@ pub enum ProbeError {
 /// starts with "localhost".
 pub fn require_loopback(url: &str) -> Result<reqwest::Url, ProbeError> {
     let parsed = reqwest::Url::parse(url).map_err(|_| ProbeError::NotLoopback(url.into()))?;
-    let ok = parsed.scheme() == "http"
-        && match parsed.host() {
-            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-            Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
-            None => false,
-        };
+    let ok = parsed.scheme() == "http" && parsed.host_str().is_some_and(super::preset::is_loopback_host);
     if ok {
         Ok(parsed)
     } else {
@@ -106,7 +100,7 @@ pub async fn probe_get(client: &GuardedClient, url: &str) -> Result<Probed, Prob
     let parsed = require_loopback(url)?;
     let host = parsed.host_str().unwrap_or(LOOPBACK).to_string();
     let rb = client
-        .request_once_to(reqwest::Method::GET, url, &host)
+        .request_once_to_no_redirect(reqwest::Method::GET, url, &host)
         .map_err(|_| ProbeError::NoAnswer)?;
     let mut resp = rb
         .header("accept", "application/json")
@@ -114,10 +108,6 @@ pub async fn probe_get(client: &GuardedClient, url: &str) -> Result<Probed, Prob
         .send()
         .await
         .map_err(|_| ProbeError::NoAnswer)?;
-    // A redirect that left the machine is not an answer from a local server.
-    if require_loopback(resp.url().as_str()).is_err() {
-        return Err(ProbeError::NoAnswer);
-    }
     let status = resp.status().as_u16();
     let mut buf: Vec<u8> = Vec::new();
     let mut too_big = false;
@@ -249,11 +239,10 @@ async fn scan_one(client: &GuardedClient, t: &Target) -> Option<DetectedServer> 
         && ids.iter().any(|i| i == "tabbyapi")
         && let Some(title) = tabby_title(client, t.port).await
     {
-        let others: Vec<String> = ids.iter().filter(|i| *i != "tabbyapi").cloned().collect();
+        // Only a positive match attributes. Any other title proves nothing about the
+        // remaining candidate, so both stay listed for the user to choose.
         if title == "TabbyAPI" {
             ids = vec!["tabbyapi".into()];
-        } else if !others.is_empty() {
-            ids = others;
         }
     }
     let preset_id = (ids.len() == 1).then(|| ids[0].clone());
@@ -484,7 +473,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tabbyapi_is_told_from_text_generation_webui_by_its_openapi_title() {
+    async fn tabbyapi_is_attributed_only_by_a_positive_openapi_title() {
         let tabby = serve(vec![
             ("/v1/models", 200, MODELS),
             ("/openapi.json", 200, r#"{"info":{"title":"TabbyAPI"}}"#),
@@ -504,9 +493,55 @@ mod tests {
         .await;
         let by = |p: u16| found.iter().find(|f| f.port == p).unwrap();
         assert_eq!(by(tabby).preset_id.as_deref(), Some("tabbyapi"));
-        assert_eq!(by(other).preset_id.as_deref(), Some("textgen-webui"));
+        assert_eq!(
+            by(other).preset_id,
+            None,
+            "a FastAPI title is not a positive match for anything"
+        );
+        assert_eq!(by(other).candidates, ids);
         assert_eq!(by(silent).preset_id, None);
         assert_eq!(by(silent).candidates, ids);
+    }
+
+    #[tokio::test]
+    async fn probes_never_follow_redirects() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h = hits.clone();
+        let app = Router::new().route(
+            "/v1/models",
+            get(move || {
+                let h = h.clone();
+                async move {
+                    h.fetch_add(1, Ordering::SeqCst);
+                    (StatusCode::OK, [("content-type", "application/json")], MODELS)
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dest = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let location: &'static str = Box::leak(format!("http://127.0.0.1:{dest}/v1/models").into_boxed_str());
+        let app = Router::new().route(
+            "/v1/models",
+            get(move || async move { (StatusCode::FOUND, [("location", location)], "") }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let src = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let c = client();
+        let p = probe_get(&c, &format!("http://127.0.0.1:{src}/v1/models"))
+            .await
+            .unwrap();
+        assert_eq!(p.status, 302, "the redirect is returned, not followed");
+        assert!(scan_targets(&c, &[target(src, &["lmstudio"])]).await.is_empty());
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            0,
+            "the redirect target was never contacted"
+        );
     }
 
     #[tokio::test]
