@@ -7,7 +7,7 @@
 //! stores and replays verbatim: `"{call_id}|{sig1},{sig2}"`. Base64 signatures
 //! contain neither `|` nor `,`, so the packing is unambiguous.
 
-use crate::providers::ChatMessage;
+use crate::providers::{ChatMessage, Role};
 use serde_json::Value;
 
 const ID_SEP: char = '|';
@@ -30,13 +30,16 @@ pub fn unpack_call_id(packed: &str) -> (&str, Vec<&str>) {
     }
 }
 
-/// Name of the function a tool result answers, looked up from the assistant
-/// turn that made the call (providers want the name next to the result).
-pub fn tool_name_for<'a>(messages: &'a [ChatMessage], packed_id: &str) -> Option<&'a str> {
-    messages
+/// Name of the function the tool result at `result_at` answers. Providers want
+/// the name next to the result, and Vertex ids restart every turn, so the
+/// lookup only considers the nearest preceding assistant turn that made a call
+/// with this id, never an older turn.
+pub fn tool_name_for<'a>(messages: &'a [ChatMessage], result_at: usize, packed_id: &str) -> Option<&'a str> {
+    messages[..result_at.min(messages.len())]
         .iter()
-        .flat_map(|m| m.tool_calls.iter())
-        .find(|c| c.id == packed_id)
+        .rev()
+        .filter(|m| m.role == Role::Assistant)
+        .find_map(|m| m.tool_calls.iter().find(|c| c.id == packed_id))
         .map(|c| c.name.as_str())
 }
 
@@ -98,6 +101,28 @@ mod tests {
         assert_eq!(unpack_call_id("c1"), ("c1", vec![]));
         let packed = pack_call_id("c1", &["YWJj+/=".into(), "ZGVm".into()]);
         assert_eq!(unpack_call_id(&packed), ("c1", vec!["YWJj+/=", "ZGVm"]));
+    }
+
+    #[test]
+    fn tool_name_comes_from_the_nearest_preceding_turn() {
+        let call = |name: &str| crate::providers::ToolCall {
+            id: "call_0".into(),
+            name: name.into(),
+            arguments: "{}".into(),
+        };
+        let asst = |name: &str| ChatMessage {
+            tool_calls: vec![call(name)],
+            ..ChatMessage::assistant("")
+        };
+        let msgs = vec![
+            asst("ls"),
+            ChatMessage::tool_result("call_0", "a"),
+            asst("read_file"),
+            ChatMessage::tool_result("call_0", "b"),
+        ];
+        assert_eq!(tool_name_for(&msgs, 1, "call_0"), Some("ls"));
+        assert_eq!(tool_name_for(&msgs, 3, "call_0"), Some("read_file"));
+        assert_eq!(tool_name_for(&msgs, 3, "other"), None);
     }
 
     #[test]

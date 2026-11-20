@@ -478,3 +478,42 @@ async fn vertex_needs_a_valid_service_account_json() {
     let err = adapters::build(ep).err().expect("bad credentials are rejected");
     assert!(err.display_redacted().contains("not valid JSON"), "{err}");
 }
+
+#[tokio::test]
+async fn vertex_names_results_from_their_own_turn_when_ids_repeat() {
+    let server = MockServer::start().await;
+    let key = throwaway_key();
+    server.push(token_reply("tok-turns"));
+    server.push(vertex_text_reply());
+    let call = |name: &str| lampcode_lib::providers::ToolCall {
+        id: "call_0".into(),
+        name: name.into(),
+        arguments: "{}".into(),
+    };
+    let mut r = req();
+    r.messages = vec![
+        ChatMessage::user("one"),
+        ChatMessage {
+            tool_calls: vec![call("ls")],
+            ..ChatMessage::assistant("")
+        },
+        ChatMessage::tool_result("call_0", "a.rs"),
+        ChatMessage::assistant("done"),
+        ChatMessage::user("two"),
+        ChatMessage {
+            tool_calls: vec![call("read_file")],
+            ..ChatMessage::assistant("")
+        },
+        ChatMessage::tool_result("call_0", "contents"),
+    ];
+    let p = adapters::build(vertex(&server, &key)).unwrap();
+    collect(p.as_ref(), r).await.unwrap();
+    let contents = &server.seen()[1].body["contents"];
+    let names: Vec<&str> = contents
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["parts"][0]["functionResponse"]["name"].as_str())
+        .collect();
+    assert_eq!(names, ["ls", "read_file"]);
+}

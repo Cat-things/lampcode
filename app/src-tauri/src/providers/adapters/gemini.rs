@@ -27,7 +27,7 @@ pub const API_REVISION: &str = "2026-05-20";
 
 pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
     let mut input: Vec<Value> = Vec::new();
-    for m in &req.messages {
+    for (at, m) in req.messages.iter().enumerate() {
         match m.role {
             Role::User => input.push(json!({
                 "type": "user_input",
@@ -65,7 +65,7 @@ pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
                     "call_id": unpack_call_id(packed).0,
                     "result": m.content,
                 });
-                if let Some(name) = tool_name_for(&req.messages, packed) {
+                if let Some(name) = tool_name_for(&req.messages, at, packed) {
                     step["name"] = json!(name);
                 }
                 input.push(step);

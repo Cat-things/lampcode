@@ -190,7 +190,7 @@ impl Vertex {
 
 pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
     let mut contents: Vec<Value> = Vec::new();
-    for m in &req.messages {
+    for (at, m) in req.messages.iter().enumerate() {
         match m.role {
             Role::User => contents.push(json!({ "role": "user", "parts": [{ "text": m.content }] })),
             Role::Assistant => {
@@ -213,7 +213,7 @@ pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
             Role::Tool => {
                 let packed = m.tool_call_id.as_deref().unwrap_or("");
                 let part = json!({ "functionResponse": {
-                    "name": tool_name_for(&req.messages, packed).unwrap_or("tool"),
+                    "name": tool_name_for(&req.messages, at, packed).unwrap_or("tool"),
                     "response": { "output": m.content },
                 }});
                 // Results for one assistant turn go together in one user content.
