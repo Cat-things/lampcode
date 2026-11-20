@@ -1,0 +1,15 @@
+{
+  "id": "aimlapi",
+  "name": "AI/ML API",
+  "icon": "aimlapi",
+  "protocol": "openai_chat",
+  "base_url": "https://api.aimlapi.com/v1",
+  "key_env": "AIMLAPI_API_KEY",
+  "signup_url": "https://aimlapi.com/app/keys",
+  "docs_url": "https://docs.aimlapi.com/quickstart/setting-up",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The setup page gives the base URL and a bearer key (create the key at the signup link above, sign up at https://aimlapi.com/app/sign-up) and says all keys in an account share one balance. It documents no free tier, free credits or env var (AIMLAPI_API_KEY is our name).",
+  "region": "Unknown",
+  "tags": ["router"]
+}

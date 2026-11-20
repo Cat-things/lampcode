@@ -1,0 +1,22 @@
+{
+  "id": "cloudflare-ai-gateway",
+  "name": "Cloudflare AI Gateway",
+  "icon": "cloudflare",
+  "protocol": "openai_chat",
+  "base_url": "https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/compat",
+  "key_env": "CLOUDFLARE_AIG_API_KEY",
+  "signup_url": "https://developers.cloudflare.com/ai-gateway/get-started/",
+  "docs_url": "https://developers.cloudflare.com/ai-gateway/usage/chat-completion/",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "A proxy in front of other providers; the model usage itself is billed by the upstream provider (or through Unified Billing credits, which carry a 5% fee on purchased credits). The gateway core features (analytics, caching, rate limiting) are free; log storage limits depend on your plan. Use the OpenAI-compatible unified endpoint /compat/chat/completions with model ids like openai/gpt-5-mini or workers-ai/@cf/... . Set gateway_id to default to use the auto-created default gateway. Auth: send the upstream provider key (for gateways without authentication), or store provider keys in Cloudflare (BYOK) or use Unified Billing and then save a Cloudflare API token here. A gateway with authentication enabled also needs a cf-aig-authorization header that this preset cannot send, so keep gateway authentication off. Cloudflare marks this compat endpoint deprecated for single-model chat completions (it still works); use the Cloudflare Workers AI preset for Workers AI models. The docs do not document a /models endpoint, so model ids may need to be typed. The env var name is ours; Cloudflare documents none.",
+  "region": "Unknown",
+  "tags": ["router"],
+  "quirks": {
+    "model_id": { "vendor_prefix": true }
+  },
+  "params": [
+    { "id": "account_id", "label": "Cloudflare account ID", "required": true },
+    { "id": "gateway_id", "label": "AI Gateway ID (use default for the default gateway)", "required": true }
+  ]
+}

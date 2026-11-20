@@ -20,6 +20,23 @@
     }
   },
   {
+    "id": "aimlapi",
+    "name": "AI/ML API",
+    "icon": "aimlapi",
+    "protocol": "openai_chat",
+    "base_url": "https://api.aimlapi.com/v1",
+    "key_env": "AIMLAPI_API_KEY",
+    "signup_url": "https://aimlapi.com/app/keys",
+    "docs_url": "https://docs.aimlapi.com/quickstart/setting-up",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The setup page gives the base URL and a bearer key (create the key at the signup link above, sign up at https://aimlapi.com/app/sign-up) and says all keys in an account share one balance. It documents no free tier, free credits or env var (AIMLAPI_API_KEY is our name).",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ]
+  },
+  {
     "id": "anthropic",
     "name": "Anthropic",
     "icon": "anthropic",
@@ -205,6 +222,40 @@
     ]
   },
   {
+    "id": "cloudflare-ai-gateway",
+    "name": "Cloudflare AI Gateway",
+    "icon": "cloudflare",
+    "protocol": "openai_chat",
+    "base_url": "https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/compat",
+    "key_env": "CLOUDFLARE_AIG_API_KEY",
+    "signup_url": "https://developers.cloudflare.com/ai-gateway/get-started/",
+    "docs_url": "https://developers.cloudflare.com/ai-gateway/usage/chat-completion/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "A proxy in front of other providers; the model usage itself is billed by the upstream provider (or through Unified Billing credits, which carry a 5% fee on purchased credits). The gateway core features (analytics, caching, rate limiting) are free; log storage limits depend on your plan. Use the OpenAI-compatible unified endpoint /compat/chat/completions with model ids like openai/gpt-5-mini or workers-ai/@cf/... . Set gateway_id to default to use the auto-created default gateway. Auth: send the upstream provider key (for gateways without authentication), or store provider keys in Cloudflare (BYOK) or use Unified Billing and then save a Cloudflare API token here. A gateway with authentication enabled also needs a cf-aig-authorization header that this preset cannot send, so keep gateway authentication off. Cloudflare marks this compat endpoint deprecated for single-model chat completions (it still works); use the Cloudflare Workers AI preset for Workers AI models. The docs do not document a /models endpoint, so model ids may need to be typed. The env var name is ours; Cloudflare documents none.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "vendor_prefix": true
+      }
+    },
+    "params": [
+      {
+        "id": "account_id",
+        "label": "Cloudflare account ID",
+        "required": true
+      },
+      {
+        "id": "gateway_id",
+        "label": "AI Gateway ID (use default for the default gateway)",
+        "required": true
+      }
+    ]
+  },
+  {
     "id": "cohere",
     "name": "Cohere",
     "icon": "cohere",
@@ -303,6 +354,28 @@
     }
   },
   {
+    "id": "edenai",
+    "name": "Eden AI",
+    "icon": "edenai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.edenai.run/v3",
+    "key_env": "EDENAI_API_KEY",
+    "signup_url": "https://app.edenai.run/",
+    "docs_url": "https://www.edenai.co/docs/v3/llms/chat-completions",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Pay per use with no minimum commitment; the docs checked state no free credits. Chat completions are POST /v3/chat/completions with a bearer key and model ids like openai/gpt-latest or anthropic/claude-sonnet-latest. Streaming over SSE is documented; the chat page does not document a tools parameter, so tool calling is unconfirmed. Older Eden AI pages show a /v3/llm path; the current docs and OpenAPI spec use /v3. The env var name is ours; the docs name none.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
     "id": "featherless",
     "name": "Featherless",
     "icon": "featherless",
@@ -391,6 +464,22 @@
       "reasoning": "auto",
       "ratelimit_headers": "openai"
     }
+  },
+  {
+    "id": "helicone",
+    "name": "Helicone AI Gateway",
+    "icon": "helicone",
+    "protocol": "openai_chat",
+    "base_url": "https://ai-gateway.helicone.ai",
+    "key_env": "HELICONE_API_KEY",
+    "docs_url": "https://docs.helicone.ai/gateway/overview",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The AI Gateway page uses this base URL with the OpenAI SDK (no /v1 suffix shown) and a Helicone API key. With credits Helicone manages provider keys and charges 0% markup; BYOK is listed as supported. The page does not mention free credits, a /models endpoint or a signup URL. Model ids are plain names such as gpt-4o or claude-sonnet-4. The older proxy mode (https://gateway.helicone.ai with Helicone-Auth and Helicone-Target-Url headers) cannot be expressed in a preset, so it is not offered.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ]
   },
   {
     "id": "huggingface",
@@ -508,6 +597,51 @@
     "quirks": {
       "cost_field": "cost",
       "stream_usage": true
+    }
+  },
+  {
+    "id": "kilo",
+    "name": "Kilo Gateway",
+    "icon": "kilo",
+    "protocol": "openai_chat",
+    "base_url": "https://ai-gateway.kilo.ai/api/v1",
+    "key_env": "KILO_API_KEY",
+    "signup_url": "https://app.kilo.ai",
+    "docs_url": "https://kilo.ai/docs/gateway/authentication",
+    "checked": "2026-11-20",
+    "free_tier": "free_models",
+    "free_tier_note": "Free models are identified by a :free suffix in the model id (for example minimax/minimax-m2.1:free). Requests to them work without a key, tracked by IP address and limited to 200 per hour per IP; every other model needs a Kilo API key. The base URL comes from the Kilo Gateway API reference; the Kilo marketing page shows a different one (https://api.kilo.ai/api/gateway) in a code sample. BYOK is supported with no Kilo markup. The docs checked do not state a region.",
+    "region": "Unknown",
+    "tags": [
+      "free",
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "free_suffix": ":free",
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
+    "id": "litellm",
+    "name": "LiteLLM Proxy",
+    "icon": "litellm",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:4000/v1",
+    "key_required": false,
+    "key_env": "LITELLM_API_KEY",
+    "docs_url": "https://docs.litellm.ai/docs/proxy/docker_quick_start",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "Self-hosted proxy on your machine; the models behind it are billed by whichever providers you configure in it. The quickstart listens on port 4000 and calls http://localhost:4000/v1/chat/completions. The docs say the master key is required in the compose setup and clients send a key (virtual key or master key) as a bearer token: save it as this provider's key if your proxy enforces one (the env var name is ours; LiteLLM documents none for clients). For a proxy on another host or port, change the base URL or use Add server.",
+    "region": "Local",
+    "tags": [
+      "local",
+      "router"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
     }
   },
   {
@@ -753,6 +887,24 @@
     }
   },
   {
+    "id": "opencode-zen",
+    "name": "OpenCode Zen",
+    "icon": "opencode",
+    "protocol": "openai_chat",
+    "base_url": "https://opencode.ai/inference/openai/v1",
+    "key_env": "OPENCODE_API_KEY",
+    "signup_url": "https://opencode.ai/console",
+    "docs_url": "https://opencode.ai/docs/zen/",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "Pay-as-you-go: add credits in the OpenCode Console (a 4.6% + $0.31 processing fee applies to each credit purchase). The docs page is titled Console models and calls the service OpenCode Console; this preset keeps the Zen name from the spec. The docs list https://opencode.ai/inference/openai/v1/chat/completions as the endpoint for the Qwen3.8 Max, DeepSeek, MiniMax, GLM, Kimi and Mistral Large 4 models and the free models; GPT, Grok and Muse models are listed on a /responses endpoint and Claude models on a /messages endpoint, so those may not work here. The documented model list is https://opencode.ai/inference/v1/models (not under this base URL), so the model list may not load. The env var name appears only in the docs curl examples. Some providers retain data (OpenAI and Anthropic 30 days, Google up to 55 days, xAI 30 days) and some free models have their own retention or training terms.",
+    "warning": "OpenCode docs: \"Free-tier chat models require OpenCode; use paid models or Go from other clients.\" Free models are not usable from LampCode, so only paid models apply. Page: https://opencode.ai/docs/zen/",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ]
+  },
+  {
     "id": "openrouter",
     "name": "OpenRouter",
     "icon": "openrouter",
@@ -841,6 +993,23 @@
     "tags": []
   },
   {
+    "id": "pollinations",
+    "name": "Pollinations",
+    "icon": "pollinations",
+    "protocol": "openai_chat",
+    "base_url": "https://gen.pollinations.ai/v1",
+    "key_env": "POLLINATIONS_API_KEY",
+    "signup_url": "https://enter.pollinations.ai/keys",
+    "docs_url": "https://gen.pollinations.ai/docs",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The API docs require a secret key for generation (\"Use a secret key from enter.pollinations.ai for generation requests\") and describe no anonymous or free text access, so this preset is not keyless. Requests draw from your account balance; no free tier is documented. Chat is POST /v1/chat/completions. Model listing endpoints need no key. The docs examples use POLLINATIONS_API_KEY.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ]
+  },
+  {
     "id": "qianfan",
     "name": "Baidu Qianfan (ERNIE)",
     "icon": "baidu",
@@ -901,6 +1070,32 @@
     "quirks": {
       "ratelimit_headers": "none"
     }
+  },
+  {
+    "id": "requesty",
+    "name": "Requesty",
+    "icon": "requesty",
+    "protocol": "openai_chat",
+    "base_url": "https://router.requesty.ai/v1",
+    "key_env": "REQUESTY_API_KEY",
+    "signup_url": "https://app.requesty.ai/sign-up",
+    "docs_url": "https://docs.requesty.ai/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "free_models",
+    "free_tier_note": "Free models need no credit card and are free for now (pricing may change). Limits apply across all free models combined: new organizations get 200 requests per day and 20 per minute, paying organizations 1,000 per day and 60 per minute (free models page, https://docs.requesty.ai/features/free-models). Model ids: a bare name such as gpt-6-luna lets Requesty pick the provider, provider/model pins one provider, policy/name uses a routing policy from your dashboard. The docs do not state a region for the default endpoint.",
+    "region": "Unknown",
+    "tags": [
+      "free",
+      "router"
+    ],
+    "variants": [
+      {
+        "id": "eu",
+        "name": "EU endpoint (Frankfurt)",
+        "base_url": "https://router.eu.requesty.ai/v1",
+        "region": "EU"
+      }
+    ]
   },
   {
     "id": "sambanova",
@@ -1041,6 +1236,29 @@
     "catalog_id": "venice"
   },
   {
+    "id": "vercel-ai-gateway",
+    "name": "Vercel AI Gateway",
+    "icon": "vercel",
+    "protocol": "openai_chat",
+    "base_url": "https://ai-gateway.vercel.sh/v1",
+    "key_env": "AI_GATEWAY_API_KEY",
+    "signup_url": "https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys",
+    "docs_url": "https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Every Vercel team gets a monthly free credit that starts at the first AI Gateway request. It covers a subset of models only (not the full catalog), with lower per-model rate limits than the paid tier (429 when exceeded). Buying AI Gateway Credits moves the team to the paid tier and the monthly free credit no longer applies. The pricing page does not state the credit amount. Tokens are billed at provider list price with no markup, also with BYOK (BYOK needs purchased credits). You need a Vercel account to create the key, not a project. Model ids look like anthropic/claude-opus-5.",
+    "region": "Unknown",
+    "tags": [
+      "free",
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
     "id": "vertex",
     "name": "Google Vertex AI",
     "icon": "vertex",
@@ -1162,6 +1380,28 @@
     "quirks": {
       "reasoning": "reasoning_content",
       "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "zenmux",
+    "name": "ZenMux",
+    "icon": "zenmux",
+    "protocol": "openai_chat",
+    "base_url": "https://zenmux.ai/api/v1",
+    "key_env": "ZENMUX_API_KEY",
+    "signup_url": "https://zenmux.ai/platform/pay-as-you-go",
+    "docs_url": "https://zenmux.ai/docs/guide/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Pay As You Go API keys are created after topping up a prepaid balance (account sign-in at https://zenmux.ai/login); the Builder Plan starts at $20/month. The quickstart mentions no free models or credits. Model ids use provider/model-name, for example google/gemini-3.1-pro-preview. The quickstart curl examples read ZENMUX_API_KEY.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "vendor_prefix": true
+      }
     }
   }
 ]

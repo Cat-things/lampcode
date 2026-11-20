@@ -1,0 +1,18 @@
+{
+  "id": "litellm",
+  "name": "LiteLLM Proxy",
+  "icon": "litellm",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:4000/v1",
+  "key_required": false,
+  "key_env": "LITELLM_API_KEY",
+  "docs_url": "https://docs.litellm.ai/docs/proxy/docker_quick_start",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "Self-hosted proxy on your machine; the models behind it are billed by whichever providers you configure in it. The quickstart listens on port 4000 and calls http://localhost:4000/v1/chat/completions. The docs say the master key is required in the compose setup and clients send a key (virtual key or master key) as a bearer token: save it as this provider's key if your proxy enforces one (the env var name is ours; LiteLLM documents none for clients). For a proxy on another host or port, change the base URL or use Add server.",
+  "region": "Local",
+  "tags": ["local", "router"],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

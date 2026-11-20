@@ -1,0 +1,18 @@
+{
+  "id": "requesty",
+  "name": "Requesty",
+  "icon": "requesty",
+  "protocol": "openai_chat",
+  "base_url": "https://router.requesty.ai/v1",
+  "key_env": "REQUESTY_API_KEY",
+  "signup_url": "https://app.requesty.ai/sign-up",
+  "docs_url": "https://docs.requesty.ai/quickstart",
+  "checked": "2026-11-20",
+  "free_tier": "free_models",
+  "free_tier_note": "Free models need no credit card and are free for now (pricing may change). Limits apply across all free models combined: new organizations get 200 requests per day and 20 per minute, paying organizations 1,000 per day and 60 per minute (free models page, https://docs.requesty.ai/features/free-models). Model ids: a bare name such as gpt-6-luna lets Requesty pick the provider, provider/model pins one provider, policy/name uses a routing policy from your dashboard. The docs do not state a region for the default endpoint.",
+  "region": "Unknown",
+  "tags": ["free", "router"],
+  "variants": [
+    { "id": "eu", "name": "EU endpoint (Frankfurt)", "base_url": "https://router.eu.requesty.ai/v1", "region": "EU" }
+  ]
+}

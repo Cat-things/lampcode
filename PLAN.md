@@ -380,6 +380,17 @@ Task 2.6 batch 4 (checked 2026-11-20): shipped Hugging Face Inference Providers,
 - **Env var names not documented by the provider** (we use `<ID>_API_KEY`): Nous, Regolo, Berget, Infomaniak. Upstage's docs use a placeholder, `UPSTAGE_API_KEY`; Scaleway's use `SCW_SECRET_KEY` as the key placeholder.
 - **Free tiers**: Hugging Face is `none` (free users get no monthly credits per the pricing page). Cloudflare (10,000 Neurons per day) and Scaleway (1,000,000 token Free Tier, renewal and conditions not stated) are tagged `free`. Regolo (30-day trial, 1M tokens per day, no card) and Infomaniak (1,000,000 credits for one month, card required) are trial credits. The rest are unknown.
 
+Task 2.6 batch 5 (checked 2026-11-20): shipped Kilo Gateway, OpenCode Zen, Requesty, Vercel AI Gateway, Cloudflare AI Gateway, Helicone AI Gateway, LiteLLM Proxy, AI/ML API, Eden AI, ZenMux, Pollinations. Not shipped or partial:
+- **Portkey**: the official inference API page gives `https://api.portkey.ai/v1` and the authentication page shows the key in an `x-portkey-api-key` header plus an `x-portkey-provider` slug header; `Authorization: Bearer` is not documented. Presets can only send a bearer key and static non-secret headers, so Portkey cannot be represented. Revisit if presets gain a custom auth header.
+- **Pollinations is not keyless**: the official API docs (`gen.pollinations.ai/docs`, first 157k characters read) say "Use a secret key from enter.pollinations.ai for generation requests" and describe no anonymous or free text access, so the preset keeps `key_required: true` and `free_tier: unknown`.
+- **Helicone proxy mode**: `gateway.helicone.ai` needs `Helicone-Auth` (secret) and `Helicone-Target-Url` headers, which a preset cannot send. The documented AI Gateway (`ai-gateway.helicone.ai`, bearer key) is shipped instead. Its page shows no `/v1` suffix and no `/models` endpoint.
+- **Cloudflare AI Gateway**: shipped as the unified OpenAI-compatible `/compat` endpoint with `account_id` and `gateway_id` params. Cloudflare marks it deprecated for single-model chat completions. A gateway with authentication on needs a `cf-aig-authorization` header, which cannot be sent. Per-provider gateway paths (`.../{gateway_id}/{provider}`) use each provider's own protocol and are not offered.
+- **Kilo Gateway**: the API reference and authentication pages give `https://ai-gateway.kilo.ai/api/v1`; the marketing page code sample shows `https://api.kilo.ai/api/gateway`. The docs one is used.
+- **OpenCode Zen**: the docs page is now titled "Console models" and never says Zen. The OpenAI-compatible chat endpoint covers only some models, the model list endpoint sits outside the chat base path, and free chat models are restricted to OpenCode (preset `warning`, `free_tier: none`).
+- **Vercel AI Gateway**: the free monthly credit amount is not stated on the pages checked.
+- **Env var names not documented by the provider** (we use `<ID>_API_KEY` or the docs examples): AI/ML API, Eden AI, Cloudflare AI Gateway, LiteLLM. Signup URL not documented: Helicone.
+- **Free tiers**: Helicone, LiteLLM backends, AI/ML API, Eden AI, ZenMux, Pollinations and Cloudflare AI Gateway docs state no free model usage, so `unknown` (LiteLLM is `local`).
+
 ## Out of scope / deferred
 
 - macOS builds: nice-to-have; code stays portable, but no signing/notarization or CI for it.
