@@ -373,6 +373,8 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | chrono (no default features) | 0.4.45 | yes, clean | |
 | uuid (v4) | 1.29.3 | yes, clean | |
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |
+| jsonwebtoken (aws_lc_rs, use_pem) + signature, untrusted, pem, simple_asn1 | 12.0.0 / 3.0.0 / 0.7.1 / 4.0.0 / 0.6.4 | yes, clean | RS256 signing for the Vertex service-account token; reuses the aws-lc-rs backend rustls already builds, no OpenSSL |
+| aws-lc-rs, base64 (dev) | 1.19.0 / 0.23.1 | yes, clean | tests only: throwaway RSA key for the Vertex token test |
 | axum (dev) | 0.8.9 | n/a | mock provider server in tests |
 | react-markdown, remark-gfm, rehype-highlight (+ highlight.js, lowlight) | 10.1.0 / 4.0.1 / 7.0.2 | yes, clean | |
 | models.dev data snapshot | 2026-11-20 | n/a | MIT, see THIRD_PARTY_NOTICES.md |
