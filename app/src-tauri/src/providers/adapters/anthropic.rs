@@ -197,7 +197,7 @@ impl AnthropicStream {
 }
 
 impl Anthropic {
-    fn headers(&self) -> reqwest::header::HeaderMap {
+    pub(crate) fn headers(&self) -> reqwest::header::HeaderMap {
         let e = &self.0;
         let mut h = e.base_headers();
         if let Some(k) = &e.key
@@ -246,21 +246,25 @@ impl Provider for Anthropic {
             .map(|r| r.headers(self.headers()));
         let (resp, _) = send(e, rb, &CancellationToken::new()).await?;
         let v: Value = resp.json().await.map_err(ProviderError::from_reqwest)?;
-        Ok(v["data"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|m| {
-                        Some(ModelInfo {
-                            id: m["id"].as_str()?.into(),
-                            name: m["display_name"].as_str().map(String::from),
-                            ..Default::default()
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(parse_models(&v))
     }
+}
+
+pub fn parse_models(v: &Value) -> Vec<ModelInfo> {
+    v["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| {
+                    Some(ModelInfo {
+                        id: m["id"].as_str()?.into(),
+                        name: m["display_name"].as_str().map(String::from),
+                        ..Default::default()
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

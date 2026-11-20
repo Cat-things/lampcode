@@ -47,7 +47,7 @@ fn is_this_machine(host: &url::Host<&str>) -> bool {
 
 /// Addresses nothing should ever be sent to: unspecified, multicast, broadcast
 /// and link-local (which includes cloud metadata endpoints).
-fn is_unusable_ip(host: &url::Host<&str>) -> bool {
+pub(crate) fn is_unusable_ip(host: &url::Host<&str>) -> bool {
     match host {
         url::Host::Ipv4(ip) => ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast() || ip.is_link_local(),
         url::Host::Ipv6(ip) => match ip.to_ipv4_mapped() {
@@ -59,7 +59,7 @@ fn is_unusable_ip(host: &url::Host<&str>) -> bool {
     }
 }
 
-fn parse_address(address: &str) -> Result<url::Url, String> {
+pub(crate) fn parse_address(address: &str) -> Result<url::Url, String> {
     let a = address.trim();
     if a.is_empty() {
         return Err("Enter the host or URL of the server.".into());
@@ -114,7 +114,7 @@ fn server_id(authority: &str) -> String {
     format!("server-{readable}-{hex}")
 }
 
-fn authority_of(base_url: &str) -> Option<String> {
+pub(crate) fn authority_of(base_url: &str) -> Option<String> {
     let u = url::Url::parse(base_url).ok()?;
     let host = u.host_str()?.to_ascii_lowercase();
     Some(match u.port() {
@@ -137,14 +137,38 @@ fn slug(s: &str) -> String {
     out.trim_matches('-').chars().take(60).collect()
 }
 
+/// Which flow saves the pack: "Add server" (a self-hosted box) or the custom provider wizard.
+#[derive(Debug, Clone)]
+pub(crate) enum Flavor {
+    Server,
+    Custom { name: Option<String> },
+}
+
 /// The user pack for a typed address, and the host that consent applies to.
 pub fn build_preset(input: &AddServerInput) -> Result<(Preset, String), String> {
+    build_flavored(input, &Flavor::Server)
+}
+
+/// The pack the wizard would save for this address (no name given), without saving anything.
+pub(crate) fn build_custom_preset(address: &str, protocol: Protocol) -> Result<(Preset, String), String> {
+    let input = AddServerInput {
+        address: address.into(),
+        protocol,
+        token: None,
+    };
+    build_flavored(&input, &Flavor::Custom { name: None })
+}
+
+fn build_flavored(input: &AddServerInput, flavor: &Flavor) -> Result<(Preset, String), String> {
+    let custom = matches!(flavor, Flavor::Custom { .. });
     let (docs_url, kind) = match input.protocol {
         Protocol::OpenaiChat => (
             "https://platform.openai.com/docs/api-reference/chat",
             "OpenAI-compatible",
         ),
-        Protocol::Ollama => ("https://docs.ollama.com/faq", "Ollama"),
+        Protocol::Ollama if !custom => ("https://docs.ollama.com/faq", "Ollama"),
+        Protocol::Anthropic if custom => ("https://docs.anthropic.com/en/api/overview", "Anthropic-compatible"),
+        _ if custom => return Err("Choose OpenAI-compatible or Anthropic.".into()),
         _ => return Err("Choose OpenAI-compatible or Ollama.".into()),
     };
     let url = parse_address(&input.address)?;
@@ -154,15 +178,30 @@ pub fn build_preset(input: &AddServerInput) -> Result<(Preset, String), String> 
         None => host.clone(),
     };
     let path = url.path().trim_end_matches('/');
-    let path = if path.is_empty() && input.protocol == Protocol::OpenaiChat {
+    // "Add server" fills in the usual /v1. The wizard already probed the exact base, so it keeps it.
+    let path = if path.is_empty() && input.protocol == Protocol::OpenaiChat && !custom {
         "/v1"
     } else {
         path
     };
     let base_url = format!("{}://{authority}{path}", url.scheme());
+    let (name, note) = match flavor {
+        Flavor::Server => (
+            format!("Self-hosted {authority}"),
+            format!("A {kind} server you added. Requests go only to {authority}."),
+        ),
+        Flavor::Custom { name } => (
+            name.as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(|n| n.chars().filter(|c| !c.is_control()).take(60).collect::<String>())
+                .unwrap_or_else(|| format!("Custom {authority}")),
+            format!("A {kind} provider you added. Requests go only to {authority}."),
+        ),
+    };
     let preset = Preset {
         id: server_id(&authority),
-        name: format!("Self-hosted {authority}"),
+        name,
         icon: "server".into(),
         protocol: input.protocol,
         base_url,
@@ -173,9 +212,9 @@ pub fn build_preset(input: &AddServerInput) -> Result<(Preset, String), String> 
         docs_url: docs_url.into(),
         checked: chrono::Utc::now().format("%Y-%m-%d").to_string(),
         free_tier: FreeTier::Unknown,
-        free_tier_note: format!("A {kind} server you added. Requests go only to {authority}."),
+        free_tier_note: note,
         warning: None,
-        region: "Self-hosted".into(),
+        region: if custom { "Custom".into() } else { "Self-hosted".into() },
         tags: vec![],
         variants: vec![],
         catalog_id: None,
@@ -185,7 +224,7 @@ pub fn build_preset(input: &AddServerInput) -> Result<(Preset, String), String> 
     Ok((preset, host))
 }
 
-fn write_pack(user_dir: &Path, preset: &Preset) -> Result<(), String> {
+pub(crate) fn write_pack(user_dir: &Path, preset: &Preset) -> Result<(), String> {
     std::fs::create_dir_all(user_dir).map_err(|e| format!("could not create the packs folder: {e}"))?;
     let json = serde_json::to_string_pretty(preset).map_err(|e| e.to_string())?;
     let file = user_dir.join(format!("{}.json", preset.id));
@@ -209,7 +248,33 @@ pub fn add(
     input: AddServerInput,
     optin: &mut BTreeMap<String, String>,
 ) -> Result<AddedServer, String> {
-    let (preset, host) = build_preset(&input)?;
+    add_flavored(hub, keys, builtin_dir, user_dir, input, &Flavor::Server, optin)
+}
+
+/// The wizard's save step: the same validation, pack writer, key store and consent as
+/// [`add`], for an OpenAI-compatible or Anthropic provider with a chosen name.
+pub(crate) fn add_custom(
+    hub: &Hub,
+    keys: &KeyStore,
+    builtin_dir: &Path,
+    user_dir: &Path,
+    input: AddServerInput,
+    name: Option<String>,
+    optin: &mut BTreeMap<String, String>,
+) -> Result<AddedServer, String> {
+    add_flavored(hub, keys, builtin_dir, user_dir, input, &Flavor::Custom { name }, optin)
+}
+
+fn add_flavored(
+    hub: &Hub,
+    keys: &KeyStore,
+    builtin_dir: &Path,
+    user_dir: &Path,
+    input: AddServerInput,
+    flavor: &Flavor,
+    optin: &mut BTreeMap<String, String>,
+) -> Result<AddedServer, String> {
+    let (preset, host) = build_flavored(&input, flavor)?;
     let json = serde_json::to_string(&preset).map_err(|e| e.to_string())?;
     parse_user_preset(&format!("{}.json", preset.id), &json).map_err(|e| e.to_string())?;
     let none = BTreeMap::new();

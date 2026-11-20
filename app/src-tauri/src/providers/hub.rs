@@ -201,6 +201,20 @@ impl Hub {
         self.registry.read().unwrap().get(id).cloned()
     }
 
+    /// Where a provider came from, `None` for an unknown id.
+    pub fn origin(&self, id: &str) -> Option<Origin> {
+        self.registry.read().unwrap().origin(id)
+    }
+
+    /// Every provider that came from the user's pack folder (added servers included).
+    pub fn user_presets(&self) -> Vec<Preset> {
+        let reg = self.registry.read().unwrap();
+        reg.all()
+            .filter(|p| reg.origin(&p.id) == Some(Origin::User))
+            .cloned()
+            .collect()
+    }
+
     /// Tell the key store which env var overrides each provider's key.
     pub fn register_env_vars(&self, keys: &KeyStore) {
         for p in self.registry.read().unwrap().all() {

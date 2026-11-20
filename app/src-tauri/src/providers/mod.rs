@@ -8,11 +8,13 @@ pub mod catalog;
 pub mod creds;
 pub mod detect;
 pub mod hub;
+pub mod packs;
 pub mod preset;
 pub mod quirks;
 pub mod ratelimit;
 pub mod sse;
 pub mod text_tools;
+pub mod wizard;
 
 use crate::security::redact;
 use async_trait::async_trait;
