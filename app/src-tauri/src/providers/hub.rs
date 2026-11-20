@@ -193,10 +193,13 @@ impl Hub {
     fn key_state(&self, p: &Preset, keys: &KeyStore) -> KeyState {
         if !p.key_required {
             // Keyless presets accept an optional key (a local server with auth turned on): report it
-            // when one is saved or set in the env, otherwise the key is simply not needed.
+            // when one is saved or set in the env. A locked or broken key store is surfaced as-is so
+            // the unlock prompt and error text show instead of a bare 401 later.
             return match keys.preview(&p.id) {
                 Ok(Some(k)) => KeyState::Set(k),
-                _ => KeyState::NotNeeded,
+                Ok(None) => KeyState::NotNeeded,
+                Err(KeyError::Locked) => KeyState::Locked,
+                Err(e) => KeyState::Error(crate::security::redact(&e.to_string()).into_owned()),
             };
         }
         if p.protocol == Protocol::Bedrock {
@@ -239,10 +242,12 @@ impl Hub {
                 let keyless_enabled = keyless_remote
                     && host.is_some()
                     && self.enabled_keyless.read().unwrap().get(&p.id) == host.as_ref();
-                let key_ok = match key {
-                    KeyState::NotNeeded => !keyless_remote || keyless_enabled,
-                    KeyState::Set(_) => true,
-                    _ => false,
+                // Consent for a keyless remote host is independent of any optional key, so a saved or
+                // env key never opens a host the user has not allowed.
+                let key_ok = if p.key_required {
+                    matches!(key, KeyState::Set(_))
+                } else {
+                    !keyless_remote || keyless_enabled
                 };
                 let configured = params_ok && key_ok;
                 ProviderView {
@@ -332,7 +337,16 @@ impl Hub {
                 Err(e) => return Err(ProviderError::Other(e.to_string())),
             }
         } else {
-            keys.get(id).ok().flatten().map(Arc::new)
+            // Optional key: only attached once the host is allowed (loopback, or remote with consent).
+            let values = self.params_for(id);
+            let host = preset.resolved_host(&values);
+            let allowed = !preset.is_keyless_remote(&values)
+                || (host.is_some() && self.enabled_keyless.read().unwrap().get(id) == host.as_ref());
+            if allowed {
+                keys.get(id).ok().flatten().map(Arc::new)
+            } else {
+                None
+            }
         };
         Ok(Endpoint {
             base_url,
@@ -360,6 +374,7 @@ mod tests {
     use super::*;
     use crate::providers::catalog::Snapshot;
     use crate::providers::preset::source_builtin_dir;
+    use crate::security::keys::SecretBackend as _;
     use crate::security::keys::tests_support::memory_store;
     use age::secrecy::SecretString;
 
@@ -428,6 +443,84 @@ mod tests {
         let mut headers = reqwest::header::HeaderMap::new();
         ep.auth(&mut headers);
         assert_eq!(headers[reqwest::header::AUTHORIZATION], "Bearer tabby_test_key_123456");
+    }
+
+    fn env_store(name: &'static str) -> KeyStore {
+        let age = crate::security::keys::AgeFile::new(std::env::temp_dir().join("lampcode-test-never-written.age"));
+        KeyStore::with_env(
+            Box::new(crate::security::keys::tests_support::MemoryBackend::default()),
+            age,
+            Box::new(move |n| (n == name).then(|| "env_key_value_123456".to_string())),
+        )
+    }
+
+    #[test]
+    fn keyless_remote_with_a_saved_key_still_needs_consent() {
+        let h = keyless_hub("https://keyless.example.com/v1");
+        let keys = memory_store();
+        keys.set("kl", SecretString::from("saved_key_value_123456")).unwrap();
+        h.refresh_allowlist(&keys, &[]);
+        assert!(!h.client().allowlist().is_allowed("keyless.example.com"));
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(matches!(v.key, KeyState::Set(_)) && !v.configured);
+        assert!(
+            h.endpoint("kl", &keys).unwrap().key.is_none(),
+            "key is not attached before consent"
+        );
+
+        h.set_enabled_keyless([("kl".to_string(), "keyless.example.com".to_string())].into());
+        h.refresh_allowlist(&keys, &[]);
+        assert!(h.client().allowlist().is_allowed("keyless.example.com"));
+        assert!(h.endpoint("kl", &keys).unwrap().key.is_some());
+    }
+
+    #[test]
+    fn keyless_remote_with_the_env_var_set_still_needs_consent() {
+        let json = r#"{"id":"kl","name":"Keyless","icon":"x","protocol":"openai_chat",
+            "base_url":"https://keyless.example.com/v1","key_required":false,"key_env":"KL_API_KEY",
+            "docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US"}"#;
+        let preset = crate::providers::preset::parse_preset("kl.json", json).unwrap();
+        let h = Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        );
+        let keys = env_store("KL_API_KEY");
+        h.register_env_vars(&keys);
+        h.refresh_allowlist(&keys, &[]);
+        assert!(!h.client().allowlist().is_allowed("keyless.example.com"));
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(matches!(v.key, KeyState::Set(_)) && !v.configured);
+    }
+
+    struct NoKeychain;
+    impl crate::security::keys::SecretBackend for NoKeychain {
+        fn get(&self, _: &str) -> Result<Option<SecretString>, KeyError> {
+            Err(KeyError::Unavailable("none".into()))
+        }
+        fn set(&self, _: &str, _: &SecretString) -> Result<(), KeyError> {
+            Err(KeyError::Unavailable("none".into()))
+        }
+        fn delete(&self, _: &str) -> Result<(), KeyError> {
+            Err(KeyError::Unavailable("none".into()))
+        }
+    }
+
+    #[test]
+    fn keyless_preset_surfaces_a_locked_key_store_and_stays_configured_on_loopback() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keys.age");
+        let age = crate::security::keys::AgeFile::with_work_factor(path.clone(), 10);
+        age.unlock(SecretString::from("pass phrase"));
+        age.set("kl", &SecretString::from("saved_key_value_123456")).unwrap();
+        let locked = crate::security::keys::AgeFile::with_work_factor(path, 10);
+        let keys = KeyStore::with_env(Box::new(NoKeychain), locked, Box::new(|_| None));
+
+        let h = keyless_hub("http://127.0.0.1:9999/v1");
+        let p = h.preset("kl").unwrap();
+        assert!(matches!(h.key_state(&p, &keys), KeyState::Locked));
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(v.configured, "loopback stays configured while locked");
     }
 
     #[test]
