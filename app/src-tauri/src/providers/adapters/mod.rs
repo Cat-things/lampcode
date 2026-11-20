@@ -2,8 +2,10 @@
 //! machine (both unit tested), wired to HTTP through the guarded client.
 
 pub mod anthropic;
+pub mod cohere;
 pub mod ollama;
 pub mod openai_chat;
+pub mod openai_responses;
 
 use super::{ChatEvent, EventStream, Preset, Protocol, Provider, ProviderError, ratelimit};
 use crate::security::net::{GuardedClient, NetError};
@@ -89,9 +91,8 @@ pub fn build(endpoint: Endpoint) -> Result<Box<dyn Provider>, ProviderError> {
                 "the {name} protocol is not supported by this build yet"
             )));
         }
-        Protocol::OpenaiResponses | Protocol::Cohere => {
-            return Err(ProviderError::Other("adapter not wired yet".into()));
-        }
+        Protocol::OpenaiResponses => Box::new(openai_responses::OpenAiResponses(endpoint)),
+        Protocol::Cohere => Box::new(cohere::Cohere(endpoint)),
     })
 }
 
@@ -239,7 +240,14 @@ mod tests {
 
     #[test]
     fn protocols_with_an_adapter_build() {
-        for p in ["openai_chat", "anthropic", "ollama", "cloudflare"] {
+        for p in [
+            "openai_chat",
+            "anthropic",
+            "ollama",
+            "cloudflare",
+            "openai_responses",
+            "cohere",
+        ] {
             assert!(build(endpoint(p)).is_ok(), "{p}");
         }
     }

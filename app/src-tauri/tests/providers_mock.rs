@@ -330,3 +330,253 @@ async fn ollama_chat_tags_pull_delete() {
         "no key, no auth header"
     );
 }
+
+fn tool_args(evs: &[ChatEvent]) -> String {
+    evs.iter()
+        .filter_map(|e| {
+            if let ChatEvent::ToolCallDelta { args_delta, .. } = e {
+                Some(args_delta.as_str())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn tool_req() -> ChatRequest {
+    ChatRequest {
+        tools: vec![lampcode_lib::providers::ToolSpec {
+            name: "ls".into(),
+            description: "list files".into(),
+            parameters: serde_json::json!({"type":"object","properties":{"p":{"type":"integer"}}}),
+        }],
+        ..req("m")
+    }
+}
+
+#[tokio::test]
+async fn responses_stream_text_reasoning_and_usage() {
+    let server = MockServer::start().await;
+    let (ep, _) = endpoint(&server, preset_json("openai_responses", "{}"), "/v1");
+    server.push(Reply::sse(&[
+        r#"{"type":"response.created","response":{"id":"resp_1","status":"in_progress"}}"#,
+        r#"{"type":"response.reasoning_summary_text.delta","item_id":"rs_1","output_index":0,"summary_index":0,"delta":"thinking"}"#,
+        r#"{"type":"response.output_text.delta","item_id":"msg_1","output_index":1,"content_index":0,"delta":"Hel"}"#,
+        r#"{"type":"response.output_text.delta","item_id":"msg_1","output_index":1,"content_index":0,"delta":"lo"}"#,
+        r#"{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":11,"output_tokens":3,"input_tokens_details":{"cached_tokens":4}}}}"#,
+    ]));
+    let mut r = req("gpt-x");
+    r.system = Some("be brief".into());
+    r.max_tokens = Some(50);
+    let evs = collect(adapters::build(ep).unwrap().as_ref(), r).await.unwrap();
+    assert_eq!(text(&evs), "Hello");
+    assert!(evs.contains(&ChatEvent::ReasoningDelta("thinking".into())));
+    assert!(evs.contains(&ChatEvent::Usage(lampcode_lib::providers::Usage {
+        input: 11,
+        output: 3,
+        cached: 4,
+        cost: None
+    })));
+    assert_eq!(
+        evs.last(),
+        Some(&ChatEvent::Done {
+            stop_reason: "stop".into()
+        })
+    );
+    let seen = &server.seen()[0];
+    assert_eq!(seen.path, "/v1/responses");
+    assert_eq!(
+        seen.headers["authorization"].to_str().unwrap(),
+        format!("Bearer {}", fake_key())
+    );
+    assert_eq!(seen.body["stream"], true);
+    assert_eq!(seen.body["model"], "gpt-x");
+    assert_eq!(seen.body["instructions"], "be brief");
+    assert_eq!(seen.body["max_output_tokens"], 50);
+    assert_eq!(seen.body["input"][0]["role"], "user");
+}
+
+#[tokio::test]
+async fn responses_stream_tool_call() {
+    let server = MockServer::start().await;
+    let (ep, _) = endpoint(&server, preset_json("openai_responses", "{}"), "/v1");
+    server.push(Reply::sse(&[
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_1"}}"#,
+        r#"{"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_9","name":"ls","arguments":""}}"#,
+        r#"{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":1,"delta":"{\"p"}"#,
+        r#"{"type":"response.function_call_arguments.delta","item_id":"fc_1","output_index":1,"delta":"\":1}"}"#,
+        r#"{"type":"response.function_call_arguments.done","item_id":"fc_1","output_index":1,"arguments":"{\"p\":1}"}"#,
+        r#"{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":5,"output_tokens":2}}}"#,
+    ]));
+    let evs = collect(adapters::build(ep).unwrap().as_ref(), tool_req())
+        .await
+        .unwrap();
+    assert!(evs.contains(&ChatEvent::ToolCallDelta {
+        index: 0,
+        id: Some("call_9".into()),
+        name: Some("ls".into()),
+        args_delta: String::new()
+    }));
+    assert_eq!(tool_args(&evs), r#"{"p":1}"#);
+    assert_eq!(
+        evs.last(),
+        Some(&ChatEvent::Done {
+            stop_reason: "tool_calls".into()
+        })
+    );
+    let tool = &server.seen()[0].body["tools"][0];
+    assert_eq!(tool["type"], "function");
+    assert_eq!(tool["name"], "ls");
+}
+
+#[tokio::test]
+async fn responses_failure_event_is_an_error() {
+    let server = MockServer::start().await;
+    let (ep, _) = endpoint(&server, preset_json("openai_responses", "{}"), "/v1");
+    server.push(Reply::sse(&[
+        r#"{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"boom"}}}"#,
+    ]));
+    let err = collect(adapters::build(ep).unwrap().as_ref(), req("m"))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("boom"), "{err}");
+}
+
+#[tokio::test]
+async fn cohere_stream_text_with_usage() {
+    let server = MockServer::start().await;
+    let (ep, _) = endpoint(&server, preset_json("cohere", "{}"), "/v2");
+    server.push(Reply::sse(&[
+        r#"{"type":"message-start","id":"m1","delta":{"message":{"role":"assistant"}}}"#,
+        r#"{"type":"content-start","index":0,"delta":{"message":{"content":{"type":"text","text":""}}}}"#,
+        r#"{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"Hel"}}}}"#,
+        r#"{"type":"content-delta","index":0,"delta":{"message":{"content":{"text":"lo"}}}}"#,
+        r#"{"type":"content-end","index":0}"#,
+        r#"{"type":"message-end","delta":{"finish_reason":"COMPLETE","usage":{"billed_units":{"input_tokens":1,"output_tokens":1},"tokens":{"input_tokens":9,"output_tokens":2}}}}"#,
+    ]));
+    let mut r = req("command-x");
+    r.system = Some("be brief".into());
+    let evs = collect(adapters::build(ep).unwrap().as_ref(), r).await.unwrap();
+    assert_eq!(text(&evs), "Hello");
+    assert!(evs.contains(&ChatEvent::Usage(lampcode_lib::providers::Usage {
+        input: 9,
+        output: 2,
+        cached: 0,
+        cost: None
+    })));
+    assert_eq!(
+        evs.last(),
+        Some(&ChatEvent::Done {
+            stop_reason: "stop".into()
+        })
+    );
+    let seen = &server.seen()[0];
+    assert_eq!(seen.path, "/v2/chat");
+    assert_eq!(
+        seen.headers["authorization"].to_str().unwrap(),
+        format!("Bearer {}", fake_key())
+    );
+    assert_eq!(seen.body["stream"], true);
+    assert_eq!(seen.body["messages"][0]["role"], "system");
+    assert_eq!(seen.body["messages"][1]["content"], "hi");
+}
+
+#[tokio::test]
+async fn cohere_stream_tool_call() {
+    let server = MockServer::start().await;
+    let (ep, _) = endpoint(&server, preset_json("cohere", "{}"), "/v2");
+    server.push(Reply::sse(&[
+        r#"{"type":"message-start","id":"m1","delta":{"message":{"role":"assistant"}}}"#,
+        r#"{"type":"tool-plan-delta","delta":{"message":{"tool_plan":"I will list"}}}"#,
+        r#"{"type":"tool-call-start","index":0,"delta":{"message":{"tool_calls":{"id":"ls_abc","type":"function","function":{"name":"ls","arguments":""}}}}}"#,
+        r#"{"type":"tool-call-delta","index":0,"delta":{"message":{"tool_calls":{"function":{"arguments":"{\"p"}}}}}"#,
+        r#"{"type":"tool-call-delta","index":0,"delta":{"message":{"tool_calls":{"function":{"arguments":"\":1}"}}}}}"#,
+        r#"{"type":"tool-call-end","index":0}"#,
+        r#"{"type":"message-end","delta":{"finish_reason":"TOOL_CALL","usage":{"tokens":{"input_tokens":9,"output_tokens":2}}}}"#,
+    ]));
+    let evs = collect(adapters::build(ep).unwrap().as_ref(), tool_req())
+        .await
+        .unwrap();
+    assert!(evs.contains(&ChatEvent::ToolCallDelta {
+        index: 0,
+        id: Some("ls_abc".into()),
+        name: Some("ls".into()),
+        args_delta: String::new()
+    }));
+    assert_eq!(tool_args(&evs), r#"{"p":1}"#);
+    assert_eq!(
+        evs.last(),
+        Some(&ChatEvent::Done {
+            stop_reason: "tool_calls".into()
+        })
+    );
+    assert_eq!(server.seen()[0].body["tools"][0]["function"]["name"], "ls");
+}
+
+/// Cloudflare Workers AI is OpenAI compatible: the OpenAI adapter runs it, and
+/// the account id comes from the preset's params.
+fn cloudflare_endpoint(server: &MockServer) -> Endpoint {
+    let preset = parse_preset(
+        "cf.json",
+        &format!(
+            r#"{{"id":"cf","name":"Cloudflare","icon":"x","protocol":"cloudflare",
+            "base_url":"http://127.0.0.1:{}/client/v4/accounts/{{account_id}}/ai/v1","key_env":"CF_KEY",
+            "docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US",
+            "params":[{{"id":"account_id","label":"Account ID","required":true}}]}}"#,
+            server.addr.port()
+        ),
+    )
+    .unwrap();
+    let values = [("account_id".to_string(), "acc42".to_string())].into();
+    let base_url = preset.resolve_base_url(&values).unwrap();
+    let (mut ep, _) = endpoint(server, preset, "");
+    ep.base_url = base_url;
+    ep
+}
+
+#[tokio::test]
+async fn cloudflare_text_via_templated_account_id() {
+    let server = MockServer::start().await;
+    server.push(Reply::sse(&[
+        r#"{"choices":[{"delta":{"content":"Hel"}}]}"#,
+        r#"{"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}"#,
+        "[DONE]",
+    ]));
+    let evs = collect(
+        adapters::build(cloudflare_endpoint(&server)).unwrap().as_ref(),
+        req("@cf/m"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(text(&evs), "Hello");
+    let seen = &server.seen()[0];
+    assert_eq!(seen.path, "/client/v4/accounts/acc42/ai/v1/chat/completions");
+    assert_eq!(
+        seen.headers["authorization"].to_str().unwrap(),
+        format!("Bearer {}", fake_key())
+    );
+    assert_eq!(seen.body["model"], "@cf/m");
+}
+
+#[tokio::test]
+async fn cloudflare_tool_call() {
+    let server = MockServer::start().await;
+    server.push(Reply::sse(&[
+        r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"ls","arguments":"{\"p"}}]}}]}"#,
+        r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\":1}"}}]},"finish_reason":"tool_calls"}]}"#,
+        "[DONE]",
+    ]));
+    let evs = collect(
+        adapters::build(cloudflare_endpoint(&server)).unwrap().as_ref(),
+        tool_req(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tool_args(&evs), r#"{"p":1}"#);
+    assert_eq!(
+        evs.last(),
+        Some(&ChatEvent::Done {
+            stop_reason: "tool_calls".into()
+        })
+    );
+}
