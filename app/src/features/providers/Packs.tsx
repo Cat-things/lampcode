@@ -89,7 +89,25 @@ export function ImportPackButton({ onChanged }: { onChanged: (ids: string[]) => 
                 <p className="text-ink-faint">
                   Host: <code>{p.host}</code> · {p.keyRequired ? "needs a key" : "no key needed"}
                 </p>
-                {p.replaces && <p className="mt-1 text-ink">This replaces the custom provider you already have with this id.</p>}
+                <p className="break-all text-ink-faint">Docs: {p.docsUrl}</p>
+                {p.variants.length > 0 && (
+                  <div className="mt-1 text-ink-faint">
+                    <p>Other endpoints it offers:</p>
+                    <ul className="list-disc pl-5">
+                      {p.variants.map((v) => (
+                        <li key={v.baseUrl}>
+                          {v.name}: <code className="break-all">{v.baseUrl}</code> (host <code>{v.host}</code>)
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {p.replaces && (
+                  <p className="mt-1 text-ink">
+                    This replaces the provider you already have with this id. Its saved key, allowed host and settings will be
+                    cleared.
+                  </p>
+                )}
                 {p.plainHttp && (
                   <p className="mt-1 text-danger">Plain http: prompts and keys would cross the network unencrypted.</p>
                 )}

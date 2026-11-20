@@ -140,7 +140,7 @@ async fn health_reports_rate_limited_with_retry_after() {
 #[tokio::test]
 async fn health_never_sends_a_paid_chat() {
     let server = MockServer::start().await;
-    server.push(models(serde_json::json!([paid_model(), {"id":"unpriced"}])));
+    server.push(models(serde_json::json!([paid_model(), {"id":"flagged:free","pricing":{"prompt":"0.000001","completion":"0.000002"}}])));
     let w = world(&[("alpha", &server)], &["alpha"]);
     let r = run(&w).await;
     assert_eq!(r[0].status, HealthStatus::Skipped, "{:?}", r[0]);

@@ -107,6 +107,28 @@ pub struct Preset {
 }
 
 /// Names of the `{placeholder}`s in a URL template, in order.
+/// A valid header name that a pack may set: not one that controls framing, routing or cookies.
+fn allowed_header_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let valid = reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_ok();
+    let forbidden = matches!(
+        lower.as_str(),
+        "host"
+            | "content-length"
+            | "content-type"
+            | "transfer-encoding"
+            | "connection"
+            | "upgrade"
+            | "te"
+            | "trailer"
+            | "cookie"
+            | "set-cookie"
+            | "proxy-authorization"
+            | "accept-encoding"
+    ) || lower.starts_with(':');
+    valid && !forbidden
+}
+
 fn placeholders(template: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = template;
@@ -240,25 +262,15 @@ impl Preset {
                 ));
             }
         }
+        for name in self.quirks.extra_headers.keys() {
+            if !allowed_header_name(name) {
+                return Err(format!(
+                    "quirks.extra_headers name {name:?} is not an allowed header name"
+                ));
+            }
+        }
         if let Some(name) = &self.quirks.auth_header {
-            let lower = name.to_ascii_lowercase();
-            let valid = reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_ok();
-            let forbidden = matches!(
-                lower.as_str(),
-                "host"
-                    | "content-length"
-                    | "content-type"
-                    | "transfer-encoding"
-                    | "connection"
-                    | "upgrade"
-                    | "te"
-                    | "trailer"
-                    | "cookie"
-                    | "set-cookie"
-                    | "proxy-authorization"
-                    | "accept-encoding"
-            ) || lower.starts_with(':');
-            if !valid || forbidden {
+            if !allowed_header_name(name) {
                 return Err(format!("quirks.auth_header {name:?} is not an allowed header name"));
             }
             if let Some(p) = &self.quirks.auth_prefix
@@ -837,5 +849,26 @@ mod tests {
         assert!(reg.get("lan").is_some(), "{:?}", reg.warnings);
         std::fs::write(build.path().join("lan2.json"), json.replace("\"lan\"", "\"lan2\"")).unwrap();
         assert!(PresetRegistry::load(build.path(), None).is_err());
+    }
+
+    #[test]
+    fn extra_headers_use_the_same_forbidden_names_as_auth_header() {
+        let with = |name: &str| {
+            minimal("hdr").replace(
+                "\"region\"",
+                &format!("\"quirks\":{{\"extra_headers\":{{\"{name}\":\"x\"}}}},\"region\""),
+            )
+        };
+        for bad in [
+            "Host",
+            "content-length",
+            "Transfer-Encoding",
+            "Cookie",
+            ":authority",
+            "bad name",
+        ] {
+            assert!(parse_preset("a.json", &with(bad)).is_err(), "{bad}");
+        }
+        assert!(parse_preset("a.json", &with("X-Team")).is_ok());
     }
 }

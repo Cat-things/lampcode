@@ -338,10 +338,19 @@ export type PackPreview = {
 	protocol: Protocol,
 	plainHttp: boolean,
 	keyRequired: boolean,
+	docsUrl: string,
+	/**  Other endpoints the pack offers, with the host each would talk to. */
+	variants: PackVariant[],
 	/**  A custom provider with this id exists and will be overwritten. */
 	replaces: boolean,
 	/**  Things the import changed or left out, shown to the user. */
 	notes: string[],
+};
+
+export type PackVariant = {
+	name: string,
+	baseUrl: string,
+	host: string,
 };
 
 /**
@@ -712,6 +721,14 @@ export type WizardProbe_Deserialize = {
 	/**  Plain http to another machine: the UI warns. */
 	plainHttp: boolean,
 	models: ModelInfo_Deserialize[],
+	/**
+	 *  The server could not be verified by listing models (an explicitly chosen Anthropic
+	 *  protocol on a server with no model list). The user types a model id and a successful test
+	 *  chat is what verifies it.
+	 */
+	unverified: boolean,
+	/**  Why it could not be verified (redacted). */
+	note?: string | null,
 };
 
 export type WizardProbe_Serialize = {
@@ -722,6 +739,14 @@ export type WizardProbe_Serialize = {
 	/**  Plain http to another machine: the UI warns. */
 	plainHttp: boolean,
 	models: ModelInfo_Serialize[],
+	/**
+	 *  The server could not be verified by listing models (an explicitly chosen Anthropic
+	 *  protocol on a server with no model list). The user types a model id and a successful test
+	 *  chat is what verifies it.
+	 */
+	unverified: boolean,
+	/**  Why it could not be verified (redacted). */
+	note: string | null,
 };
 
 export type WizardSaveInput = WizardSaveInput_Serialize | WizardSaveInput_Deserialize;

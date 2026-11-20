@@ -54,6 +54,12 @@ pub struct WizardProbe {
     /// Plain http to another machine: the UI warns.
     pub plain_http: bool,
     pub models: Vec<ModelInfo>,
+    /// The server could not be verified by listing models (an explicitly chosen Anthropic
+    /// protocol on a server with no model list). The user types a model id and a successful test
+    /// chat is what verifies it.
+    pub unverified: bool,
+    /// Why it could not be verified (redacted).
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]
@@ -124,7 +130,8 @@ fn throwaway_endpoint(base_url: &str, protocol: Protocol, key: Option<&str>) -> 
         base_url: preset.base_url.clone(),
         preset: Arc::new(preset),
         key: key.map(|k| Arc::new(SecretString::from(k))),
-        client: GuardedClient::new(list),
+        // No redirects: a redirect would resend the key header to wherever it points.
+        client: GuardedClient::new(list).without_redirects(),
     };
     Ok((ep, url))
 }
@@ -190,6 +197,8 @@ pub async fn probe(input: &WizardInput) -> Result<WizardProbe, String> {
         host: host.clone(),
         plain_http,
         models,
+        unverified: false,
+        note: None,
     };
     let mut failures: Vec<String> = Vec::new();
 
@@ -209,7 +218,22 @@ pub async fn probe(input: &WizardInput) -> Result<WizardProbe, String> {
         let base = anthropic_base(&url);
         match probe_anthropic(&base, key).await {
             Ok(models) => return Ok(found(Protocol::Anthropic, base, models)),
-            Err(e) => failures.push(format!("Anthropic: {}", scrub(&e, key))),
+            Err(e) => {
+                let why = scrub(&e, key);
+                // The user chose Anthropic themselves, and many Anthropic-compatible servers have no
+                // model list. Let them type a model; Save then needs a successful test chat. Auto-detect
+                // never does this: it stays GET-only so it cannot cost money.
+                if input.protocol == Some(Protocol::Anthropic) {
+                    return Ok(WizardProbe {
+                        unverified: true,
+                        note: Some(format!(
+                            "The server has no usable model list ({why}). Type a model id and run the test chat to check it."
+                        )),
+                        ..found(Protocol::Anthropic, base, vec![])
+                    });
+                }
+                failures.push(format!("Anthropic: {why}"));
+            }
         }
     }
     if let Some(p) = input.protocol

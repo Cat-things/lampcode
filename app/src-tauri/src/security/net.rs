@@ -104,6 +104,8 @@ pub struct GuardedClient {
     /// Same defaults, but never follows a redirect (used for probes).
     no_redirect: reqwest::Client,
     allowlist: Arc<Allowlist>,
+    /// False for probes: redirects are returned to the caller, never followed.
+    follow_redirects: bool,
 }
 
 impl GuardedClient {
@@ -144,7 +146,15 @@ impl GuardedClient {
             client,
             no_redirect,
             allowlist,
+            follow_redirects: true,
         }
+    }
+
+    /// This client, but it never follows a redirect. A redirect would resend custom auth headers
+    /// (`x-api-key`) to wherever it points, so probes with a typed key use this.
+    pub fn without_redirects(mut self) -> Self {
+        self.follow_redirects = false;
+        self
     }
 
     pub fn allowlist(&self) -> &Arc<Allowlist> {
@@ -167,7 +177,12 @@ impl GuardedClient {
 
     pub fn request(&self, method: reqwest::Method, url: &str) -> Result<reqwest::RequestBuilder, NetError> {
         let u = self.check(url, None)?;
-        Ok(self.client.request(method, u))
+        let client = if self.follow_redirects {
+            &self.client
+        } else {
+            &self.no_redirect
+        };
+        Ok(client.request(method, u))
     }
 
     /// One request to a host that is allowed only for this call (e.g. the

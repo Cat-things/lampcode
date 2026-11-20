@@ -19,6 +19,8 @@ const pack = {
   protocol: "openai_chat",
   plainHttp: false,
   keyRequired: true,
+  docsUrl: "https://friend.example.com/docs",
+  variants: [] as { name: string; baseUrl: string; host: string }[],
   replaces: false,
   notes: [],
 };
@@ -87,6 +89,22 @@ describe("import pack", () => {
     expect(dialog.textContent).toMatch(/plain http/i);
     expect(dialog.textContent).toContain("Ignored its env var setting.");
     expect(dialog.textContent).toContain("belongs to a built-in provider");
+  });
+
+  it("says a replace clears the key and settings, and shows variants, docs and key need", async () => {
+    setup({
+      packs_import_pick: () => ({
+        packs: [{ ...pack, replaces: true, variants: [{ name: "EU", baseUrl: "https://eu.friend.example.com/v1", host: "eu.friend.example.com" }] }],
+        rejected: [],
+      }),
+    });
+    render(<ImportPackButton onChanged={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Import pack" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toMatch(/saved key, allowed host and settings will be cleared/i);
+    expect(dialog.textContent).toContain("eu.friend.example.com");
+    expect(dialog.textContent).toContain("https://friend.example.com/docs");
+    expect(dialog.textContent).toMatch(/needs a key/);
   });
 
   it("shows the error from an invalid file", async () => {

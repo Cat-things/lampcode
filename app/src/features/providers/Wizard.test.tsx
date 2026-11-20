@@ -132,6 +132,40 @@ describe("custom provider wizard", () => {
     expect(save.args.input).toEqual({ baseUrl: probe.baseUrl, key: "tok_secret_123", protocol: "openai_chat", name: "My LLM" });
   });
 
+  it("an unverified explicit Anthropic server can only be saved after a successful test chat", async () => {
+    const { calls, onSaved } = setup({
+      probe: () => ({ ...probe, protocol: "anthropic", baseUrl: "https://claude.example.com", host: "claude.example.com", models: [], unverified: true, note: "The server has no usable model list (404)." }),
+    });
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "anthropic");
+    await fill("https://claude.example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Detect" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/only save it after the test chat works/);
+    const save = screen.getByRole("button", { name: "Save provider" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await userEvent.type(screen.getByLabelText("Model"), "typed-model");
+    await userEvent.click(screen.getByRole("button", { name: "Test chat" }));
+    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    await userEvent.click(save);
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(calls.find((c) => c.cmd === "wizard_test_chat")!.args.input).toMatchObject({ model: "typed-model", protocol: "anthropic" });
+  });
+
+  it("keeps Save disabled for an unverified server when the test chat fails", async () => {
+    setup({
+      probe: () => ({ ...probe, protocol: "anthropic", models: [], unverified: true, note: "x" }),
+      chat: () => {
+        throw "the provider rejected the key";
+      },
+    });
+    await fill();
+    await userEvent.click(screen.getByRole("button", { name: "Detect" }));
+    await screen.findByRole("region", { name: "Detected" });
+    await userEvent.type(screen.getByLabelText("Model"), "m");
+    await userEvent.click(screen.getByRole("button", { name: "Test chat" }));
+    await screen.findByRole("alert");
+    expect((screen.getByRole("button", { name: "Save provider" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("warns about plain http", async () => {
     setup({ probe: () => ({ ...probe, baseUrl: "http://192.168.1.20:8080/v1", host: "192.168.1.20", plainHttp: true }) });
     await fill("http://192.168.1.20:8080");

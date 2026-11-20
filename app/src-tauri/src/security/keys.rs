@@ -277,6 +277,12 @@ impl KeyStore {
             .insert(provider_id.to_string(), env_var.to_string());
     }
 
+    /// Forget a provider's env var mapping (its pack was removed or replaced), so the id can
+    /// never resolve that env var again.
+    pub fn unregister_env_var(&self, provider_id: &str) {
+        self.env_vars.lock().unwrap().remove(provider_id);
+    }
+
     pub fn age(&self) -> &AgeFile {
         &self.age
     }

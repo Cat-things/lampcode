@@ -5,7 +5,10 @@
 //! so. It never contacts a provider that is not configured and enabled, and every request goes
 //! through the hub's guarded client, so only hosts already on the allowlist are reachable.
 
+use super::adapters;
+use super::catalog::ModelEntry;
 use super::hub::Hub;
+use super::preset::is_loopback_host;
 use super::{ChatEvent, ChatMessage, ChatRequest, ProviderError, RateLimitInfo};
 use crate::security::keys::KeyStore;
 use futures_util::StreamExt;
@@ -46,6 +49,21 @@ pub struct HealthResult {
     pub retry_after_secs: Option<u32>,
     /// One redacted line for the UI.
     pub detail: String,
+}
+
+/// The model the 1-token request may go to. Only a model known to cost nothing: its listed price
+/// is zero. On this machine a model with no listed price is fine too (it runs locally), but one
+/// with a known price is not. A `:free` suffix, a tier label or a catalog flag is never enough on
+/// its own, because a provider pack can claim those.
+pub(crate) fn pick_chat_model(models: &[ModelEntry], loopback: bool) -> Option<String> {
+    models
+        .iter()
+        .find(|m| {
+            let zero = m.pricing_known && m.price_in == Some(0.0) && m.price_out == Some(0.0);
+            let priced = m.pricing_known && !zero;
+            zero || (loopback && !priced)
+        })
+        .map(|m| m.id.clone())
 }
 
 fn ms(since: Instant) -> u32 {
@@ -99,7 +117,15 @@ pub async fn check_one(hub: &Hub, keys: &KeyStore, id: &str, timeout: Duration) 
         out.detail = e.display_scrubbed(secret.as_deref());
         out
     };
-    let provider = match hub.provider(id, keys) {
+    let endpoint = match hub.endpoint(id, keys) {
+        Ok(ep) => ep,
+        Err(e) => return fail(out, e),
+    };
+    let loopback = url::Url::parse(&endpoint.base_url)
+        .ok()
+        .and_then(|u| u.host_str().map(is_loopback_host))
+        .unwrap_or(false);
+    let provider = match adapters::build(endpoint) {
         Ok(p) => p,
         Err(e) => return fail(out, e),
     };
@@ -118,7 +144,7 @@ pub async fn check_one(hub: &Hub, keys: &KeyStore, id: &str, timeout: Duration) 
     // The fresh list replaces the stored one, like "Load model list" does.
     hub.catalog.set_live(id, live);
 
-    let free = hub.catalog.models(&preset).into_iter().find(|m| m.free).map(|m| m.id);
+    let free = pick_chat_model(&hub.catalog.models(&preset), loopback);
     let Some(model) = free else {
         out.status = HealthStatus::Skipped;
         out.detail = format!(
@@ -179,5 +205,52 @@ impl HealthResult {
             retry_after_secs: None,
             detail,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(id: &str, price: Option<(f64, f64)>, flagged_free: bool) -> ModelEntry {
+        ModelEntry {
+            provider_id: "p".into(),
+            id: id.into(),
+            name: id.into(),
+            price_in: price.map(|p| p.0),
+            price_out: price.map(|p| p.1),
+            pricing_known: price.is_some(),
+            free: flagged_free,
+            context: None,
+            tools: None,
+            vision: None,
+            reasoning: None,
+            released: None,
+            live: true,
+        }
+    }
+
+    #[test]
+    fn a_free_flag_alone_never_picks_a_model_on_a_remote_host() {
+        // Flagged free by a suffix or tier, but priced or unpriced: never chat.
+        let m = [entry("a:free", Some((3.0, 15.0)), true), entry("b:free", None, true)];
+        assert_eq!(pick_chat_model(&m, false), None);
+    }
+
+    #[test]
+    fn a_zero_listed_price_picks_the_model_anywhere() {
+        let m = [
+            entry("paid", Some((3.0, 15.0)), false),
+            entry("zero", Some((0.0, 0.0)), false),
+        ];
+        assert_eq!(pick_chat_model(&m, false).as_deref(), Some("zero"));
+        assert_eq!(pick_chat_model(&m, true).as_deref(), Some("zero"));
+    }
+
+    #[test]
+    fn on_this_machine_an_unpriced_model_is_fine_but_a_priced_one_is_not() {
+        let m = [entry("paid", Some((3.0, 15.0)), true), entry("local", None, false)];
+        assert_eq!(pick_chat_model(&m, true).as_deref(), Some("local"));
+        assert_eq!(pick_chat_model(&m[..1], true), None);
     }
 }

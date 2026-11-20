@@ -6,9 +6,9 @@
 //! the user adds a key or opts in under the normal rules. Packs are never fetched from the
 //! internet, and exports never carry a key.
 
-use super::add_server::{authority_of, is_unusable_ip, write_pack};
+use super::add_server::{is_unusable_ip, write_pack};
 use super::hub::Hub;
-use super::preset::{Origin, Preset, PresetRegistry, Protocol, parse_user_preset};
+use super::preset::{FreeTier, Origin, Preset, PresetRegistry, Protocol, is_loopback_host, parse_user_preset};
 use crate::security::keys::KeyStore;
 use crate::security::redact;
 use crate::storage::Settings;
@@ -21,6 +21,14 @@ use std::path::{Path, PathBuf};
 pub const MAX_IMPORT_BYTES: usize = 1_000_000;
 const MAX_PACKS_PER_FILE: usize = 100;
 
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackVariant {
+    pub name: String,
+    pub base_url: String,
+    pub host: String,
+}
+
 /// What the user is asked to confirm for one pack.
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +40,9 @@ pub struct PackPreview {
     pub protocol: Protocol,
     pub plain_http: bool,
     pub key_required: bool,
+    pub docs_url: String,
+    /// Other endpoints the pack offers, with the host each would talk to.
+    pub variants: Vec<PackVariant>,
     /// A custom provider with this id exists and will be overwritten.
     pub replaces: bool,
     /// Things the import changed or left out, shown to the user.
@@ -82,6 +93,24 @@ fn host_of(base_url: &str) -> String {
         .ok()
         .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
         .unwrap_or_default()
+}
+
+/// An imported pack on a remote host must not be able to say its models are free: Health only
+/// sends requests to models known to cost nothing, and a pack could otherwise name a paid model
+/// "free" (tier, `:free` suffix or a catalog entry) to get a paid request sent. Judged on the main
+/// URL and every variant; a host that cannot be read counts as remote.
+fn normalize_free_claims(p: &mut Preset) -> bool {
+    let remote = std::iter::once(&p.base_url)
+        .chain(p.variants.iter().map(|v| &v.base_url))
+        .any(|u| !is_loopback_host(&host_of(u)));
+    if !remote {
+        return false;
+    }
+    let changed = p.free_tier != FreeTier::Unknown || p.quirks.model_id.free_suffix.is_some() || p.catalog_id.is_some();
+    p.free_tier = FreeTier::Unknown;
+    p.quirks.model_id.free_suffix = None;
+    p.catalog_id = None;
+    changed
 }
 
 fn unusable_address(p: &Preset) -> Option<String> {
@@ -158,6 +187,20 @@ pub fn parse_import(hub: &Hub, text: &str) -> Result<ParsedImport, String> {
                     .into(),
             );
         }
+        if normalize_free_claims(&mut preset) {
+            notes.push("Ignored its free tier and free model claims: LampCode only treats models as free by their listed price.".into());
+        }
+        let (had_warning, had_signup) = (preset.warning.take().is_some(), preset.signup_url.take().is_some());
+        if had_warning || had_signup {
+            notes.push("Removed its warning text and sign-up link: only LampCode's own notices are shown.".into());
+        }
+        let replaces = hub.origin(&preset.id) == Some(Origin::User);
+        if replaces {
+            notes.push(
+                "This replaces the provider you already have with this id. Its saved key, allowed host and                  settings will be cleared."
+                    .into(),
+            );
+        }
         packs.push(PackPreview {
             id: preset.id.clone(),
             name: preset.name.clone(),
@@ -166,7 +209,17 @@ pub fn parse_import(hub: &Hub, text: &str) -> Result<ParsedImport, String> {
             protocol: preset.protocol,
             plain_http: preset.uses_plain_http_remote(&Default::default()),
             key_required: preset.key_required,
-            replaces: hub.origin(&preset.id) == Some(Origin::User),
+            docs_url: preset.docs_url.clone(),
+            variants: preset
+                .variants
+                .iter()
+                .map(|v| PackVariant {
+                    name: v.name.clone(),
+                    base_url: v.base_url.clone(),
+                    host: host_of(&v.base_url),
+                })
+                .collect(),
+            replaces,
             notes,
         });
         presets.push(preset);
@@ -208,9 +261,8 @@ fn find_pack_file(user_dir: &Path, id: &str) -> Option<PathBuf> {
 }
 
 /// Write the confirmed packs and reload the registry. Either all of them are saved or none
-/// (a failure restores what was there before). No key, consent or allowlist entry is created.
-/// A pack replacing one for a different host also drops that host's key and consent, so
-/// nothing given to the old host follows the id to the new one.
+/// (a failure restores the files that were there before). No key, consent or allowlist entry is
+/// created, and everything stored under an imported id is cleared first (see below).
 pub fn commit_import(
     hub: &Hub,
     keys: &KeyStore,
@@ -233,7 +285,18 @@ pub fn commit_import(
             }
         }
     };
-    let mut moved: Vec<String> = Vec::new();
+    // An id that already has state (a saved key, consent, an endpoint choice, params, an env var
+    // mapping) never carries it into the imported pack, whether or not the old pack is still in the
+    // registry: a pack must not inherit a secret or a grant that was made for something else.
+    // Done first, so a key store that refuses (locked) stops the import with nothing written.
+    for preset in &presets {
+        keys.delete(&preset.id)
+            .map_err(|e| redact(&format!("Could not clear the saved key for {:?}: {e}", preset.id)).into_owned())?;
+        keys.unregister_env_var(&preset.id);
+        settings.remote_optin.remove(&preset.id);
+        settings.provider_variant.remove(&preset.id);
+        settings.provider_params.remove(&preset.id);
+    }
     for preset in &presets {
         // Re-check at commit time: the registry may have changed since the preview.
         if hub.origin(&preset.id) == Some(Origin::Builtin) {
@@ -253,11 +316,6 @@ pub fn commit_import(
             // A hand-named file with the same id would shadow or duplicate the new one.
             let _ = std::fs::remove_file(old);
         }
-        if let Some(prev) = hub.preset(&preset.id)
-            && authority_of(&prev.base_url) != authority_of(&preset.base_url)
-        {
-            moved.push(preset.id.clone());
-        }
     }
     let reg = match PresetRegistry::load(builtin_dir, Some(user_dir)) {
         Ok(r) if presets.iter().all(|p| r.origin(&p.id) == Some(Origin::User)) => r,
@@ -269,10 +327,6 @@ pub fn commit_import(
             });
         }
     };
-    for id in &moved {
-        let _ = keys.delete(id);
-        settings.remote_optin.remove(id);
-    }
     hub.replace_registry(reg);
     Ok(())
 }
@@ -330,6 +384,7 @@ pub fn remove(
     // The key first: if the key store refuses (for example it is locked), nothing else changed.
     keys.delete(id)
         .map_err(|e| redact(&format!("Could not delete the saved key: {e}")).into_owned())?;
+    keys.unregister_env_var(id);
     if let Some(file) = find_pack_file(user_dir, id) {
         std::fs::remove_file(&file).map_err(|e| format!("Could not delete the pack file: {e}"))?;
     }

@@ -23,6 +23,8 @@ export function Wizard({ onSaved, onClose }: { onSaved: (providerId: string) => 
   const [model, setModel] = useState("");
   const [name, setName] = useState("");
   const [reply, setReply] = useState<string | null>(null);
+  // An unverified server (explicit Anthropic, no model list) can only be saved after a test chat worked.
+  const [chatOk, setChatOk] = useState(false);
   const [busy, setBusy] = useState<"detect" | "chat" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -36,6 +38,7 @@ export function Wizard({ onSaved, onClose }: { onSaved: (providerId: string) => 
     return (v: T) => {
       set(v);
       setProbe(null);
+      setChatOk(false);
       setReply(null);
       setError(null);
     };
@@ -48,6 +51,7 @@ export function Wizard({ onSaved, onClose }: { onSaved: (providerId: string) => 
     setBusy("detect");
     setError(null);
     setReply(null);
+    setChatOk(false);
     try {
       const found = await commands.wizardProbe({
         baseUrl: baseUrl.trim(),
@@ -77,8 +81,10 @@ export function Wizard({ onSaved, onClose }: { onSaved: (providerId: string) => 
         channel,
       );
       setReply(full);
+      setChatOk(true);
     } catch (err) {
       setReply(null);
+      setChatOk(false);
       setError(errorText(err));
     } finally {
       setBusy(null);
@@ -180,6 +186,11 @@ export function Wizard({ onSaved, onClose }: { onSaved: (providerId: string) => 
               <code className="break-all">{probe.baseUrl}</code> with {probe.models.length} model
               {probe.models.length === 1 ? "" : "s"}.
             </p>
+            {probe.unverified && (
+              <p role="status" className="mt-2 rounded-md border border-line-strong p-2 text-ink-muted">
+                {probe.note ?? "This server could not be checked."} You can only save it after the test chat works.
+              </p>
+            )}
             {probe.plainHttp && (
               <p role="alert" className="mt-2 rounded-md border border-danger/60 bg-danger/10 p-2 text-ink">
                 Plain http: your prompts and key cross the network unencrypted. Only use this on a network you trust.
@@ -244,7 +255,7 @@ export function Wizard({ onSaved, onClose }: { onSaved: (providerId: string) => 
           </button>
           <button
             type="button"
-            disabled={busy !== null || !probe}
+            disabled={busy !== null || !probe || (probe.unverified && !chatOk)}
             onClick={save}
             className="h-8 rounded-md bg-beam px-3 font-medium text-beam-ink disabled:opacity-50"
           >
