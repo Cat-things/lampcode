@@ -56,3 +56,35 @@ describe("ProvidersPage EU hosted filter", () => {
     expect(screen.getByText("No EU hosted providers available.")).toBeTruthy();
   });
 });
+
+describe("ProvidersPage keyless remote consent", () => {
+  it("shows an allow toggle for a keyless remote provider and saves the opt-in", async () => {
+    const saved = mockSettings({}, (cmd) => {
+      if (cmd === "providers_list") {
+        return {
+          providers: [provider("freehost", { key: "notNeeded", configured: false, keylessRemote: true })],
+          warnings: [],
+          ageLocked: false,
+        };
+      }
+      return undefined;
+    });
+    render(
+      <SettingsProvider>
+        <AppDataProvider lastModel={null}>
+          <ProvidersPage />
+        </AppDataProvider>
+      </SettingsProvider>,
+    );
+    const toggle = await screen.findByRole("switch", { name: "Allow requests to this remote host" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(toggle);
+    expect(saved.at(-1)?.remoteOptin).toEqual(["freehost"]);
+  });
+
+  it("shows no allow toggle for an ordinary provider", async () => {
+    setup([provider("groq")]);
+    await screen.findByRole("list", { name: "Providers" });
+    expect(screen.queryByRole("switch", { name: /Allow requests to this remote host/ })).toBeNull();
+  });
+});

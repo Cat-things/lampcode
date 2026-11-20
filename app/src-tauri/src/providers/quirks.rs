@@ -23,6 +23,11 @@ pub struct Quirks {
     /// Extra headers sent on every request. Values must not contain secrets.
     pub extra_headers: BTreeMap<String, String>,
     pub user_agent: Option<String>,
+    /// Header that carries the key instead of `Authorization` (for example
+    /// `x-portkey-api-key`). Validated at preset load.
+    pub auth_header: Option<String>,
+    /// Text put before the key in `auth_header` (for example `Bearer `). Empty by default.
+    pub auth_prefix: Option<String>,
     pub ratelimit_headers: RateLimitHeaders,
     pub images: ImageSupport,
     pub model_id: ModelIdRule,

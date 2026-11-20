@@ -53,6 +53,10 @@ pub struct ProviderView {
     /// Non-secret settings this provider needs (values live in app settings).
     pub params: Vec<ParamSpec>,
     pub disabled: bool,
+    /// Needs no key but is hosted remotely: off until the user enables it.
+    pub keyless_remote: bool,
+    /// The user turned a keyless remote provider on.
+    pub keyless_enabled: bool,
     pub user_pack: bool,
 }
 
@@ -63,6 +67,8 @@ pub struct Hub {
     ratelimits: Mutex<HashMap<String, RateLimitInfo>>,
     /// Non-secret URL params per provider id (a mirror of the app settings).
     params: RwLock<BTreeMap<String, BTreeMap<String, String>>>,
+    /// Keyless remote providers the user opted into (a mirror of the app settings).
+    enabled_keyless: RwLock<Vec<String>>,
     /// Environment lookup for the AWS credential chain (replaceable in tests).
     env: EnvLookup,
 }
@@ -75,6 +81,7 @@ impl Hub {
             client: GuardedClient::new(allowlist),
             ratelimits: Mutex::new(HashMap::new()),
             params: RwLock::new(BTreeMap::new()),
+            enabled_keyless: RwLock::new(Vec::new()),
             env: Arc::new(|name| std::env::var(name).ok()),
         }
     }
@@ -88,6 +95,11 @@ impl Hub {
     /// Replace the URL param values. Call before `refresh_allowlist`.
     pub fn set_params(&self, params: BTreeMap<String, BTreeMap<String, String>>) {
         *self.params.write().unwrap() = params;
+    }
+
+    /// Replace the opted-in keyless remote providers. Call before `refresh_allowlist`.
+    pub fn set_enabled_keyless(&self, ids: Vec<String>) {
+        *self.enabled_keyless.write().unwrap() = ids;
     }
 
     fn params_for(&self, id: &str) -> BTreeMap<String, String> {
@@ -171,7 +183,14 @@ impl Hub {
             .map(|p| {
                 let key = self.key_state(p, keys);
                 let params_ok = p.resolve_base_url(&self.params_for(&p.id)).is_ok();
-                let configured = params_ok && matches!(key, KeyState::NotNeeded | KeyState::Set(_));
+                let keyless_remote = p.is_keyless_remote();
+                let keyless_enabled = keyless_remote && self.enabled_keyless.read().unwrap().contains(&p.id);
+                let key_ok = match key {
+                    KeyState::NotNeeded => !keyless_remote || keyless_enabled,
+                    KeyState::Set(_) => true,
+                    _ => false,
+                };
+                let configured = params_ok && key_ok;
                 ProviderView {
                     id: p.id.clone(),
                     name: p.name.clone(),
@@ -191,6 +210,8 @@ impl Hub {
                     configured,
                     params: p.params.clone(),
                     disabled: disabled.contains(&p.id),
+                    keyless_remote,
+                    keyless_enabled,
                     user_pack: reg.origin(&p.id) == Some(Origin::User),
                 }
             })
@@ -301,6 +322,70 @@ mod tests {
 
         h.refresh_allowlist(&keys, &["groq".to_string()]);
         assert!(!list.is_allowed("api.groq.com"), "disabled providers are cut off");
+    }
+
+    fn keyless_hub(base_url: &str) -> Hub {
+        let json = format!(
+            r#"{{"id":"kl","name":"Keyless","icon":"x","protocol":"openai_chat","base_url":"{base_url}",
+            "key_required":false,"docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none",
+            "region":"US"}}"#
+        );
+        let preset = crate::providers::preset::parse_preset("kl.json", &json).unwrap();
+        Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        )
+    }
+
+    #[test]
+    fn keyless_loopback_provider_is_allowlisted() {
+        for url in [
+            "http://127.0.0.1:4000/v1",
+            "http://localhost:4000/v1",
+            "http://[::1]:4000/v1",
+        ] {
+            let h = keyless_hub(url);
+            let keys = memory_store();
+            h.refresh_allowlist(&keys, &[]);
+            let host = url::Url::parse(url).unwrap().host_str().unwrap().to_string();
+            assert!(h.client().allowlist().is_allowed(&host), "{url}");
+            let v = h.views(&keys, &[]).remove(0);
+            assert!(v.configured && !v.keyless_remote);
+        }
+    }
+
+    #[test]
+    fn keyless_remote_provider_is_not_allowlisted_until_enabled() {
+        let h = keyless_hub("https://keyless.example.com/v1");
+        let keys = memory_store();
+        h.refresh_allowlist(&keys, &[]);
+        assert!(
+            !h.client().allowlist().is_allowed("keyless.example.com"),
+            "bundled is not consent"
+        );
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(v.keyless_remote && !v.keyless_enabled && !v.configured);
+
+        h.set_enabled_keyless(vec!["kl".into()]);
+        h.refresh_allowlist(&keys, &[]);
+        assert!(h.client().allowlist().is_allowed("keyless.example.com"));
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(v.keyless_enabled && v.configured);
+
+        h.refresh_allowlist(&keys, &["kl".to_string()]);
+        assert!(
+            !h.client().allowlist().is_allowed("keyless.example.com"),
+            "disabling still cuts it off"
+        );
+    }
+
+    #[test]
+    fn every_keyless_bundled_preset_is_loopback() {
+        let reg = PresetRegistry::load(&source_builtin_dir(), None).unwrap();
+        for p in reg.all().filter(|p| !p.key_required) {
+            assert!(p.is_loopback(), "{} is keyless but not loopback", p.id);
+        }
     }
 
     #[test]

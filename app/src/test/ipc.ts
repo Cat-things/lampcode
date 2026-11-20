@@ -6,6 +6,7 @@ export const DEFAULT_SETTINGS: Settings_Serialize = {
   updateCheck: "disabled",
   providerOrder: [],
   disabledProviders: [],
+  remoteOptin: [],
   favoriteModels: [],
   lastModel: null,
   providerParams: {},

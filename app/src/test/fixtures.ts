@@ -20,6 +20,8 @@ export function provider(id: string, over: Partial<ProviderView> = {}): Provider
     configured: true,
     params: [],
     disabled: false,
+    keylessRemote: false,
+    keylessEnabled: false,
     userPack: false,
     ...over,
   };

@@ -131,6 +131,20 @@ impl Preset {
             .map(str::to_ascii_lowercase)
     }
 
+    /// True when the base URL points at this machine (127.0.0.1, ::1, localhost).
+    pub fn is_loopback(&self) -> bool {
+        matches!(
+            self.host().as_deref(),
+            Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
+        )
+    }
+
+    /// A provider that needs no key but lives on a remote host. It gets no
+    /// traffic until the user turns it on (spec section 0, consent).
+    pub fn is_keyless_remote(&self) -> bool {
+        !self.key_required && !self.is_loopback()
+    }
+
     /// Host of the base URL with params filled in. `None` when a required
     /// param is missing, so an unfinished provider never opens the allowlist.
     pub fn resolved_host(&self, values: &BTreeMap<String, String>) -> Option<String> {
@@ -204,6 +218,33 @@ impl Preset {
                 return Err(format!(
                     "base_url {u:?} uses placeholder {{{name}}} that is not declared in params"
                 ));
+            }
+        }
+        if let Some(name) = &self.quirks.auth_header {
+            let lower = name.to_ascii_lowercase();
+            let valid = reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_ok();
+            let forbidden = matches!(
+                lower.as_str(),
+                "host"
+                    | "content-length"
+                    | "content-type"
+                    | "transfer-encoding"
+                    | "connection"
+                    | "upgrade"
+                    | "te"
+                    | "trailer"
+                    | "cookie"
+                    | "set-cookie"
+                    | "proxy-authorization"
+                    | "accept-encoding"
+            ) || lower.starts_with(':');
+            if !valid || forbidden {
+                return Err(format!("quirks.auth_header {name:?} is not an allowed header name"));
+            }
+            if let Some(p) = &self.quirks.auth_prefix
+                && reqwest::header::HeaderValue::from_str(p).is_err()
+            {
+                return Err("quirks.auth_prefix is not a valid header value".into());
             }
         }
         for u in std::iter::once(&self.base_url).chain(self.variants.iter().map(|v| &v.base_url)) {
@@ -621,6 +662,16 @@ mod tests {
         assert!(parse_preset("a.json", &remote).is_err());
         let local = minimal("a").replace("https://api.example.com/v1", "http://127.0.0.1:11434");
         assert!(parse_preset("a.json", &local).is_ok());
+    }
+
+    #[test]
+    fn auth_header_must_be_a_safe_header_name() {
+        let with = |q: &str| minimal("a").replacen('{', &format!("{{\"quirks\":{{{q}}},"), 1);
+        assert!(parse_preset("a.json", &with(r#""auth_header":"x-portkey-api-key""#)).is_ok());
+        for bad in ["host", "Host", "content-length", "bad name", "", "a:b", "cookie"] {
+            let json = with(&format!(r#""auth_header":"{bad}""#));
+            assert!(parse_preset("a.json", &json).is_err(), "{bad:?} must be rejected");
+        }
     }
 
     #[test]

@@ -59,8 +59,9 @@ fn app_info<R: Runtime>(app: AppHandle<R>) -> Result<AppInfo, String> {
 }
 
 async fn refresh_allowlist(hub: &Hub, keys: &KeyStore, db: &Db) {
-    let disabled = db.settings().await.map(|s| s.disabled_providers).unwrap_or_default();
-    hub.refresh_allowlist(keys, &disabled);
+    let settings = db.settings().await.unwrap_or_default();
+    hub.set_enabled_keyless(settings.remote_optin);
+    hub.refresh_allowlist(keys, &settings.disabled_providers);
 }
 
 // ---- keys ----
@@ -149,6 +150,7 @@ async fn settings_set(
 ) -> Result<(), String> {
     db.set_settings(&settings).await.map_err(ui_err)?;
     hub.set_params(settings.provider_params.clone());
+    hub.set_enabled_keyless(settings.remote_optin.clone());
     hub.refresh_allowlist(&keys, &settings.disabled_providers);
     Ok(())
 }
@@ -171,8 +173,9 @@ async fn providers_list(
     keys: State<'_, KeyStore>,
     db: State<'_, Db>,
 ) -> Result<ProvidersState, String> {
-    let disabled = db.settings().await.map_err(ui_err)?.disabled_providers;
-    let providers = hub.views(&keys, &disabled);
+    let settings = db.settings().await.map_err(ui_err)?;
+    hub.set_enabled_keyless(settings.remote_optin);
+    let providers = hub.views(&keys, &settings.disabled_providers);
     let age_locked = providers.iter().any(|p| matches!(p.key, KeyState::Locked));
     Ok(ProvidersState {
         providers,

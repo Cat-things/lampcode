@@ -30,6 +30,9 @@ pub struct Settings {
     /// Provider ids in the order the user dragged them in the rail.
     pub provider_order: Vec<String>,
     pub disabled_providers: Vec<String>,
+    /// Keyless providers on remote hosts the user explicitly turned on. They get
+    /// no traffic until listed here.
+    pub remote_optin: Vec<String>,
     /// Starred models as `provider_id/model_id`.
     pub favorite_models: Vec<String>,
     pub last_model: Option<ModelRef>,

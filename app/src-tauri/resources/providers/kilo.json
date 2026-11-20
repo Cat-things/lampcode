@@ -9,7 +9,7 @@
   "docs_url": "https://kilo.ai/docs/gateway/authentication",
   "checked": "2026-11-20",
   "free_tier": "free_models",
-  "free_tier_note": "Free models are identified by a :free suffix in the model id (for example minimax/minimax-m2.1:free). Requests to them work without a key, tracked by IP address and limited to 200 per hour per IP; every other model needs a Kilo API key. The base URL comes from the Kilo Gateway API reference; the Kilo marketing page shows a different one (https://api.kilo.ai/api/gateway) in a code sample. BYOK is supported with no Kilo markup. The docs checked do not state a region.",
+  "free_tier_note": "Free models are identified by a :free suffix in the model id (for example minimax/minimax-m2.1:free). The Kilo service accepts requests to them without a key (tracked by IP address and limited to 200 per hour per IP), but LampCode only contacts a provider that has a key saved, so save a Kilo key even to use :free models; every other model needs a Kilo API key. The base URL comes from the Kilo Gateway API reference; the Kilo marketing page shows a different one (https://api.kilo.ai/api/gateway) in a code sample. BYOK is supported with no Kilo markup. The docs checked do not state a region.",
   "region": "Unknown",
   "tags": ["free", "router"],
   "quirks": {

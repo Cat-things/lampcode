@@ -66,9 +66,18 @@ impl Endpoint {
     }
 
     pub fn bearer(&self, h: &mut HeaderMap) {
-        if let Some(k) = &self.key
-            && let Some(v) = Self::secret_header(&format!("Bearer {}", k.expose_secret()))
+        let Some(k) = &self.key else { return };
+        // A preset can move the key to a custom header (validated at load).
+        if let Some(name) = self.preset.quirks.auth_header.as_deref()
+            && let Ok(name) = HeaderName::from_bytes(name.as_bytes())
         {
+            let prefix = self.preset.quirks.auth_prefix.as_deref().unwrap_or("");
+            if let Some(v) = Self::secret_header(&format!("{prefix}{}", k.expose_secret())) {
+                h.insert(name, v);
+            }
+            return;
+        }
+        if let Some(v) = Self::secret_header(&format!("Bearer {}", k.expose_secret())) {
             h.insert(reqwest::header::AUTHORIZATION, v);
         }
     }

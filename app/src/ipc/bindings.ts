@@ -208,6 +208,10 @@ export type ProviderView_Deserialize = {
 	/**  Non-secret settings this provider needs (values live in app settings). */
 	params: ParamSpec_Deserialize[],
 	disabled: boolean,
+	/**  Needs no key but is hosted remotely: off until the user enables it. */
+	keylessRemote: boolean,
+	/**  The user turned a keyless remote provider on. */
+	keylessEnabled: boolean,
 	userPack: boolean,
 };
 
@@ -231,6 +235,10 @@ export type ProviderView_Serialize = {
 	/**  Non-secret settings this provider needs (values live in app settings). */
 	params: ParamSpec_Serialize[],
 	disabled: boolean,
+	/**  Needs no key but is hosted remotely: off until the user enables it. */
+	keylessRemote: boolean,
+	/**  The user turned a keyless remote provider on. */
+	keylessEnabled: boolean,
 	userPack: boolean,
 };
 
@@ -319,6 +327,11 @@ export type Settings_Deserialize = {
 	/**  Provider ids in the order the user dragged them in the rail. */
 	providerOrder?: string[],
 	disabledProviders?: string[],
+	/**
+	 *  Keyless providers on remote hosts the user explicitly turned on. They get
+	 *  no traffic until listed here.
+	 */
+	remoteOptin?: string[],
 	/**  Starred models as `provider_id/model_id`. */
 	favoriteModels?: string[],
 	lastModel?: ModelRef | null,
@@ -336,6 +349,11 @@ export type Settings_Serialize = {
 	/**  Provider ids in the order the user dragged them in the rail. */
 	providerOrder: string[],
 	disabledProviders: string[],
+	/**
+	 *  Keyless providers on remote hosts the user explicitly turned on. They get
+	 *  no traffic until listed here.
+	 */
+	remoteOptin: string[],
 	/**  Starred models as `provider_id/model_id`. */
 	favoriteModels: string[],
 	lastModel: ModelRef | null,

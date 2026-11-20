@@ -189,6 +189,28 @@ function ProviderDetail({ provider: p }: { provider: ProviderView }) {
           {disabled ? "Disabled (click to enable)" : "Enabled"}
         </button>
       </div>
+      {p.keylessRemote && (
+        <div className="mt-4 rounded-md border border-line p-3">
+          <p className="text-ink-muted">
+            This provider needs no key, so LampCode sends nothing to it until you allow it. Once allowed, your prompts go to the
+            host shown under Endpoint.
+          </p>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={p.keylessEnabled}
+            onClick={() => {
+              const set = new Set(settings.remoteOptin);
+              if (p.keylessEnabled) set.delete(p.id);
+              else set.add(p.id);
+              void update({ remoteOptin: [...set] }).then(reloadProviders);
+            }}
+            className="mt-2 h-8 rounded-md border border-line-strong px-3 hover:bg-surface-3"
+          >
+            {p.keylessEnabled ? "Remote host allowed (click to block)" : "Allow requests to this remote host"}
+          </button>
+        </div>
+      )}
       {p.protocol === "ollama" && <OllamaModels busy={busy} run={run} />}
       <div aria-live="polite" className="mt-3 min-h-5 text-ink-muted">
         {status}

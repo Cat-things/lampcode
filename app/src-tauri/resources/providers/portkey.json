@@ -1,0 +1,17 @@
+{
+  "id": "portkey",
+  "name": "Portkey",
+  "icon": "portkey",
+  "protocol": "openai_chat",
+  "base_url": "https://api.portkey.ai/v1",
+  "key_env": "PORTKEY_API_KEY",
+  "docs_url": "https://portkey.ai/docs/api-reference/inference-api/authentication",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The base URL comes from the Portkey inference API introduction and the key is sent in the x-portkey-api-key header (not Authorization), as in the docs cURL example; $PORTKEY_API_KEY is the variable the example uses. The docs also show an x-portkey-provider header with an AI Provider slug from the Model Catalog (for example @openai-prod) next to a plain model name such as gpt-4o: extra_headers cannot carry per-user values, so the preset does not send it and the pages checked do not say how else to pick the upstream. The pages checked do not document a free tier, a signup URL or a /models endpoint.",
+  "region": "Unknown",
+  "tags": ["router"],
+  "quirks": {
+    "auth_header": "x-portkey-api-key"
+  }
+}

@@ -580,3 +580,39 @@ async fn cloudflare_tool_call() {
         })
     );
 }
+
+#[tokio::test]
+async fn custom_auth_header_carries_the_key_and_authorization_is_absent() {
+    let server = MockServer::start().await;
+    let quirks = r#"{"auth_header":"x-portkey-api-key"}"#;
+    let (ep, _) = endpoint(&server, preset_json("openai_chat", quirks), "/v1");
+    server.push(Reply::sse(&[
+        r#"{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"#,
+        "[DONE]",
+    ]));
+    let p = adapters::build(ep).unwrap();
+    let evs = collect(p.as_ref(), req("gpt-4o")).await.unwrap();
+    assert_eq!(text(&evs), "ok");
+    let seen = &server.seen()[0];
+    assert_eq!(seen.headers["x-portkey-api-key"].to_str().unwrap(), fake_key());
+    assert!(!seen.headers.contains_key("authorization"), "no Authorization header");
+}
+
+#[tokio::test]
+async fn custom_auth_header_prefix_is_applied() {
+    let server = MockServer::start().await;
+    let quirks = r#"{"auth_header":"x-api-key","auth_prefix":"Token "}"#;
+    let (ep, _) = endpoint(&server, preset_json("openai_chat", quirks), "/v1");
+    server.push(Reply::sse(&[
+        r#"{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"#,
+        "[DONE]",
+    ]));
+    let p = adapters::build(ep).unwrap();
+    collect(p.as_ref(), req("m")).await.unwrap();
+    let seen = &server.seen()[0];
+    assert_eq!(
+        seen.headers["x-api-key"].to_str().unwrap(),
+        format!("Token {}", fake_key())
+    );
+    assert!(!seen.headers.contains_key("authorization"));
+}
