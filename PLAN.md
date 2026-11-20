@@ -346,6 +346,9 @@ Gaps found while checking:
 
 - macOS builds: nice-to-have; code stays portable, but no signing/notarization or CI for it.
 - MLX server preset: only meaningful on macOS, included as a preset but untested.
+- **Bedrock credential sources beyond env, saved key and the shared credentials file**: SSO, IMDS / container credentials, `credential_process` and assume-role profiles are out of scope. They need extra HTTP calls (outside the host allowlist) or external programs. Users on SSO can export short-lived keys into `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`.
+- **Azure Microsoft Entra ID sign-in** (device code via `azure_identity`): not shipped, key only (`api-key` header). `azure_identity` depends on `azure_core`, which brings its own HTTP client that would bypass `GuardedClient`, plus an optional OpenSSL dependency. Revisit with a hand-written device-code flow through the guarded client.
+- **Bedrock model list**: `ListFoundationModels` does not return cross-region inference profile ids (for example `us.anthropic...`). Those can be typed by hand; `ListInferenceProfiles` is a possible follow-up.
 - Lepton AI: likely discontinued after the NVIDIA acquisition; will confirm in 2.6 and drop if dead.
 
 ## Dependency audit
@@ -374,7 +377,10 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | uuid (v4) | 1.29.3 | yes, clean | |
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |
 | jsonwebtoken (aws_lc_rs, use_pem) + signature, untrusted, pem, simple_asn1 | 12.0.0 / 3.0.0 / 0.7.1 / 4.0.0 / 0.6.4 | yes, clean | RS256 signing for the Vertex service-account token; reuses the aws-lc-rs backend rustls already builds, no OpenSSL |
-| aws-lc-rs, base64 (dev) | 1.19.0 / 0.23.1 | yes, clean | tests only: throwaway RSA key for the Vertex token test |
+| aws-lc-rs (now a normal dependency) | 1.19.0 | yes, clean | already compiled for rustls and jsonwebtoken; Bedrock SigV4 uses its `hmac` and `digest` modules, so no `aws-sigv4` / smithy crate tree and no new crate. No OpenSSL |
+| base64 (dev) | 0.23.1 | yes, clean | tests only: throwaway RSA key for the Vertex token test |
+| aws-sigv4 (NOT added) | 1.6.6 | metadata only | needs aws-credential-types, aws-smithy-http, aws-smithy-runtime-api, aws-smithy-types, tracing, time; a small in-tree signer is verified against AWS's own test suite instead |
+| azure_identity (NOT added) | 1.0.0 | metadata only | pulls azure_core with its own HTTP client (bypasses the guarded client) and an optional openssl feature; Azure is key only |
 | axum (dev) | 0.8.9 | n/a | mock provider server in tests |
 | react-markdown, remark-gfm, rehype-highlight (+ highlight.js, lowlight) | 10.1.0 / 4.0.1 / 7.0.2 | yes, clean | |
 | models.dev data snapshot | 2026-11-20 | n/a | MIT, see THIRD_PARTY_NOTICES.md |

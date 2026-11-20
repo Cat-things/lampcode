@@ -29,3 +29,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## AWS Signature Version 4 test suite
+
+`app/src-tauri/tests/fixtures/sigv4/` holds a subset of the test cases from
+https://github.com/awslabs/aws-c-auth (`tests/aws-signing-test-suite/v4`),
+Copyright Amazon.com, Inc. or its affiliates, licensed under the Apache License,
+Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). The files are used
+unmodified as test data only; no code from that project is included.
