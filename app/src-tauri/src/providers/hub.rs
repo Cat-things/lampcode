@@ -59,6 +59,11 @@ pub struct ProviderView {
     pub keyless_enabled: bool,
     /// Endpoint variants the preset offers (empty when it has none).
     pub variants: Vec<Variant>,
+    /// Host requests would go to (selected variant, params filled in).
+    pub host: Option<String>,
+    /// EU hosted for the endpoint actually selected: the variant's region when a
+    /// variant is selected, else the preset's `eu` tag.
+    pub eu_hosted: bool,
     /// Id of the selected variant, or `None` for the main endpoint.
     pub variant: Option<String>,
     pub user_pack: bool,
@@ -72,7 +77,7 @@ pub struct Hub {
     /// Non-secret URL params per provider id (a mirror of the app settings).
     params: RwLock<BTreeMap<String, BTreeMap<String, String>>>,
     /// Keyless remote providers the user opted into (a mirror of the app settings).
-    enabled_keyless: RwLock<Vec<String>>,
+    enabled_keyless: RwLock<BTreeMap<String, String>>,
     /// Selected endpoint variant per provider id (a mirror of the app settings).
     variants: RwLock<BTreeMap<String, String>>,
     /// Environment lookup for the AWS credential chain (replaceable in tests).
@@ -87,7 +92,7 @@ impl Hub {
             client: GuardedClient::new(allowlist),
             ratelimits: Mutex::new(HashMap::new()),
             params: RwLock::new(BTreeMap::new()),
-            enabled_keyless: RwLock::new(Vec::new()),
+            enabled_keyless: RwLock::new(BTreeMap::new()),
             variants: RwLock::new(BTreeMap::new()),
             env: Arc::new(|name| std::env::var(name).ok()),
         }
@@ -105,8 +110,8 @@ impl Hub {
     }
 
     /// Replace the opted-in keyless remote providers. Call before `refresh_allowlist`.
-    pub fn set_enabled_keyless(&self, ids: Vec<String>) {
-        *self.enabled_keyless.write().unwrap() = ids;
+    pub fn set_enabled_keyless(&self, consent: BTreeMap<String, String>) {
+        *self.enabled_keyless.write().unwrap() = consent;
     }
 
     /// Replace the selected endpoint variants. Call before `refresh_allowlist`.
@@ -224,7 +229,11 @@ impl Hub {
                 let values = self.params_for(&p.id);
                 let params_ok = sel.resolve_base_url(&values).is_ok();
                 let keyless_remote = sel.is_keyless_remote(&values);
-                let keyless_enabled = keyless_remote && self.enabled_keyless.read().unwrap().contains(&p.id);
+                let host = sel.resolved_host(&values);
+                // Consent is per host: it does not follow a variant or preset change.
+                let keyless_enabled = keyless_remote
+                    && host.is_some()
+                    && self.enabled_keyless.read().unwrap().get(&p.id) == host.as_ref();
                 let key_ok = match key {
                     KeyState::NotNeeded => !keyless_remote || keyless_enabled,
                     KeyState::Set(_) => true,
@@ -244,7 +253,7 @@ impl Hub {
                     free_tier: p.free_tier,
                     free_tier_note: p.free_tier_note.clone(),
                     warning: p.warning.clone(),
-                    region: p.region.clone(),
+                    region: sel.region.clone(),
                     tags: p.tags.clone(),
                     key,
                     configured,
@@ -253,6 +262,11 @@ impl Hub {
                     keyless_remote,
                     keyless_enabled,
                     variants: p.variants.clone(),
+                    host,
+                    eu_hosted: match self.selected_variant_id(p) {
+                        Some(_) => sel.region == "EU",
+                        None => p.tags.contains(&Tag::Eu),
+                    },
                     variant: self.selected_variant_id(p),
                     user_pack: reg.origin(&p.id) == Some(Origin::User),
                 }
@@ -411,7 +425,7 @@ mod tests {
         let v = h.views(&keys, &[]).remove(0);
         assert!(v.keyless_remote && !v.keyless_enabled && !v.configured);
 
-        h.set_enabled_keyless(vec!["kl".into()]);
+        h.set_enabled_keyless([("kl".to_string(), "keyless.example.com".to_string())].into());
         h.refresh_allowlist(&keys, &[]);
         assert!(h.client().allowlist().is_allowed("keyless.example.com"));
         let v = h.views(&keys, &[]).remove(0);
@@ -489,6 +503,58 @@ mod tests {
         h.refresh_allowlist(&keys, &[]);
         assert!(h.client().allowlist().is_allowed("127.0.0.1"));
         assert!(h.views(&keys, &[]).remove(0).configured);
+    }
+
+    #[test]
+    fn consent_for_one_host_does_not_carry_to_another_after_a_variant_switch() {
+        let h = variant_hub(false, "https://us.example.com/v1");
+        let keys = memory_store();
+        h.set_enabled_keyless([("vp".to_string(), "us.example.com".to_string())].into());
+        h.refresh_allowlist(&keys, &[]);
+        let list = h.client().allowlist();
+        assert!(list.is_allowed("us.example.com"), "consented host");
+
+        h.set_variants([("vp".to_string(), "eu".to_string())].into());
+        h.refresh_allowlist(&keys, &[]);
+        assert!(
+            !list.is_allowed("eu.example.com"),
+            "consent for host A must not allow host B"
+        );
+        assert!(!list.is_allowed("us.example.com"));
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(v.keyless_remote && !v.keyless_enabled && !v.configured);
+        assert_eq!(v.host.as_deref(), Some("eu.example.com"));
+
+        h.set_enabled_keyless([("vp".to_string(), "eu.example.com".to_string())].into());
+        h.refresh_allowlist(&keys, &[]);
+        assert!(list.is_allowed("eu.example.com"));
+    }
+
+    #[test]
+    fn region_and_eu_signal_follow_the_selected_variant() {
+        let h = variant_hub(true, "https://us.example.com/v1");
+        let keys = memory_store();
+        let v = h.views(&keys, &[]).remove(0);
+        assert_eq!((v.region.as_str(), v.eu_hosted), ("US", false));
+        h.set_variants([("vp".to_string(), "eu".to_string())].into());
+        let v = h.views(&keys, &[]).remove(0);
+        assert_eq!((v.region.as_str(), v.eu_hosted), ("EU", true));
+        h.set_variants([("vp".to_string(), "local".to_string())].into());
+        let v = h.views(&keys, &[]).remove(0);
+        assert_eq!((v.region.as_str(), v.eu_hosted), ("Local", false));
+    }
+
+    #[test]
+    fn eu_tag_without_a_variant_counts_as_eu_hosted() {
+        let json = r#"{"id":"eup","name":"E","icon":"x","protocol":"openai_chat","base_url":"https://eu.example.com/v1",
+            "docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"EU","tags":["eu"]}"#;
+        let preset = crate::providers::preset::parse_preset("eup.json", json).unwrap();
+        let h = Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        );
+        assert!(h.views(&memory_store(), &[]).remove(0).eu_hosted);
     }
 
     #[test]

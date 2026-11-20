@@ -23,6 +23,8 @@ export function provider(id: string, over: Partial<ProviderView> = {}): Provider
     keylessRemote: false,
     keylessEnabled: false,
     variants: [],
+    host: `api.${id}.example`,
+    euHosted: false,
     variant: null,
     userPack: false,
     ...over,

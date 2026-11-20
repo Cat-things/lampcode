@@ -31,8 +31,8 @@ describe("ProvidersPage EU hosted filter", () => {
   it("shows only EU tagged providers in the rail while the chip is on", async () => {
     setup([
       provider("groq"),
-      provider("scaleway", { tags: ["eu"], region: "EU" }),
-      provider("ionos", { tags: ["eu"], region: "EU" }),
+      provider("scaleway", { tags: ["eu"], euHosted: true, region: "EU" }),
+      provider("ionos", { tags: ["eu"], euHosted: true, region: "EU" }),
     ]);
     const rail = await screen.findByRole("list", { name: "Providers" });
     await within(rail).findByRole("button", { name: /^Scaleway/ });
@@ -79,7 +79,7 @@ describe("ProvidersPage keyless remote consent", () => {
     const toggle = await screen.findByRole("switch", { name: "Allow requests to this remote host" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     await userEvent.click(toggle);
-    expect(saved.at(-1)?.remoteOptin).toEqual(["freehost"]);
+    expect(saved.at(-1)?.remoteOptin).toEqual({ freehost: "api.freehost.example" });
   });
 
   it("shows no allow toggle for an ordinary provider", async () => {
@@ -122,5 +122,18 @@ describe("ProvidersPage endpoint variants", () => {
     setup([provider("plain")]);
     await screen.findByRole("list", { name: "Providers" });
     expect(screen.queryByLabelText("Endpoint")).toBeNull();
+  });
+});
+
+describe("ProvidersPage EU signal follows the selected endpoint", () => {
+  it("lists a provider in the EU filter only when its selected endpoint is EU", async () => {
+    // The backend computes euHosted from the selected variant; the filter must use it.
+    setup([provider("groq"), provider("multi", { region: "EU", euHosted: true }), provider("tagged", { tags: ["eu"], euHosted: false })]);
+    const rail = await screen.findByRole("list", { name: "Providers" });
+    await within(rail).findByRole("button", { name: /^Multi/ });
+    await userEvent.click(screen.getByRole("switch", { name: "EU hosted" }));
+    expect(within(rail).getByRole("button", { name: /^Multi/ })).toBeTruthy();
+    expect(within(rail).queryByRole("button", { name: /^Tagged/ })).toBeNull();
+    expect(within(rail).queryByRole("button", { name: /^Groq/ })).toBeNull();
   });
 });

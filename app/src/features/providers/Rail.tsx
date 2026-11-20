@@ -14,7 +14,7 @@ export function usable(p: ProviderView) {
 }
 
 export function isEuHosted(p: ProviderView) {
-  return p.tags.includes("eu");
+  return p.euHosted;
 }
 
 /**

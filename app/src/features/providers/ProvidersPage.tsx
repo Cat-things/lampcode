@@ -112,7 +112,7 @@ function ProviderDetail({ provider: p }: { provider: ProviderView }) {
           </h2>
           <p className="text-ink-faint">
             {FREE_LABEL[p.freeTier]} · {p.region}
-            {p.tags.includes("eu") && " · EU hosted"}
+            {p.euHosted && " · EU hosted"}
             {p.userPack && " · from a provider pack"}
           </p>
         </div>
@@ -226,10 +226,11 @@ function ProviderDetail({ provider: p }: { provider: ProviderView }) {
             role="switch"
             aria-checked={p.keylessEnabled}
             onClick={() => {
-              const set = new Set(settings.remoteOptin);
-              if (p.keylessEnabled) set.delete(p.id);
-              else set.add(p.id);
-              void update({ remoteOptin: [...set] }).then(reloadProviders);
+              // Consent is stored with the host it was given for.
+              const next = { ...settings.remoteOptin };
+              if (p.keylessEnabled || !p.host) delete next[p.id];
+              else next[p.id] = p.host;
+              void update({ remoteOptin: next }).then(reloadProviders);
             }}
             className="mt-2 h-8 rounded-md border border-line-strong px-3 hover:bg-surface-3"
           >

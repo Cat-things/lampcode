@@ -214,6 +214,13 @@ export type ProviderView_Deserialize = {
 	keylessEnabled: boolean,
 	/**  Endpoint variants the preset offers (empty when it has none). */
 	variants: Variant[],
+	/**  Host requests would go to (selected variant, params filled in). */
+	host?: string | null,
+	/**
+	 *  EU hosted for the endpoint actually selected: the variant's region when a
+	 *  variant is selected, else the preset's `eu` tag.
+	 */
+	euHosted: boolean,
 	/**  Id of the selected variant, or `None` for the main endpoint. */
 	variant?: string | null,
 	userPack: boolean,
@@ -245,6 +252,13 @@ export type ProviderView_Serialize = {
 	keylessEnabled: boolean,
 	/**  Endpoint variants the preset offers (empty when it has none). */
 	variants: Variant[],
+	/**  Host requests would go to (selected variant, params filled in). */
+	host: string | null,
+	/**
+	 *  EU hosted for the endpoint actually selected: the variant's region when a
+	 *  variant is selected, else the preset's `eu` tag.
+	 */
+	euHosted: boolean,
 	/**  Id of the selected variant, or `None` for the main endpoint. */
 	variant: string | null,
 	userPack: boolean,
@@ -336,10 +350,11 @@ export type Settings_Deserialize = {
 	providerOrder?: string[],
 	disabledProviders?: string[],
 	/**
-	 *  Keyless providers on remote hosts the user explicitly turned on. They get
-	 *  no traffic until listed here.
+	 *  Keyless providers on remote hosts the user explicitly turned on: provider id
+	 *  to the host that was consented to. Consent covers that host only, so a variant
+	 *  or preset change to another host asks again.
 	 */
-	remoteOptin?: string[],
+	remoteOptin?: { [key in string]: string },
 	/**
 	 *  Selected endpoint variant per provider id (variant id from the preset).
 	 *  Missing or unknown means the preset's main base URL.
@@ -363,10 +378,11 @@ export type Settings_Serialize = {
 	providerOrder: string[],
 	disabledProviders: string[],
 	/**
-	 *  Keyless providers on remote hosts the user explicitly turned on. They get
-	 *  no traffic until listed here.
+	 *  Keyless providers on remote hosts the user explicitly turned on: provider id
+	 *  to the host that was consented to. Consent covers that host only, so a variant
+	 *  or preset change to another host asks again.
 	 */
-	remoteOptin: string[],
+	remoteOptin: { [key in string]: string },
 	/**
 	 *  Selected endpoint variant per provider id (variant id from the preset).
 	 *  Missing or unknown means the preset's main base URL.

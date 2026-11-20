@@ -68,7 +68,7 @@ describe("ModelPicker", () => {
   });
 
   it("EU hosted hides models from providers that are not tagged eu", async () => {
-    setup([provider("groq"), provider("scaleway", { tags: ["eu"], region: "EU" })], {
+    setup([provider("groq"), provider("scaleway", { tags: ["eu"], euHosted: true, region: "EU" })], {
       scaleway: [model("scaleway", "eu-model")],
     });
     await userEvent.click(await screen.findByRole("button", { name: "Choose a model" }));
