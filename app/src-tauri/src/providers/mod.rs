@@ -3,6 +3,7 @@
 
 pub mod adapters;
 pub mod catalog;
+pub mod creds;
 pub mod hub;
 pub mod preset;
 pub mod quirks;
