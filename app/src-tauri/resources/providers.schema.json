@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lampcode.dev/schemas/provider-preset.json",
+  "title": "LampCode provider preset",
+  "description": "One provider preset file (resources/providers/<id>.json, or a user provider pack). Mirrors the Preset and Quirks types in src/providers/preset.rs and quirks.rs, which are the authoritative loader.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "icon", "protocol", "base_url", "docs_url", "checked", "free_tier", "region"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "Lowercase letters, digits and dashes. Must match the file name." },
+    "name": { "type": "string" },
+    "icon": { "type": "string", "description": "Icon id from the app's icon set, never a URL." },
+    "protocol": {
+      "enum": ["openai_chat", "anthropic", "ollama", "openai_responses", "gemini", "vertex", "bedrock", "azure", "cohere", "cloudflare"]
+    },
+    "base_url": { "type": "string", "format": "uri", "description": "https, or http for localhost only. May contain {param} placeholders declared in params." },
+    "key_env": { "type": ["string", "null"], "description": "Env var that overrides a saved key." },
+    "key_required": { "type": "boolean", "default": true },
+    "signup_url": { "type": ["string", "null"], "format": "uri" },
+    "docs_url": { "type": "string", "pattern": "^https://" },
+    "checked": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Date the official docs were checked." },
+    "free_tier": { "enum": ["none", "free_tier", "free_models", "trial_credits", "local", "unknown"] },
+    "free_tier_note": { "type": "string", "default": "" },
+    "region": { "type": "string" },
+    "tags": {
+      "type": "array",
+      "items": { "enum": ["free", "eu", "local", "router"] },
+      "default": []
+    },
+    "variants": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "base_url", "region"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "base_url": { "type": "string", "format": "uri" },
+          "region": { "type": "string" }
+        }
+      }
+    },
+    "catalog_id": { "type": ["string", "null"], "description": "Provider id in the bundled models.dev snapshot." },
+    "quirks": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "max_tokens_field": { "enum": ["max_tokens", "max_completion_tokens"] },
+        "temperature": {
+          "oneOf": [
+            { "type": "object", "additionalProperties": false, "required": ["rule"], "properties": { "rule": { "const": "pass" } } },
+            { "type": "object", "additionalProperties": false, "required": ["rule"], "properties": { "rule": { "const": "omit" } } },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rule", "min", "max"],
+              "properties": { "rule": { "const": "clamp" }, "min": { "type": "number" }, "max": { "type": "number" } }
+            }
+          ]
+        },
+        "reasoning": { "enum": ["auto", "reasoning_content", "reasoning", "think_tags", "none"] },
+        "send_reasoning_back": { "type": "boolean" },
+        "tools": { "enum": ["native", "no_parallel", "none"] },
+        "stream_usage": { "type": "boolean" },
+        "cost_field": { "type": ["string", "null"] },
+        "extra_headers": { "type": "object", "additionalProperties": { "type": "string" } },
+        "user_agent": { "type": ["string", "null"] },
+        "ratelimit_headers": { "enum": ["openai", "anthropic", "simple", "none"] },
+        "images": { "enum": ["none", "native"] },
+        "model_id": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "free_suffix": { "type": ["string", "null"] },
+            "vendor_prefix": { "type": "boolean" }
+          }
+        },
+        "anthropic_version": { "type": ["string", "null"] }
+      }
+    },
+    "params": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "label": { "type": "string" },
+          "required": { "type": "boolean", "default": false }
+        }
+      }
+    }
+  }
+}

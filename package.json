@@ -1,9 +1,11 @@
 {
   "name": "lampcode-workspace",
   "private": true,
+  "type": "module",
   "scripts": {
     "test": "pnpm -r test",
-    "gen:ipc": "pnpm --filter lampcode gen:ipc"
+    "gen:ipc": "pnpm --filter lampcode gen:ipc",
+    "build:providers": "node scripts/build-providers.ts"
   },
   "packageManager": "pnpm@12.18.0"
 }
