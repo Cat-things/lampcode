@@ -1,0 +1,15 @@
+{
+  "id": "fireworks",
+  "name": "Fireworks AI",
+  "icon": "fireworks",
+  "protocol": "openai_chat",
+  "base_url": "https://api.fireworks.ai/inference/v1",
+  "key_env": "FIREWORKS_API_KEY",
+  "signup_url": "https://app.fireworks.ai/settings/users/api-keys",
+  "docs_url": "https://docs.fireworks.ai/tools-sdks/openai-compatibility",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "fireworks-ai"
+}

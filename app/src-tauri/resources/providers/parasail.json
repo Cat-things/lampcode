@@ -1,0 +1,15 @@
+{
+  "id": "parasail",
+  "name": "Parasail",
+  "icon": "parasail",
+  "protocol": "openai_chat",
+  "base_url": "https://api.parasail.io/v1",
+  "key_env": "PARASAIL_API_KEY",
+  "signup_url": "https://www.saas.parasail.io/keys",
+  "docs_url": "https://docs.parasail.io/parasail-docs/quickstart/serverless",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Docs describe pay-per-token serverless; a free tier is not mentioned.",
+  "region": "Unknown",
+  "tags": []
+}

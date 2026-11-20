@@ -1,0 +1,16 @@
+{
+  "id": "cerebras",
+  "name": "Cerebras",
+  "icon": "cerebras",
+  "protocol": "openai_chat",
+  "base_url": "https://api.cerebras.ai/v1",
+  "key_env": "CEREBRAS_API_KEY",
+  "signup_url": "https://cloud.cerebras.ai",
+  "docs_url": "https://inference-docs.cerebras.ai/resources/openai",
+  "checked": "2026-11-20",
+  "free_tier": "trial_credits",
+  "free_tier_note": "Free Trial of $5 in credits that expire 30 days after they are granted. No renewing free tier.",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "cerebras"
+}

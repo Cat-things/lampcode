@@ -1,0 +1,15 @@
+{
+  "id": "hyperbolic",
+  "name": "Hyperbolic",
+  "icon": "hyperbolic",
+  "protocol": "openai_chat",
+  "base_url": "https://api.hyperbolic.ai/inference/v1",
+  "key_env": "HYPERBOLIC_API_KEY",
+  "signup_url": "https://app.hyperbolic.ai/settings/api-keys",
+  "docs_url": "https://hyperbolic.ai/docs/inference/quickstart.md",
+  "checked": "2026-11-20",
+  "free_tier": "trial_credits",
+  "free_tier_note": "Free Tier accounts can use inference after phone verification, which adds a $1 credit. Otherwise a Pro upgrade needs a one-time deposit of at least $5.",
+  "region": "Unknown",
+  "tags": []
+}

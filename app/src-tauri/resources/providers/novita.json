@@ -1,0 +1,15 @@
+{
+  "id": "novita",
+  "name": "Novita AI",
+  "icon": "novita",
+  "protocol": "openai_chat",
+  "base_url": "https://api.novita.ai/openai",
+  "key_env": "NOVITA_API_KEY",
+  "signup_url": "https://novita.ai/settings/key-management",
+  "docs_url": "https://docs.novita.ai/guides/llm-api",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "novita-ai"
+}

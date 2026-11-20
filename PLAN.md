@@ -357,6 +357,16 @@ Task 2.6 batch 2 (checked 2026-11-20): shipped Moonshot, Z.ai, Z.ai Coding Plan,
 - **Model Studio Frankfurt (`eu-central-1`)**: host listed on the regions page but the OpenAI-compatible path was not shown for it, so no variant.
 - **BytePlus ModelArk (international Ark) endpoint**: `https://ark.ap-southeast.bytepluses.com/api/v3` appeared only in search-result extracts; docs.byteplus.com pages (Quick start, Base URL and authentication, Compatible with OpenAI SDK, API key) rendered as empty shells to the fetcher, so it is not shipped. The `ark` preset uses the directly read Volcengine mainland endpoint (`https://ark.cn-beijing.volces.com/api/v3`, region CN).
 
+Task 2.6 batch 3 (checked 2026-11-20): shipped Cerebras, SambaNova Cloud, Together AI, Fireworks AI, DeepInfra, Hyperbolic, Novita AI, Nebius Token Factory, Featherless, Chutes, Parasail, Baseten, Friendli. Not shipped or partial:
+- **Lepton AI**: `lepton.ai` now 301-redirects to NVIDIA's DGX Cloud Lepton page (a GPU compute marketplace after NVIDIA's 2025 acquisition); `www.lepton.ai` and `docs.lepton.ai` do not resolve. That page documents no OpenAI-compatible base URL. No preset shipped.
+- **Replicate**: the official HTTP API reference documents only prediction, model and deployment endpoints and does not mention an OpenAI-compatible `chat/completions` endpoint (the `replicate.com/docs/topics/openai-compatibility` path returns 404 and `llms.txt` has no such entry). No preset shipped.
+- **Env var names not documented by the provider** (we use `<ID>_API_KEY`): Hyperbolic, Novita AI, Chutes, Friendli (Chutes docs only show generic `OPENAI_API_KEY`; Friendli examples use `API_KEY`; Novita's curl uses `API_KEY`; Hyperbolic uses a placeholder).
+- **SambaNova**: `docs.sambanova.ai` blocks automated fetches (Vercel security checkpoint, HTTP 403). Base URL and `SAMBANOVA_API_KEY` were read from the official dashboard quickstart (`cloud.sambanova.ai/dashboard`), key page from `cloud.sambanova.ai/apis`; `docs_url` points to the docs root, free tier unknown. SambaNova also advertises a `/v1/responses` endpoint (search snippet only, not confirmed from a primary page), so `openai_chat` is used.
+- **Nebius**: the former AI Studio docs redirect to Token Factory (`docs.tokenfactory.nebius.com`); only the global `api.tokenfactory.nebius.com` host is documented and no page checked pins processing to the EU, so the preset has no `eu` tag and region is Unknown. The API spec link mentions an `eu-north` host but says nothing about data residency.
+- **Baseten**: also documents an Anthropic-compatible `https://inference.baseten.co/v1/messages`, but the page checked does not document prompt caching (`cache_control`) or a thinking parameter there, so `openai_chat` is used.
+- **Chutes**: key page not confirmed from official docs (only a third-party mention of `chutes.ai/settings/api-keys`), so `signup_url` is the site root.
+- **Free tiers**: Together, Fireworks, DeepInfra, Novita, Nebius, Parasail, Baseten, Friendli, Chutes and SambaNova docs checked are silent on free credits or tiers; marked unknown. Region is Unknown for all batch 3 presets because no page pins processing location.
+
 ## Out of scope / deferred
 
 - macOS builds: nice-to-have; code stays portable, but no signing/notarization or CI for it.

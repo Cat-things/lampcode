@@ -88,6 +88,21 @@
     ]
   },
   {
+    "id": "baseten",
+    "name": "Baseten",
+    "icon": "baseten",
+    "protocol": "openai_chat",
+    "base_url": "https://inference.baseten.co/v1",
+    "key_env": "BASETEN_API_KEY",
+    "signup_url": "https://app.baseten.co/settings/api_keys",
+    "docs_url": "https://docs.baseten.co/development/model-apis/overview",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "baseten"
+  },
+  {
     "id": "bedrock",
     "name": "Amazon Bedrock",
     "icon": "bedrock",
@@ -113,6 +128,38 @@
         "required": true
       }
     ]
+  },
+  {
+    "id": "cerebras",
+    "name": "Cerebras",
+    "icon": "cerebras",
+    "protocol": "openai_chat",
+    "base_url": "https://api.cerebras.ai/v1",
+    "key_env": "CEREBRAS_API_KEY",
+    "signup_url": "https://cloud.cerebras.ai",
+    "docs_url": "https://inference-docs.cerebras.ai/resources/openai",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "Free Trial of $5 in credits that expire 30 days after they are granted. No renewing free tier.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "cerebras"
+  },
+  {
+    "id": "chutes",
+    "name": "Chutes",
+    "icon": "chutes",
+    "protocol": "openai_chat",
+    "base_url": "https://llm.chutes.ai/v1",
+    "key_env": "CHUTES_API_KEY",
+    "signup_url": "https://chutes.ai",
+    "docs_url": "https://www.chutes.ai/llms.txt",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Docs describe pay-as-you-go billing per token; a free tier is not mentioned.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "chutes"
   },
   {
     "id": "cohere",
@@ -177,6 +224,21 @@
     ]
   },
   {
+    "id": "deepinfra",
+    "name": "DeepInfra",
+    "icon": "deepinfra",
+    "protocol": "openai_chat",
+    "base_url": "https://api.deepinfra.com/v1/openai",
+    "key_env": "DEEPINFRA_API_KEY",
+    "signup_url": "https://deepinfra.com/dash/keys",
+    "docs_url": "https://docs.deepinfra.com/chat/overview",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "deepinfra"
+  },
+  {
     "id": "deepseek",
     "name": "DeepSeek",
     "icon": "deepseek",
@@ -196,6 +258,51 @@
       "send_reasoning_back": true,
       "ratelimit_headers": "none"
     }
+  },
+  {
+    "id": "featherless",
+    "name": "Featherless",
+    "icon": "featherless",
+    "protocol": "openai_chat",
+    "base_url": "https://api.featherless.ai/v1",
+    "key_env": "FEATHERLESS_API_KEY",
+    "signup_url": "https://featherless.ai/account/api-keys",
+    "docs_url": "https://featherless.ai/docs/api-overview-and-common-options",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Docs list paid concurrency-based plans (Basic $10/month, Premium $25/month); a free tier is not mentioned.",
+    "region": "Unknown",
+    "tags": []
+  },
+  {
+    "id": "fireworks",
+    "name": "Fireworks AI",
+    "icon": "fireworks",
+    "protocol": "openai_chat",
+    "base_url": "https://api.fireworks.ai/inference/v1",
+    "key_env": "FIREWORKS_API_KEY",
+    "signup_url": "https://app.fireworks.ai/settings/users/api-keys",
+    "docs_url": "https://docs.fireworks.ai/tools-sdks/openai-compatibility",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "fireworks-ai"
+  },
+  {
+    "id": "friendli",
+    "name": "Friendli",
+    "icon": "friendli",
+    "protocol": "openai_chat",
+    "base_url": "https://api.friendli.ai/serverless/v1",
+    "key_env": "FRIENDLI_API_KEY",
+    "signup_url": "https://friendli.ai/suite/~/setting/keys",
+    "docs_url": "https://friendli.ai/docs/guides/serverless_endpoints/openai_compatibility",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "friendli"
   },
   {
     "id": "gemini",
@@ -268,6 +375,21 @@
     "quirks": {
       "ratelimit_headers": "none"
     }
+  },
+  {
+    "id": "hyperbolic",
+    "name": "Hyperbolic",
+    "icon": "hyperbolic",
+    "protocol": "openai_chat",
+    "base_url": "https://api.hyperbolic.ai/inference/v1",
+    "key_env": "HYPERBOLIC_API_KEY",
+    "signup_url": "https://app.hyperbolic.ai/settings/api-keys",
+    "docs_url": "https://hyperbolic.ai/docs/inference/quickstart.md",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "Free Tier accounts can use inference after phone verification, which adds a $1 credit. Otherwise a Pro upgrade needs a one-time deposit of at least $5.",
+    "region": "Unknown",
+    "tags": []
   },
   {
     "id": "iteracompute",
@@ -401,6 +523,37 @@
     }
   },
   {
+    "id": "nebius",
+    "name": "Nebius Token Factory",
+    "icon": "nebius",
+    "protocol": "openai_chat",
+    "base_url": "https://api.tokenfactory.nebius.com/v1",
+    "key_env": "NEBIUS_API_KEY",
+    "signup_url": "https://tokenfactory.nebius.com/project/api-keys",
+    "docs_url": "https://docs.tokenfactory.nebius.com/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Formerly marketed as Nebius AI Studio; the docs now live under Token Factory.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "nebius"
+  },
+  {
+    "id": "novita",
+    "name": "Novita AI",
+    "icon": "novita",
+    "protocol": "openai_chat",
+    "base_url": "https://api.novita.ai/openai",
+    "key_env": "NOVITA_API_KEY",
+    "signup_url": "https://novita.ai/settings/key-management",
+    "docs_url": "https://docs.novita.ai/guides/llm-api",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "novita-ai"
+  },
+  {
     "id": "nvidia",
     "name": "NVIDIA NIM",
     "icon": "nvidia",
@@ -505,6 +658,21 @@
     }
   },
   {
+    "id": "parasail",
+    "name": "Parasail",
+    "icon": "parasail",
+    "protocol": "openai_chat",
+    "base_url": "https://api.parasail.io/v1",
+    "key_env": "PARASAIL_API_KEY",
+    "signup_url": "https://www.saas.parasail.io/keys",
+    "docs_url": "https://docs.parasail.io/parasail-docs/quickstart/serverless",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Docs describe pay-per-token serverless; a free tier is not mentioned.",
+    "region": "Unknown",
+    "tags": []
+  },
+  {
     "id": "qianfan",
     "name": "Baidu Qianfan (ERNIE)",
     "icon": "baidu",
@@ -547,6 +715,21 @@
     "quirks": {
       "ratelimit_headers": "none"
     }
+  },
+  {
+    "id": "sambanova",
+    "name": "SambaNova Cloud",
+    "icon": "sambanova",
+    "protocol": "openai_chat",
+    "base_url": "https://api.sambanova.ai/v1",
+    "key_env": "SAMBANOVA_API_KEY",
+    "signup_url": "https://cloud.sambanova.ai/apis",
+    "docs_url": "https://docs.sambanova.ai/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "sambanova"
   },
   {
     "id": "siliconflow",
@@ -601,6 +784,21 @@
     "quirks": {
       "ratelimit_headers": "none"
     }
+  },
+  {
+    "id": "together",
+    "name": "Together AI",
+    "icon": "together",
+    "protocol": "openai_chat",
+    "base_url": "https://api.together.ai/v1",
+    "key_env": "TOGETHER_API_KEY",
+    "signup_url": "https://api.together.ai/settings/projects/~current/api-keys",
+    "docs_url": "https://docs.together.ai/docs/openai-api-compatibility",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "togetherai"
   },
   {
     "id": "vertex",

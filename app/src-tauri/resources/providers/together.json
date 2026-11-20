@@ -1,0 +1,15 @@
+{
+  "id": "together",
+  "name": "Together AI",
+  "icon": "together",
+  "protocol": "openai_chat",
+  "base_url": "https://api.together.ai/v1",
+  "key_env": "TOGETHER_API_KEY",
+  "signup_url": "https://api.together.ai/settings/projects/~current/api-keys",
+  "docs_url": "https://docs.together.ai/docs/openai-api-compatibility",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "togetherai"
+}

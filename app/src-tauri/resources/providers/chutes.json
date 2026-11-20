@@ -1,0 +1,16 @@
+{
+  "id": "chutes",
+  "name": "Chutes",
+  "icon": "chutes",
+  "protocol": "openai_chat",
+  "base_url": "https://llm.chutes.ai/v1",
+  "key_env": "CHUTES_API_KEY",
+  "signup_url": "https://chutes.ai",
+  "docs_url": "https://www.chutes.ai/llms.txt",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Docs describe pay-as-you-go billing per token; a free tier is not mentioned.",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "chutes"
+}
