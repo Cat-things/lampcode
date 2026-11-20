@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { commands, type FreeTier, type ProviderView_Serialize as ProviderView } from "../../ipc/bindings";
-import { keyLabel, savedKey } from "./keys";
+import { hasStoredKey, keyLabel } from "./keys";
 import { errorText } from "../../lib/format";
 import { useSettings } from "../../settings/SettingsProvider";
 import { orderProviders, useAppData } from "../../state/AppData";
@@ -83,8 +83,7 @@ function ProviderDetail({ provider: p }: { provider: ProviderView }) {
     }
   }
 
-  const saved = savedKey(p.key);
-  const hasSavedKey = !!saved && saved.source !== "Env";
+  const hasSavedKey = hasStoredKey(p.key);
   const disabled = settings.disabledProviders.includes(p.id);
 
   return (

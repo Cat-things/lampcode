@@ -4,7 +4,7 @@ import { errorText } from "../../lib/format";
 import { useSettings } from "../../settings/SettingsProvider";
 import { orderProviders, useAppData } from "../../state/AppData";
 import { KeyDialog } from "./KeyDialog";
-import { savedKey } from "./keys";
+import { hasStoredKey } from "./keys";
 import { ProviderIcon } from "./ProviderIcon";
 
 type Menu = { provider: ProviderView; x: number; y: number };
@@ -136,7 +136,7 @@ export function ProviderRail({
                 setView({ kind: "providers", providerId: menu.provider.id });
               },
             },
-            ...(savedKey(menu.provider.key) && savedKey(menu.provider.key)?.source !== "Env"
+            ...(hasStoredKey(menu.provider.key)
               ? [{ label: "Remove key", run: () => act(() => commands.keyDelete(menu.provider.id)) }]
               : []),
             {
