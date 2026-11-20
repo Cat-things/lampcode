@@ -22,6 +22,8 @@ export function provider(id: string, over: Partial<ProviderView> = {}): Provider
     disabled: false,
     keylessRemote: false,
     keylessEnabled: false,
+    variants: [],
+    variant: null,
     userPack: false,
     ...over,
   };

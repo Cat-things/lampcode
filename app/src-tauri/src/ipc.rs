@@ -61,6 +61,7 @@ fn app_info<R: Runtime>(app: AppHandle<R>) -> Result<AppInfo, String> {
 async fn refresh_allowlist(hub: &Hub, keys: &KeyStore, db: &Db) {
     let settings = db.settings().await.unwrap_or_default();
     hub.set_enabled_keyless(settings.remote_optin);
+    hub.set_variants(settings.provider_variant);
     hub.refresh_allowlist(keys, &settings.disabled_providers);
 }
 
@@ -151,6 +152,7 @@ async fn settings_set(
     db.set_settings(&settings).await.map_err(ui_err)?;
     hub.set_params(settings.provider_params.clone());
     hub.set_enabled_keyless(settings.remote_optin.clone());
+    hub.set_variants(settings.provider_variant.clone());
     hub.refresh_allowlist(&keys, &settings.disabled_providers);
     Ok(())
 }
@@ -175,6 +177,7 @@ async fn providers_list(
 ) -> Result<ProvidersState, String> {
     let settings = db.settings().await.map_err(ui_err)?;
     hub.set_enabled_keyless(settings.remote_optin);
+    hub.set_variants(settings.provider_variant);
     let providers = hub.views(&keys, &settings.disabled_providers);
     let age_locked = providers.iter().any(|p| matches!(p.key, KeyState::Locked));
     Ok(ProvidersState {

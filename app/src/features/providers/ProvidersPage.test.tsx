@@ -88,3 +88,39 @@ describe("ProvidersPage keyless remote consent", () => {
     expect(screen.queryByRole("switch", { name: /Allow requests to this remote host/ })).toBeNull();
   });
 });
+
+describe("ProvidersPage endpoint variants", () => {
+  const variants = [
+    { id: "eu", name: "EU endpoint", base_url: "https://eu.example/v1", region: "EU" },
+    { id: "cn", name: "Mainland", base_url: "https://cn.example/v1", region: "CN" },
+  ];
+
+  it("offers the main endpoint and variants with region labels, and saves the choice", async () => {
+    const saved = mockSettings({}, (cmd) => {
+      if (cmd === "providers_list") {
+        return { providers: [provider("multi", { variants })], warnings: [], ageLocked: false };
+      }
+      return undefined;
+    });
+    render(
+      <SettingsProvider>
+        <AppDataProvider lastModel={null}>
+          <ProvidersPage />
+        </AppDataProvider>
+      </SettingsProvider>,
+    );
+    const select = (await screen.findByLabelText("Endpoint")) as HTMLSelectElement;
+    const labels = within(select)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(labels).toEqual(["Default (US)", "EU endpoint (EU)", "Mainland (CN)"]);
+    await userEvent.selectOptions(select, "eu");
+    expect(saved.at(-1)?.providerVariant).toEqual({ multi: "eu" });
+  });
+
+  it("shows no endpoint select when the preset has no variants", async () => {
+    setup([provider("plain")]);
+    await screen.findByRole("list", { name: "Providers" });
+    expect(screen.queryByLabelText("Endpoint")).toBeNull();
+  });
+});

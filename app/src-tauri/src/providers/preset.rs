@@ -131,18 +131,31 @@ impl Preset {
             .map(str::to_ascii_lowercase)
     }
 
-    /// True when the base URL points at this machine (127.0.0.1, ::1, localhost).
-    pub fn is_loopback(&self) -> bool {
+    /// True when the base URL, with params filled in, points at this machine
+    /// (127.0.0.1, ::1, localhost). An unresolvable URL is not loopback.
+    pub fn is_loopback(&self, values: &BTreeMap<String, String>) -> bool {
         matches!(
-            self.host().as_deref(),
+            self.resolved_host(values).as_deref(),
             Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
         )
     }
 
     /// A provider that needs no key but lives on a remote host. It gets no
-    /// traffic until the user turns it on (spec section 0, consent).
-    pub fn is_keyless_remote(&self) -> bool {
-        !self.key_required && !self.is_loopback()
+    /// traffic until the user turns it on (spec section 0, consent). Judged on
+    /// the resolved URL, so call it on the preset returned by `with_variant`.
+    pub fn is_keyless_remote(&self, values: &BTreeMap<String, String>) -> bool {
+        !self.key_required && !self.is_loopback(values)
+    }
+
+    /// This preset with the selected variant's base URL and region in place of
+    /// the main ones. An unknown or empty selection returns the preset unchanged.
+    pub fn with_variant(&self, variant: Option<&str>) -> Preset {
+        let mut p = self.clone();
+        if let Some(v) = variant.and_then(|id| self.variants.iter().find(|v| v.id == id)) {
+            p.base_url = v.base_url.clone();
+            p.region = v.region.clone();
+        }
+        p
     }
 
     /// Host of the base URL with params filled in. `None` when a required
@@ -245,6 +258,24 @@ impl Preset {
                 && reqwest::header::HeaderValue::from_str(p).is_err()
             {
                 return Err("quirks.auth_prefix is not a valid header value".into());
+            }
+        }
+        if !self.key_required {
+            // Keyless presets are judged on the selected URL, so a loopback main
+            // URL must not hide a remote variant.
+            let loopback = |u: &str| {
+                url::Url::parse(u)
+                    .ok()
+                    .is_some_and(|p| matches!(p.host_str(), Some("127.0.0.1" | "localhost" | "[::1]" | "::1")))
+            };
+            if loopback(&self.base_url) && self.variants.iter().any(|v| !loopback(&v.base_url)) {
+                return Err("a keyless preset with a loopback base_url cannot have a remote variant".into());
+            }
+        }
+        let mut variant_ids = std::collections::BTreeSet::new();
+        for v in &self.variants {
+            if !variant_ids.insert(v.id.as_str()) {
+                return Err(format!("duplicate variant id {:?}", v.id));
             }
         }
         for u in std::iter::once(&self.base_url).chain(self.variants.iter().map(|v| &v.base_url)) {

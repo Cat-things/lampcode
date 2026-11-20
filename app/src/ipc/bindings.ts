@@ -212,6 +212,10 @@ export type ProviderView_Deserialize = {
 	keylessRemote: boolean,
 	/**  The user turned a keyless remote provider on. */
 	keylessEnabled: boolean,
+	/**  Endpoint variants the preset offers (empty when it has none). */
+	variants: Variant[],
+	/**  Id of the selected variant, or `None` for the main endpoint. */
+	variant?: string | null,
 	userPack: boolean,
 };
 
@@ -239,6 +243,10 @@ export type ProviderView_Serialize = {
 	keylessRemote: boolean,
 	/**  The user turned a keyless remote provider on. */
 	keylessEnabled: boolean,
+	/**  Endpoint variants the preset offers (empty when it has none). */
+	variants: Variant[],
+	/**  Id of the selected variant, or `None` for the main endpoint. */
+	variant: string | null,
 	userPack: boolean,
 };
 
@@ -332,6 +340,11 @@ export type Settings_Deserialize = {
 	 *  no traffic until listed here.
 	 */
 	remoteOptin?: string[],
+	/**
+	 *  Selected endpoint variant per provider id (variant id from the preset).
+	 *  Missing or unknown means the preset's main base URL.
+	 */
+	providerVariant?: { [key in string]: string },
 	/**  Starred models as `provider_id/model_id`. */
 	favoriteModels?: string[],
 	lastModel?: ModelRef | null,
@@ -354,6 +367,11 @@ export type Settings_Serialize = {
 	 *  no traffic until listed here.
 	 */
 	remoteOptin: string[],
+	/**
+	 *  Selected endpoint variant per provider id (variant id from the preset).
+	 *  Missing or unknown means the preset's main base URL.
+	 */
+	providerVariant: { [key in string]: string },
 	/**  Starred models as `provider_id/model_id`. */
 	favoriteModels: string[],
 	lastModel: ModelRef | null,
@@ -430,4 +448,11 @@ export type Usage_Serialize = {
 	cached: number,
 	/**  USD, when the provider reports it directly. */
 	cost: number | null,
+};
+
+export type Variant = {
+	id: string,
+	name: string,
+	base_url: string,
+	region: string,
 };

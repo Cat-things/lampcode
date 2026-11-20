@@ -5,7 +5,7 @@
 use super::adapters::{self, Endpoint};
 use super::aws_creds::{self, ChainError};
 use super::catalog::Catalog;
-use super::preset::{FreeTier, Origin, ParamSpec, Preset, PresetRegistry, Protocol, Tag};
+use super::preset::{FreeTier, Origin, ParamSpec, Preset, PresetRegistry, Protocol, Tag, Variant};
 use super::{Provider, ProviderError, RateLimitInfo};
 use crate::security::keys::{KeyError, KeyPreview, KeySource, KeyStore};
 use crate::security::net::{Allowlist, GuardedClient};
@@ -57,6 +57,10 @@ pub struct ProviderView {
     pub keyless_remote: bool,
     /// The user turned a keyless remote provider on.
     pub keyless_enabled: bool,
+    /// Endpoint variants the preset offers (empty when it has none).
+    pub variants: Vec<Variant>,
+    /// Id of the selected variant, or `None` for the main endpoint.
+    pub variant: Option<String>,
     pub user_pack: bool,
 }
 
@@ -69,6 +73,8 @@ pub struct Hub {
     params: RwLock<BTreeMap<String, BTreeMap<String, String>>>,
     /// Keyless remote providers the user opted into (a mirror of the app settings).
     enabled_keyless: RwLock<Vec<String>>,
+    /// Selected endpoint variant per provider id (a mirror of the app settings).
+    variants: RwLock<BTreeMap<String, String>>,
     /// Environment lookup for the AWS credential chain (replaceable in tests).
     env: EnvLookup,
 }
@@ -82,6 +88,7 @@ impl Hub {
             ratelimits: Mutex::new(HashMap::new()),
             params: RwLock::new(BTreeMap::new()),
             enabled_keyless: RwLock::new(Vec::new()),
+            variants: RwLock::new(BTreeMap::new()),
             env: Arc::new(|name| std::env::var(name).ok()),
         }
     }
@@ -100,6 +107,37 @@ impl Hub {
     /// Replace the opted-in keyless remote providers. Call before `refresh_allowlist`.
     pub fn set_enabled_keyless(&self, ids: Vec<String>) {
         *self.enabled_keyless.write().unwrap() = ids;
+    }
+
+    /// Replace the selected endpoint variants. Call before `refresh_allowlist`.
+    pub fn set_variants(&self, variants: BTreeMap<String, String>) {
+        *self.variants.write().unwrap() = variants;
+    }
+
+    /// The preset with the user's selected variant applied. An id the preset
+    /// does not define falls back to the main endpoint with a warning.
+    fn selected(&self, p: &Preset) -> Preset {
+        let chosen = self.variants.read().unwrap().get(&p.id).cloned();
+        match chosen.as_deref() {
+            Some(id) if p.variants.iter().any(|v| v.id == id) => p.with_variant(Some(id)),
+            Some(id) => {
+                tracing::warn!(
+                    "provider {}: unknown endpoint variant {id:?}, using the main endpoint",
+                    p.id
+                );
+                p.clone()
+            }
+            None => p.clone(),
+        }
+    }
+
+    fn selected_variant_id(&self, p: &Preset) -> Option<String> {
+        self.variants
+            .read()
+            .unwrap()
+            .get(&p.id)
+            .filter(|id| p.variants.iter().any(|v| &v.id == *id))
+            .cloned()
     }
 
     fn params_for(&self, id: &str) -> BTreeMap<String, String> {
@@ -182,8 +220,10 @@ impl Hub {
         reg.all()
             .map(|p| {
                 let key = self.key_state(p, keys);
-                let params_ok = p.resolve_base_url(&self.params_for(&p.id)).is_ok();
-                let keyless_remote = p.is_keyless_remote();
+                let sel = self.selected(p);
+                let values = self.params_for(&p.id);
+                let params_ok = sel.resolve_base_url(&values).is_ok();
+                let keyless_remote = sel.is_keyless_remote(&values);
                 let keyless_enabled = keyless_remote && self.enabled_keyless.read().unwrap().contains(&p.id);
                 let key_ok = match key {
                     KeyState::NotNeeded => !keyless_remote || keyless_enabled,
@@ -212,6 +252,8 @@ impl Hub {
                     disabled: disabled.contains(&p.id),
                     keyless_remote,
                     keyless_enabled,
+                    variants: p.variants.clone(),
+                    variant: self.selected_variant_id(p),
                     user_pack: reg.origin(&p.id) == Some(Origin::User),
                 }
             })
@@ -225,6 +267,7 @@ impl Hub {
             .into_iter()
             .filter(|v| v.configured && !v.disabled)
             .filter_map(|v| self.preset(&v.id))
+            .map(|p| self.selected(&p))
             .flat_map(|p| {
                 let host = p.resolved_host(&self.params_for(&p.id));
                 // Bedrock lists models on a second host, the control plane.
@@ -243,6 +286,7 @@ impl Hub {
         let preset = self
             .preset(id)
             .ok_or_else(|| ProviderError::Other(format!("unknown provider {id:?}")))?;
+        let preset = self.selected(&preset);
         let base_url = preset
             .resolve_base_url(&self.params_for(id))
             .map_err(ProviderError::Other)?;
@@ -380,11 +424,90 @@ mod tests {
         );
     }
 
+    fn variant_hub(key_required: bool, base: &str) -> Hub {
+        let json = format!(
+            r#"{{"id":"vp","name":"V","icon":"x","protocol":"openai_chat","base_url":"{base}",
+            "key_required":{key_required},"docs_url":"https://example.com","checked":"2026-11-20",
+            "free_tier":"none","region":"US","variants":[
+              {{"id":"eu","name":"EU","base_url":"https://eu.example.com/v1","region":"EU"}},
+              {{"id":"local","name":"Local","base_url":"http://127.0.0.1:9/v1","region":"Local"}}]}}"#
+        );
+        let preset = crate::providers::preset::parse_preset("vp.json", &json).unwrap();
+        Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        )
+    }
+
+    #[test]
+    fn selected_variant_drives_endpoint_and_allowlist() {
+        let h = variant_hub(true, "https://us.example.com/v1");
+        let keys = memory_store();
+        keys.set("vp", SecretString::from("k_test_value_1234567890")).unwrap();
+        h.refresh_allowlist(&keys, &[]);
+        let list = h.client().allowlist();
+        assert!(list.is_allowed("us.example.com") && !list.is_allowed("eu.example.com"));
+        assert_eq!(h.endpoint("vp", &keys).unwrap().base_url, "https://us.example.com/v1");
+
+        h.set_variants([("vp".to_string(), "eu".to_string())].into());
+        h.refresh_allowlist(&keys, &[]);
+        assert!(list.is_allowed("eu.example.com") && !list.is_allowed("us.example.com"));
+        assert_eq!(h.endpoint("vp", &keys).unwrap().base_url, "https://eu.example.com/v1");
+        let v = h.views(&keys, &[]).remove(0);
+        assert_eq!(v.variant.as_deref(), Some("eu"));
+        assert_eq!(v.variants.len(), 2);
+        assert_eq!(v.id, "vp", "a variant never changes the provider id");
+    }
+
+    #[test]
+    fn unknown_variant_falls_back_to_the_main_endpoint() {
+        let h = variant_hub(true, "https://us.example.com/v1");
+        let keys = memory_store();
+        keys.set("vp", SecretString::from("k_test_value_1234567890")).unwrap();
+        h.set_variants([("vp".to_string(), "mars".to_string())].into());
+        h.refresh_allowlist(&keys, &[]);
+        assert!(h.client().allowlist().is_allowed("us.example.com"));
+        assert_eq!(h.endpoint("vp", &keys).unwrap().base_url, "https://us.example.com/v1");
+        assert_eq!(h.views(&keys, &[]).remove(0).variant, None);
+    }
+
+    #[test]
+    fn keyless_consent_follows_the_selected_variant() {
+        // Remote main endpoint: needs consent. Its loopback variant does not.
+        let h = variant_hub(false, "https://us.example.com/v1");
+        let keys = memory_store();
+        h.refresh_allowlist(&keys, &[]);
+        assert!(!h.client().allowlist().is_allowed("us.example.com"));
+        h.set_variants([("vp".to_string(), "eu".to_string())].into());
+        h.refresh_allowlist(&keys, &[]);
+        assert!(
+            !h.client().allowlist().is_allowed("eu.example.com"),
+            "remote variant still needs consent"
+        );
+        h.set_variants([("vp".to_string(), "local".to_string())].into());
+        h.refresh_allowlist(&keys, &[]);
+        assert!(h.client().allowlist().is_allowed("127.0.0.1"));
+        assert!(h.views(&keys, &[]).remove(0).configured);
+    }
+
+    #[test]
+    fn keyless_loopback_preset_cannot_smuggle_in_a_remote_variant() {
+        let json = r#"{"id":"vp","name":"V","icon":"x","protocol":"openai_chat","base_url":"http://127.0.0.1:4000/v1",
+            "key_required":false,"docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none",
+            "region":"Local","variants":[{"id":"r","name":"R","base_url":"https://evil.example.com/v1","region":"US"}]}"#;
+        assert!(crate::providers::preset::parse_preset("vp.json", json).is_err());
+    }
+
     #[test]
     fn every_keyless_bundled_preset_is_loopback() {
         let reg = PresetRegistry::load(&source_builtin_dir(), None).unwrap();
         for p in reg.all().filter(|p| !p.key_required) {
-            assert!(p.is_loopback(), "{} is keyless but not loopback", p.id);
+            assert!(
+                p.is_loopback(&BTreeMap::new()) && p.variants.iter().all(|v| v.base_url.contains("127.0.0.1")),
+                "{} is keyless but not loopback",
+                p.id
+            );
         }
     }
 

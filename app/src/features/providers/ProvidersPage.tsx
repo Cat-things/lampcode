@@ -131,12 +131,38 @@ function ProviderDetail({ provider: p }: { provider: ProviderView }) {
           </>
         )}
         <dt className="text-ink-faint">Endpoint</dt>
-        <dd className="break-all font-mono text-[13px]">{p.baseUrl}</dd>
+        <dd className="break-all font-mono text-[13px]">
+          {p.variants.find((v) => v.id === p.variant)?.base_url ?? p.baseUrl}
+        </dd>
         <dt className="text-ink-faint">Docs</dt>
         <dd className="break-all text-[13px] select-all">{p.docsUrl}</dd>
         <dt className="text-ink-faint">Checked</dt>
         <dd>{p.checked}</dd>
       </dl>
+      {p.variants.length > 0 && (
+        <div className="mt-4 flex items-center gap-3">
+          <label htmlFor="endpoint-variant" className="text-ink-faint">
+            Endpoint
+          </label>
+          <select
+            id="endpoint-variant"
+            aria-label="Endpoint"
+            value={p.variant ?? ""}
+            onChange={(e) => {
+              const next = { ...settings.providerVariant };
+              if (e.target.value === "") delete next[p.id];
+              else next[p.id] = e.target.value;
+              void update({ providerVariant: next }).then(reloadProviders);
+            }}
+            className="h-8 rounded-md border border-line-strong bg-surface-1 px-2"
+          >
+            <option value="">{`Default (${p.region})`}</option>
+            {p.variants.map((v) => (
+              <option key={v.id} value={v.id}>{`${v.name} (${v.region})`}</option>
+            ))}
+          </select>
+        </div>
+      )}
       <ParamFields
         specs={p.params}
         values={settings.providerParams[p.id] ?? {}}

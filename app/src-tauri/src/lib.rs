@@ -37,6 +37,7 @@ pub fn run() {
             let settings = tauri::async_runtime::block_on(db.settings()).unwrap_or_default();
             hub.set_params(settings.provider_params);
             hub.set_enabled_keyless(settings.remote_optin);
+            hub.set_variants(settings.provider_variant);
             hub.refresh_allowlist(&keys, &settings.disabled_providers);
             app.manage(db);
             app.manage(keys);

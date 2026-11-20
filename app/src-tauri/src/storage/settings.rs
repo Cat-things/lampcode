@@ -33,6 +33,9 @@ pub struct Settings {
     /// Keyless providers on remote hosts the user explicitly turned on. They get
     /// no traffic until listed here.
     pub remote_optin: Vec<String>,
+    /// Selected endpoint variant per provider id (variant id from the preset).
+    /// Missing or unknown means the preset's main base URL.
+    pub provider_variant: BTreeMap<String, String>,
     /// Starred models as `provider_id/model_id`.
     pub favorite_models: Vec<String>,
     pub last_model: Option<ModelRef>,
