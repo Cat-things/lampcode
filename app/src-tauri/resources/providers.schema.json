@@ -21,6 +21,7 @@
     "checked": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Date the official docs were checked." },
     "free_tier": { "enum": ["none", "free_tier", "free_models", "trial_credits", "local", "unknown"] },
     "free_tier_note": { "type": "string", "default": "" },
+    "warning": { "type": ["string", "null"], "description": "Prominent notice shown on the provider page and in the key dialog, e.g. a terms-of-use restriction." },
     "region": { "type": "string" },
     "tags": {
       "type": "array",

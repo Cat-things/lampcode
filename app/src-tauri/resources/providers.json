@@ -45,24 +45,16 @@
     "name": "ByteDance Ark (Doubao)",
     "icon": "bytedance",
     "protocol": "openai_chat",
-    "base_url": "https://ark.ap-southeast.bytepluses.com/api/v3",
+    "base_url": "https://ark.cn-beijing.volces.com/api/v3",
     "key_env": "ARK_API_KEY",
     "signup_url": "https://ark.volcengine.com/region:cn-beijing/apiKey",
     "docs_url": "https://docs.volcengine.com/docs/82379/1399008",
     "checked": "2026-11-20",
     "free_tier": "unknown",
-    "free_tier_note": "The docs checked do not state a free quota. The base URL is BytePlus ModelArk (international); the mainland variant is Volcengine Ark, whose docs and key page are the ones linked here. Models must be activated in the console before use. The model field is a Model ID (for example doubao-seed-...).",
-    "region": "Unknown",
+    "free_tier_note": "The docs checked do not state a free quota. Volcengine (mainland China) endpoint; models must be activated in the console before use. The model field is a Model ID (for example doubao-seed-...). The international BytePlus ModelArk endpoint could not be confirmed from official pages and is not offered.",
+    "region": "CN",
     "tags": [],
-    "variants": [
-      {
-        "id": "cn",
-        "name": "Mainland China (Volcengine, Beijing)",
-        "base_url": "https://ark.cn-beijing.volces.com/api/v3",
-        "region": "CN"
-      }
-    ],
-    "catalog_id": "byteplus",
+    "catalog_id": "volcengine",
     "quirks": {
       "ratelimit_headers": "none"
     }
@@ -392,7 +384,7 @@
     "docs_url": "https://platform.kimi.ai/docs/guide/agent-support",
     "checked": "2026-11-20",
     "free_tier": "none",
-    "free_tier_note": "A minimum recharge of $1 is required to use the API; a $5 voucher is granted once cumulative recharge reaches $5. The OpenAI-compatible endpoint is used because the docs checked give no international Anthropic-compatible URL and say nothing about caching or thinking there. International and mainland accounts and keys are separate.",
+    "free_tier_note": "A minimum recharge of $1 is required to use the API; a $5 voucher is granted once cumulative recharge reaches $5. The OpenAI-compatible endpoint is used on purpose: Moonshot also documents an Anthropic-compatible endpoint (https://api.moonshot.ai/anthropic, https://api.moonshot.cn/anthropic in mainland), but its thinking parameters (reasoning_effort) are documented only for the OpenAI endpoint. International and mainland accounts and keys are separate.",
     "region": "Unknown",
     "tags": [],
     "variants": [
@@ -694,7 +686,7 @@
     "docs_url": "https://docs.z.ai/guides/overview/quick-start",
     "checked": "2026-11-20",
     "free_tier": "free_models",
-    "free_tier_note": "The pricing page lists GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash at no charge. The docs document no env var; ZAI_API_KEY is our name. Standard API keys are separate from Coding Plan keys (see the Z.ai Coding Plan preset). The OpenAI-compatible endpoint is used because the docs checked do not say whether caching or thinking work on the Anthropic-compatible endpoint. Reasoning arrives as delta.reasoning_content.",
+    "free_tier_note": "The pricing page lists GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash at no charge. The docs document no env var; ZAI_API_KEY is our name. Standard API keys are separate from Coding Plan keys (see the Z.ai Coding Plan preset). The OpenAI-compatible /paas/v4 endpoint is used on purpose: thinking (reasoning_content, reasoning_effort) and context caching are documented only there, and api.z.ai/api/anthropic is documented as a Coding Plan endpoint.",
     "region": "Unknown",
     "tags": [
       "free"
@@ -724,7 +716,8 @@
     "docs_url": "https://docs.z.ai/devpack/quick-start",
     "checked": "2026-11-20",
     "free_tier": "unknown",
-    "free_tier_note": "Subscription plan with its own dedicated endpoint. Coding Plan keys are not interchangeable with standard API keys, and Z.ai states the plan is limited to its officially supported tools, so check that your plan allows use from LampCode. The docs document no env var; ZAI_CODING_API_KEY is our name. A mainland endpoint is not documented in the pages checked.",
+    "free_tier_note": "Subscription plan with its own dedicated endpoint. Coding Plan keys are not interchangeable with standard API keys. See the warning above before adding a key. The docs document no env var; ZAI_CODING_API_KEY is our name. A mainland endpoint is not documented in the pages checked. The Anthropic-compatible endpoint (https://api.z.ai/api/anthropic) is also a Coding Plan endpoint; the OpenAI-compatible one is used because it is the one with documented thinking and caching.",
+    "warning": "Z.ai usage policy: \"GLM Coding Plan may only be used within officially supported tools and products.\" Violations can freeze the plan, and repeated violations can get the account banned. LampCode is not among the tools Z.ai names. Policy: https://docs.z.ai/devpack/usage-policy",
     "region": "Unknown",
     "tags": [],
     "catalog_id": "zai-coding-plan",

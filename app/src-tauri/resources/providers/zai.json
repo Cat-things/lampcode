@@ -9,7 +9,7 @@
   "docs_url": "https://docs.z.ai/guides/overview/quick-start",
   "checked": "2026-11-20",
   "free_tier": "free_models",
-  "free_tier_note": "The pricing page lists GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash at no charge. The docs document no env var; ZAI_API_KEY is our name. Standard API keys are separate from Coding Plan keys (see the Z.ai Coding Plan preset). The OpenAI-compatible endpoint is used because the docs checked do not say whether caching or thinking work on the Anthropic-compatible endpoint. Reasoning arrives as delta.reasoning_content.",
+  "free_tier_note": "The pricing page lists GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash at no charge. The docs document no env var; ZAI_API_KEY is our name. Standard API keys are separate from Coding Plan keys (see the Z.ai Coding Plan preset). The OpenAI-compatible /paas/v4 endpoint is used on purpose: thinking (reasoning_content, reasoning_effort) and context caching are documented only there, and api.z.ai/api/anthropic is documented as a Coding Plan endpoint.",
   "region": "Unknown",
   "tags": [
     "free"

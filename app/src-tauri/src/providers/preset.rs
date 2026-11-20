@@ -87,6 +87,10 @@ pub struct Preset {
     pub free_tier: FreeTier,
     #[serde(default)]
     pub free_tier_note: String,
+    /// Prominent notice shown on the provider page and in the key dialog, for example a
+    /// terms-of-use restriction the user should know about before adding a key.
+    #[serde(default)]
+    pub warning: Option<String>,
     pub region: String,
     #[serde(default)]
     pub tags: Vec<Tag>,
@@ -451,6 +455,16 @@ mod tests {
                 assert!(p.key_env.is_some(), "{}: keyed provider needs key_env", p.id);
             }
         }
+    }
+
+    #[test]
+    fn zai_coding_plan_carries_its_terms_warning_and_no_free_tag() {
+        let reg = PresetRegistry::load(&source_builtin_dir(), None).expect("bundled presets load");
+        let p = reg.get("zai-coding-plan").expect("preset exists");
+        let w = p.warning.as_deref().expect("warning set");
+        assert!(w.contains("officially supported tools"));
+        assert!(w.contains("https://docs.z.ai/devpack/usage-policy"));
+        assert!(!p.tags.contains(&Tag::Free));
     }
 
     fn resources_dir() -> PathBuf {

@@ -13,6 +13,7 @@ export function provider(id: string, over: Partial<ProviderView> = {}): Provider
     checked: "2026-11-20",
     freeTier: "free_tier",
     freeTierNote: "",
+    warning: null,
     region: "US",
     tags: [],
     key: { set: { source: "Keychain", masked: "gsk...ABCD" } },

@@ -7,6 +7,7 @@ import { orderProviders, useAppData } from "../../state/AppData";
 import { KeyDialog } from "./KeyDialog";
 import { ParamFields } from "./ParamFields";
 import { ProviderIcon } from "./ProviderIcon";
+import { ProviderWarning } from "./ProviderWarning";
 import { ProviderRail } from "./Rail";
 
 const FREE_LABEL: Record<FreeTier, string> = {
@@ -101,6 +102,7 @@ function ProviderDetail({ provider: p }: { provider: ProviderView }) {
           </p>
         </div>
       </div>
+      <ProviderWarning text={p.warning} />
       {p.freeTierNote && <p className="mt-3 text-ink-muted">{p.freeTierNote}</p>}
       <dl className="mt-4 grid grid-cols-[9rem_1fr] gap-x-4 gap-y-1.5">
         <dt className="text-ink-faint">Key</dt>

@@ -9,7 +9,7 @@
   "docs_url": "https://platform.kimi.ai/docs/guide/agent-support",
   "checked": "2026-11-20",
   "free_tier": "none",
-  "free_tier_note": "A minimum recharge of $1 is required to use the API; a $5 voucher is granted once cumulative recharge reaches $5. The OpenAI-compatible endpoint is used because the docs checked give no international Anthropic-compatible URL and say nothing about caching or thinking there. International and mainland accounts and keys are separate.",
+  "free_tier_note": "A minimum recharge of $1 is required to use the API; a $5 voucher is granted once cumulative recharge reaches $5. The OpenAI-compatible endpoint is used on purpose: Moonshot also documents an Anthropic-compatible endpoint (https://api.moonshot.ai/anthropic, https://api.moonshot.cn/anthropic in mainland), but its thinking parameters (reasoning_effort) are documented only for the OpenAI endpoint. International and mainland accounts and keys are separate.",
   "region": "Unknown",
   "tags": [],
   "variants": [
