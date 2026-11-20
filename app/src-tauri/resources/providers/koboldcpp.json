@@ -8,7 +8,7 @@
   "docs_url": "https://github.com/LostRuins/koboldcpp/blob/concedo/README.md",
   "checked": "2026-11-20",
   "free_tier": "local",
-  "free_tier_note": "KoboldCpp serves on port 5001 by default; its OpenAI-compatible API is at http://localhost:5001/v1. The --password launch flag requires clients to send an API key: save it as this provider's key if you set one.",
+  "free_tier_note": "KoboldCpp serves on port 5001 by default; its OpenAI-compatible API is at http://localhost:5001/v1. The --password launch flag requires clients to send an API key: save it with Add key (optional) if you set one.",
   "region": "Local",
   "tags": [
     "local"

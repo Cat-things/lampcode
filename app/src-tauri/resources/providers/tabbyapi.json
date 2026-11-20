@@ -8,7 +8,7 @@
   "docs_url": "https://github.com/theroyallab/tabbyAPI/blob/main/config_sample.yml",
   "checked": "2026-11-20",
   "free_tier": "local",
-  "free_tier_note": "TabbyAPI's config_sample.yml sets host 127.0.0.1 and port 5000, and it serves OpenAI-compatible routes under /v1. Unlike most local servers, token authentication is ON by default (disable_auth: false): save the key from TabbyAPI's api_tokens.yml as this provider's key. Port 5000 is also used by text-generation-webui.",
+  "free_tier_note": "TabbyAPI's config_sample.yml sets host 127.0.0.1 and port 5000, and it serves OpenAI-compatible routes under /v1. Authentication is ON by default (disable_auth: false), so requests fail with 401 until you use Add key (optional) and save the key from TabbyAPI's api_tokens.yml. Port 5000 is also used by text-generation-webui.",
   "region": "Local",
   "tags": [
     "local"

@@ -137,3 +137,16 @@ describe("ProvidersPage EU signal follows the selected endpoint", () => {
     expect(within(rail).queryByRole("button", { name: /^Groq/ })).toBeNull();
   });
 });
+
+describe("ProvidersPage optional key", () => {
+  it("offers an optional key button for a provider that needs no key", async () => {
+    setup([provider("localhost", { key: "notNeeded", configured: true })]);
+    expect(await screen.findByRole("button", { name: "Add key (optional)" })).toBeTruthy();
+  });
+
+  it("offers Replace key once an optional key is saved", async () => {
+    setup([provider("localhost", { key: { set: { source: "Keychain", masked: "sk-...1234" } }, configured: true })]);
+    expect(await screen.findByRole("button", { name: "Replace key" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add key (optional)" })).toBeNull();
+  });
+});

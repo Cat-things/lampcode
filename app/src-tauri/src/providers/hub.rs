@@ -192,7 +192,12 @@ impl Hub {
 
     fn key_state(&self, p: &Preset, keys: &KeyStore) -> KeyState {
         if !p.key_required {
-            return KeyState::NotNeeded;
+            // Keyless presets accept an optional key (a local server with auth turned on): report it
+            // when one is saved or set in the env, otherwise the key is simply not needed.
+            return match keys.preview(&p.id) {
+                Ok(Some(k)) => KeyState::Set(k),
+                _ => KeyState::NotNeeded,
+            };
         }
         if p.protocol == Protocol::Bedrock {
             return match self.aws_resolve(p, keys) {
@@ -394,6 +399,35 @@ mod tests {
             Catalog::new(Snapshot::default()),
             Allowlist::new(),
         )
+    }
+
+    #[test]
+    fn keyless_preset_without_a_key_needs_none_and_sends_no_auth_header() {
+        let h = keyless_hub("http://127.0.0.1:9999/v1");
+        let keys = memory_store();
+        let p = h.preset("kl").unwrap();
+        assert!(matches!(h.key_state(&p, &keys), KeyState::NotNeeded));
+        let view = h.views(&keys, &[]).into_iter().next().unwrap();
+        assert!(view.configured, "keyless loopback stays configured without a key");
+        let ep = h.endpoint("kl", &keys).unwrap();
+        let mut headers = reqwest::header::HeaderMap::new();
+        ep.auth(&mut headers);
+        assert!(!headers.contains_key(reqwest::header::AUTHORIZATION));
+    }
+
+    #[test]
+    fn keyless_preset_with_a_saved_key_reports_set_and_sends_it() {
+        let h = keyless_hub("http://127.0.0.1:9999/v1");
+        let keys = memory_store();
+        keys.set("kl", SecretString::from("tabby_test_key_123456")).unwrap();
+        let p = h.preset("kl").unwrap();
+        assert!(matches!(h.key_state(&p, &keys), KeyState::Set(_)));
+        let view = h.views(&keys, &[]).into_iter().next().unwrap();
+        assert!(view.configured);
+        let ep = h.endpoint("kl", &keys).unwrap();
+        let mut headers = reqwest::header::HeaderMap::new();
+        ep.auth(&mut headers);
+        assert_eq!(headers[reqwest::header::AUTHORIZATION], "Bearer tabby_test_key_123456");
     }
 
     #[test]

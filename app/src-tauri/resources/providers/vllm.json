@@ -9,7 +9,7 @@
   "docs_url": "https://docs.vllm.ai/en/latest/cli/serve/",
   "checked": "2026-11-20",
   "free_tier": "local",
-  "free_tier_note": "`vllm serve` listens on port 8000 by default and serves the OpenAI-compatible API under /v1. Optional --api-key (env VLLM_API_KEY): save it as this provider's key if you set one.",
+  "free_tier_note": "`vllm serve` listens on port 8000 by default and serves the OpenAI-compatible API under /v1. Optional --api-key (env VLLM_API_KEY): save it with Add key (optional) if you set one. LampCode also reads this variable from its own environment if it is set there.",
   "region": "Local",
   "tags": [
     "local"

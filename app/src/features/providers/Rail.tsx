@@ -127,17 +127,18 @@ export function ProviderRail({
           menu={menu}
           onClose={() => setMenu(null)}
           items={[
-            ...(menu.provider.key === "notNeeded"
-              ? []
-              : [
-                  {
-                    label: menu.provider.key === "missing" ? "Add key..." : "Replace key...",
-                    run: () => {
-                      setMenu(null);
-                      setKeyFor(menu.provider);
-                    },
-                  },
-                ]),
+            {
+              label:
+                menu.provider.key === "notNeeded"
+                  ? "Add key (optional)..."
+                  : menu.provider.key === "missing"
+                    ? "Add key..."
+                    : "Replace key...",
+              run: () => {
+                setMenu(null);
+                setKeyFor(menu.provider);
+              },
+            },
             {
               label: "Edit...",
               run: () => {

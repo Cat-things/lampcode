@@ -172,11 +172,9 @@ function ProviderDetail({ provider: p }: { provider: ProviderView }) {
         }}
       />
       <div className="mt-5 flex flex-wrap gap-2">
-        {p.key !== "notNeeded" && (
-          <button type="button" onClick={() => setKeyOpen(true)} className="h-8 rounded-md bg-beam px-3 font-medium text-beam-ink">
-            {p.key === "missing" ? "Add key" : "Replace key"}
-          </button>
-        )}
+        <button type="button" onClick={() => setKeyOpen(true)} className="h-8 rounded-md bg-beam px-3 font-medium text-beam-ink">
+          {p.key === "notNeeded" ? "Add key (optional)" : p.key === "missing" ? "Add key" : "Replace key"}
+        </button>
         {hasSavedKey && (
           <button
             type="button"
