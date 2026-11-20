@@ -3,7 +3,9 @@
 //! and must never be edited by hand.
 
 use crate::agent::{SessionEvent, TurnInput, run_turn};
+use crate::providers::add_server::{self, AddServerInput, AddedServer};
 use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
+use crate::providers::detect::DetectState;
 use crate::providers::hub::{Hub, KeyState, ProviderView};
 use crate::providers::{ProviderError, RateLimitInfo, adapters};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
@@ -292,6 +294,53 @@ fn network_status(hub: State<'_, Hub>) -> NetworkStatus {
     }
 }
 
+// ---- local server detection and "Add server" ----
+
+/// What the last local scan found. `scanning` is true while one runs.
+#[tauri::command]
+#[specta::specta]
+fn detect_list(hub: State<'_, Hub>) -> DetectState {
+    hub.detect_state()
+}
+
+/// Manual rescan of 127.0.0.1 (the only other scan runs once at startup).
+#[tauri::command]
+#[specta::specta]
+async fn detect_rescan(hub: State<'_, Hub>) -> Result<DetectState, String> {
+    if hub.start_scan() {
+        hub.scan_now().await;
+    }
+    Ok(hub.detect_state())
+}
+
+/// Save a self-hosted server as a user provider pack. Typing the address is
+/// the consent for that one host. The token goes to the key store.
+#[tauri::command]
+#[specta::specta]
+async fn server_add<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+    input: AddServerInput,
+) -> Result<AddedServer, String> {
+    let builtin = app
+        .path()
+        .resource_dir()
+        .map_err(ui_err)?
+        .join("resources")
+        .join("providers");
+    let user = app.path().app_data_dir().map_err(ui_err)?.join("providers");
+    let mut settings = db.settings().await.map_err(ui_err)?;
+    let mut optin = settings.remote_optin.clone();
+    let added = add_server::add(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
+    settings.remote_optin = optin;
+    db.set_settings(&settings).await.map_err(ui_err)?;
+    hub.set_params(settings.provider_params.clone());
+    refresh_allowlist(&hub, &keys, &db).await;
+    Ok(added)
+}
+
 // ---- projects and sessions ----
 
 #[tauri::command]
@@ -464,6 +513,9 @@ pub fn builder() -> Builder<Wry> {
         ollama_pull,
         ollama_delete,
         network_status,
+        detect_list,
+        detect_rescan,
+        server_add::<Wry>,
         projects_list,
         project_pick::<Wry>,
         project_remove,

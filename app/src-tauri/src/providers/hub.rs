@@ -5,6 +5,7 @@
 use super::adapters::{self, Endpoint};
 use super::aws_creds::{self, ChainError};
 use super::catalog::Catalog;
+use super::detect::{self, DetectState};
 use super::preset::{FreeTier, Origin, ParamSpec, Preset, PresetRegistry, Protocol, Tag, Variant};
 use super::{Provider, ProviderError, RateLimitInfo};
 use crate::security::keys::{KeyError, KeyPreview, KeySource, KeyStore};
@@ -18,6 +19,9 @@ use std::sync::{Arc, Mutex, RwLock};
 type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 pub const ALLOW_SOURCE: &str = "configured provider";
+
+/// Shown for any provider that talks plain http to another machine.
+pub const PLAIN_HTTP_WARNING: &str = "This server uses plain http: your prompts and any key are sent unencrypted over the network. Only use it on a network you trust.";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -82,6 +86,8 @@ pub struct Hub {
     variants: RwLock<BTreeMap<String, String>>,
     /// Environment lookup for the AWS credential chain (replaceable in tests).
     env: EnvLookup,
+    /// Local servers found by the last scan. Hints only: never read when deciding what is reachable.
+    detected: Mutex<DetectState>,
 }
 
 impl Hub {
@@ -95,6 +101,7 @@ impl Hub {
             enabled_keyless: RwLock::new(BTreeMap::new()),
             variants: RwLock::new(BTreeMap::new()),
             env: Arc::new(|name| std::env::var(name).ok()),
+            detected: Mutex::new(DetectState::default()),
         }
     }
 
@@ -151,6 +158,32 @@ impl Hub {
 
     pub fn client(&self) -> &GuardedClient {
         &self.client
+    }
+
+    /// Swap in a freshly loaded registry (after a user pack was saved).
+    pub fn replace_registry(&self, registry: PresetRegistry) {
+        *self.registry.write().unwrap() = registry;
+    }
+
+    /// Mark a local-server scan as running. `false` when one already is.
+    pub fn start_scan(&self) -> bool {
+        let mut d = self.detected.lock().unwrap();
+        !std::mem::replace(&mut d.scanning, true)
+    }
+
+    /// Probe loopback for local servers and store what answered. Call after `start_scan`.
+    /// Detection changes no allowlist entry and no provider setting.
+    pub async fn scan_now(&self) {
+        let presets: Vec<Preset> = self.registry.read().unwrap().all().cloned().collect();
+        let servers = detect::scan(&self.client, &presets).await;
+        *self.detected.lock().unwrap() = DetectState {
+            scanning: false,
+            servers,
+        };
+    }
+
+    pub fn detect_state(&self) -> DetectState {
+        self.detected.lock().unwrap().clone()
     }
 
     pub fn warnings(&self) -> Vec<String> {
@@ -250,6 +283,13 @@ impl Hub {
                     !keyless_remote || keyless_enabled
                 };
                 let configured = params_ok && key_ok;
+                let warning = match (&p.warning, sel.uses_plain_http_remote(&values)) {
+                    (w, false) => w.clone(),
+                    (w, true) => Some(match w {
+                        Some(w) => format!("{w} {PLAIN_HTTP_WARNING}"),
+                        None => PLAIN_HTTP_WARNING.to_string(),
+                    }),
+                };
                 ProviderView {
                     id: p.id.clone(),
                     name: p.name.clone(),
@@ -262,7 +302,7 @@ impl Hub {
                     checked: p.checked.clone(),
                     free_tier: p.free_tier,
                     free_tier_note: p.free_tier_note.clone(),
-                    warning: p.warning.clone(),
+                    warning,
                     region: sel.region.clone(),
                     tags: p.tags.clone(),
                     key,
@@ -562,6 +602,72 @@ mod tests {
         assert!(
             !h.client().allowlist().is_allowed("keyless.example.com"),
             "disabling still cuts it off"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_detected_server_is_only_a_hint() {
+        use axum::{Router, routing::get};
+        let app = Router::new().route(
+            "/v1/models",
+            get(|| async { axum::Json(serde_json::json!({"object":"list","data":[]})) }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let json = format!(
+            r#"{{"id":"srv","name":"Srv","icon":"x","protocol":"openai_chat","base_url":"http://127.0.0.1:{port}/v1",
+            "key_required":false,"docs_url":"https://example.com","checked":"2026-11-20","free_tier":"local",
+            "region":"Local","tags":["local"]}}"#
+        );
+        let preset = crate::providers::preset::parse_preset("srv.json", &json).unwrap();
+        let h = Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        );
+        let keys = memory_store();
+        let before = (h.views(&keys, &[]), h.client().allowlist().entries());
+
+        assert!(h.start_scan());
+        assert!(!h.start_scan(), "one scan at a time");
+        assert!(h.detect_state().scanning);
+        h.scan_now().await;
+
+        let state = h.detect_state();
+        assert!(!state.scanning);
+        assert_eq!(state.servers.len(), 1);
+        assert_eq!(state.servers[0].preset_id.as_deref(), Some("srv"));
+        assert_eq!(
+            (h.views(&keys, &[]), h.client().allowlist().entries()),
+            before,
+            "detection changes neither provider state nor the allowlist"
+        );
+        assert!(h.start_scan(), "a rescan is allowed once the scan is done");
+    }
+
+    #[test]
+    fn plain_http_on_the_lan_always_carries_a_visible_warning() {
+        let json = r#"{"id":"pi","name":"Pi","icon":"x","protocol":"openai_chat","base_url":"http://192.168.1.20:8080/v1",
+            "key_required":false,"docs_url":"https://example.com","checked":"2026-11-20","free_tier":"unknown","region":"LAN"}"#;
+        let preset = crate::providers::preset::parse_user_preset("pi.json", json).unwrap();
+        let h = Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        );
+        let w = h.views(&memory_store(), &[]).remove(0).warning.expect("warned");
+        assert!(w.contains("plain http") && w.contains("unencrypted"), "{w}");
+        // Loopback http and https hosts carry no such warning.
+        assert!(
+            keyless_hub("http://127.0.0.1:1/v1").views(&memory_store(), &[])[0]
+                .warning
+                .is_none()
+        );
+        assert!(
+            keyless_hub("https://x.example.com/v1").views(&memory_store(), &[])[0]
+                .warning
+                .is_none()
         );
     }
 

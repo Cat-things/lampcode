@@ -140,6 +140,16 @@ impl Preset {
         )
     }
 
+    /// The resolved URL is plain http to a host that is not this machine, so
+    /// prompts and any key cross the network unencrypted.
+    pub fn uses_plain_http_remote(&self, values: &BTreeMap<String, String>) -> bool {
+        self.resolve_base_url(values)
+            .ok()
+            .and_then(|u| url::Url::parse(&u).ok())
+            .is_some_and(|u| u.scheme() == "http")
+            && !self.is_loopback(values)
+    }
+
     /// A provider that needs no key but lives on a remote host. It gets no
     /// traffic until the user turns it on (spec section 0, consent). Judged on
     /// the resolved URL, so call it on the preset returned by `with_variant`.
@@ -195,7 +205,7 @@ impl Preset {
         Ok(url)
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self, allow_private_http: bool) -> Result<(), String> {
         if self.id.is_empty()
             || !self
                 .id
@@ -281,8 +291,13 @@ impl Preset {
         for u in std::iter::once(&self.base_url).chain(self.variants.iter().map(|v| &v.base_url)) {
             let parsed = url::Url::parse(u).map_err(|e| format!("base_url {u:?}: {e}"))?;
             let local = matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
-            if parsed.scheme() != "https" && !(parsed.scheme() == "http" && local) {
-                return Err(format!("base_url {u:?} must be https (plain http only for localhost)"));
+            let lan = allow_private_http && parsed.host().as_ref().is_some_and(is_private_network_host);
+            if parsed.scheme() != "https" && !(parsed.scheme() == "http" && (local || lan)) {
+                return Err(if allow_private_http {
+                    format!("base_url {u:?} must be https (plain http only for localhost or a private network address)")
+                } else {
+                    format!("base_url {u:?} must be https (plain http only for localhost)")
+                });
             }
         }
         Ok(())
@@ -332,15 +347,45 @@ fn file_name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
-pub fn parse_preset(name: &str, text: &str) -> Result<Preset, PresetError> {
+/// True for an IP literal in a private range: 10/8, 172.16/12, 192.168/16, the
+/// shared address space 100.64/10 (Tailscale and other overlay networks) and IPv6
+/// unique-local fc00::/7. Link-local (169.254/16, fe80::/10, which includes cloud
+/// metadata endpoints), loopback, unspecified and multicast are not. Hostnames never
+/// count: a name can resolve anywhere.
+pub fn is_private_network_host(host: &url::Host<&str>) -> bool {
+    match host {
+        url::Host::Ipv4(ip) => {
+            let o = ip.octets();
+            o[0] == 10
+                || (o[0] == 172 && (16..=31).contains(&o[1]))
+                || (o[0] == 192 && o[1] == 168)
+                || (o[0] == 100 && (64..=127).contains(&o[1]))
+        }
+        url::Host::Ipv6(ip) => ip.segments()[0] & 0xfe00 == 0xfc00,
+        url::Host::Domain(_) => false,
+    }
+}
+
+fn parse_with(name: &str, text: &str, allow_private_http: bool) -> Result<Preset, PresetError> {
     let preset: Preset = serde_json::from_str(text).map_err(|e| PresetError::Invalid {
         file: name.into(),
         msg: e.to_string(),
     })?;
     preset
-        .validate()
+        .validate(allow_private_http)
         .map_err(|msg| PresetError::Invalid { file: name.into(), msg })?;
     Ok(preset)
+}
+
+/// A bundled preset: https, or plain http on this machine only.
+pub fn parse_preset(name: &str, text: &str) -> Result<Preset, PresetError> {
+    parse_with(name, text, false)
+}
+
+/// A preset from the user's pack directory. The user chose the host, so plain http
+/// is also accepted for a private network IP address (a homelab box on the LAN).
+pub fn parse_user_preset(name: &str, text: &str) -> Result<Preset, PresetError> {
+    parse_with(name, text, true)
 }
 
 impl PresetRegistry {
@@ -368,7 +413,7 @@ impl PresetRegistry {
                 let name = file_name(&path);
                 let parsed = std::fs::read_to_string(&path)
                     .map_err(|e| PresetError::Io(format!("{name}: {e}")))
-                    .and_then(|t| parse_preset(&name, &t));
+                    .and_then(|t| parse_user_preset(&name, &t));
                 match parsed {
                     Err(e) => reg.warnings.push(format!("skipped provider pack {e}")),
                     Ok(p) => {
@@ -716,5 +761,44 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn user_packs_may_use_plain_http_on_a_private_address_but_builtins_may_not() {
+        let with = |url: &str| minimal("a").replace("https://api.example.com/v1", url);
+        for ok in [
+            "http://192.168.1.20:8080/v1",
+            "http://10.0.0.5:11434",
+            "http://172.16.4.9/v1",
+            "http://100.101.102.103:8000/v1",
+            "http://[fd12:3456::1]:8000/v1",
+        ] {
+            assert!(parse_preset("a.json", &with(ok)).is_err(), "builtin {ok}");
+            assert!(parse_user_preset("a.json", &with(ok)).is_ok(), "user {ok}");
+        }
+        for bad in [
+            "http://api.example.com/v1",
+            "http://pi.local:8080/v1",
+            "http://8.8.8.8/v1",
+            "http://172.32.0.1/v1",
+            "http://169.254.169.254/latest",
+            "http://[fe80::1]/v1",
+            "http://0.0.0.0:8080/v1",
+            "http://224.0.0.1/v1",
+        ] {
+            assert!(parse_user_preset("a.json", &with(bad)).is_err(), "user {bad}");
+        }
+    }
+
+    #[test]
+    fn registry_load_accepts_private_http_only_from_the_user_dir() {
+        let user = tempfile::tempdir().unwrap();
+        let build = tempfile::tempdir().unwrap();
+        let json = minimal("lan").replace("https://api.example.com/v1", "http://192.168.1.20:8080/v1");
+        std::fs::write(user.path().join("lan.json"), &json).unwrap();
+        let reg = PresetRegistry::load(build.path(), Some(user.path())).unwrap();
+        assert!(reg.get("lan").is_some(), "{:?}", reg.warnings);
+        std::fs::write(build.path().join("lan2.json"), json.replace("\"lan\"", "\"lan2\"")).unwrap();
+        assert!(PresetRegistry::load(build.path(), None).is_err());
     }
 }

@@ -43,6 +43,11 @@ pub fn run() {
             app.manage(keys);
             app.manage(hub);
             app.manage(ipc::Turns::default());
+            // One scan at startup (loopback only); after that only the Rescan button probes.
+            if app.state::<Hub>().start_scan() {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move { handle.state::<Hub>().scan_now().await });
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

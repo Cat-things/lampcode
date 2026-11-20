@@ -37,6 +37,7 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
     if (cmd === "keychain_self_test") return { ok: true, message: "ok" };
     if (cmd === "providers_list") return { providers: [], warnings: [], ageLocked: false };
     if (cmd === "sessions_list" || cmd === "projects_list" || cmd === "sessions_search") return [];
+    if (cmd === "detect_list" || cmd === "detect_rescan") return { scanning: false, servers: [] };
     if (cmd === "ratelimits") return {};
     if (cmd === "models_list") return [];
     if (cmd === "catalog_info") return "2026-11-20";

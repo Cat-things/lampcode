@@ -4,6 +4,8 @@ import { hasStoredKey, keyLabel } from "./keys";
 import { errorText } from "../../lib/format";
 import { useSettings } from "../../settings/SettingsProvider";
 import { orderProviders, useAppData } from "../../state/AppData";
+import { AddServer } from "./AddServer";
+import { DetectedSection } from "./Detected";
 import { KeyDialog } from "./KeyDialog";
 import { ParamFields } from "./ParamFields";
 import { ProviderIcon } from "./ProviderIcon";
@@ -20,7 +22,7 @@ const FREE_LABEL: Record<FreeTier, string> = {
 };
 
 export function ProvidersPage({ initial }: { initial?: string }) {
-  const { providers, providerWarnings, ageLocked } = useAppData();
+  const { providers, providerWarnings, ageLocked, reloadProviders } = useAppData();
   const { settings } = useSettings();
   const ordered = orderProviders(providers, settings.providerOrder);
   const [selected, setSelected] = useState<string | undefined>(initial ?? ordered[0]?.id);
@@ -31,6 +33,7 @@ export function ProvidersPage({ initial }: { initial?: string }) {
     if (!selected && ordered[0]) setSelected(ordered[0].id);
   }, [selected, ordered]);
   const [euOnly, setEuOnly] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const current = providers.find((p) => p.id === selected);
 
   return (
@@ -56,6 +59,13 @@ export function ProvidersPage({ initial }: { initial?: string }) {
           {euOnly && !providers.some(isEuHosted) && (
             <span className="text-ink-faint">No EU hosted providers available.</span>
           )}
+          <button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="h-8 rounded-md border border-line-strong px-3 whitespace-nowrap hover:bg-surface-3"
+          >
+            Add a server
+          </button>
         </div>
         {ageLocked && <AgeUnlock />}
         {providerWarnings.length > 0 && (
@@ -68,9 +78,18 @@ export function ProvidersPage({ initial }: { initial?: string }) {
             </ul>
           </div>
         )}
+        <DetectedSection onSelect={setSelected} />
         {current && <ProviderDetail provider={current} />}
         <CatalogSection />
       </div>
+      {addOpen && (
+        <AddServer
+          onClose={() => setAddOpen(false)}
+          onAdded={(id) => {
+            void reloadProviders().then(() => setSelected(id));
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -150,3 +150,57 @@ describe("ProvidersPage optional key", () => {
     expect(screen.queryByRole("button", { name: "Add key (optional)" })).toBeNull();
   });
 });
+
+describe("ProvidersPage local servers", () => {
+  it("opens the Add server dialog and selects the new provider afterwards", async () => {
+    let added = false;
+    mockSettings({}, (cmd) => {
+      if (cmd === "providers_list") {
+        const list = [provider("groq"), ...(added ? [provider("server-10-0-0-5", { name: "Self-hosted 10.0.0.5" })] : [])];
+        return { providers: list, warnings: [], ageLocked: false };
+      }
+      if (cmd === "server_add") {
+        added = true;
+        return { id: "server-10-0-0-5", name: "Self-hosted 10.0.0.5", host: "10.0.0.5", baseUrl: "http://10.0.0.5/v1", plainHttp: true };
+      }
+      return undefined;
+    });
+    render(
+      <SettingsProvider>
+        <AppDataProvider lastModel={null}>
+          <ProvidersPage />
+        </AppDataProvider>
+      </SettingsProvider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Add a server" }));
+    await userEvent.type(screen.getByLabelText("Server address"), "10.0.0.5");
+    await userEvent.click(screen.getByRole("button", { name: "Add server" }));
+    expect(await screen.findByRole("heading", { name: "Self-hosted 10.0.0.5" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows detected servers and opens the picked provider", async () => {
+    mockSettings({}, (cmd) => {
+      if (cmd === "providers_list") {
+        return { providers: [provider("groq"), provider("lmstudio", { name: "LM Studio" })], warnings: [], ageLocked: false };
+      }
+      if (cmd === "detect_list") {
+        return {
+          scanning: false,
+          servers: [{ port: 1234, presetId: "lmstudio", candidates: ["lmstudio"], label: "LM Studio on :1234", authRequired: false }],
+        };
+      }
+      return undefined;
+    });
+    render(
+      <SettingsProvider>
+        <AppDataProvider lastModel={null}>
+          <ProvidersPage />
+        </AppDataProvider>
+      </SettingsProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Groq" })).toBeTruthy();
+    await userEvent.click(await screen.findByRole("button", { name: "Open LM Studio" }));
+    expect(await screen.findByRole("heading", { name: "LM Studio" })).toBeTruthy();
+  });
+});

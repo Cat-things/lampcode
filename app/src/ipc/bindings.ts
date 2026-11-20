@@ -38,6 +38,15 @@ export const commands = {
 	ollamaPull: (model: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ollama_pull", { model }, options),
 	ollamaDelete: (model: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ollama_delete", { model }, options),
 	networkStatus: (options?: InvokeOptions) => __TAURI_INVOKE<NetworkStatus>("network_status", undefined, options),
+	/**  What the last local scan found. `scanning` is true while one runs. */
+	detectList: (options?: InvokeOptions) => __TAURI_INVOKE<DetectState_Serialize>("detect_list", undefined, options),
+	/**  Manual rescan of 127.0.0.1 (the only other scan runs once at startup). */
+	detectRescan: (options?: InvokeOptions) => __TAURI_INVOKE<DetectState_Serialize>("detect_rescan", undefined, options),
+	/**
+	 *  Save a self-hosted server as a user provider pack. Typing the address is
+	 *  the consent for that one host. The token goes to the key store.
+	 */
+	serverAdd: (input: AddServerInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AddedServer>("server_add", { input }, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),
 	/**  Opens the OS folder picker. Returns `None` if the user cancels. */
 	projectPick: (options?: InvokeOptions) => __TAURI_INVOKE<Project | null>("project_pick", undefined, options),
@@ -57,6 +66,35 @@ export const commands = {
 };
 
 /* Types */
+export type AddServerInput = AddServerInput_Serialize | AddServerInput_Deserialize;
+
+export type AddServerInput_Deserialize = {
+	/**  A host, `host:port` or a full URL. */
+	address: string,
+	/**  `openai_chat` or `ollama`. */
+	protocol: Protocol,
+	/**  Optional bearer token. Goes to the key store only. */
+	token?: string | null,
+};
+
+export type AddServerInput_Serialize = {
+	/**  A host, `host:port` or a full URL. */
+	address: string,
+	/**  `openai_chat` or `ollama`. */
+	protocol: Protocol,
+	/**  Optional bearer token. Goes to the key store only. */
+	token: string | null,
+};
+
+export type AddedServer = {
+	id: string,
+	name: string,
+	host: string,
+	baseUrl: string,
+	/**  Plain http to another machine: the UI shows a warning. */
+	plainHttp: boolean,
+};
+
 export type AllowedHost = {
 	host: string,
 	reason: string,
@@ -73,6 +111,50 @@ export type BlockedAttempt = {
 	reason: string,
 	/**  Unix seconds. */
 	at: number | null,
+};
+
+export type DetectState = DetectState_Serialize | DetectState_Deserialize;
+
+export type DetectState_Deserialize = {
+	scanning: boolean,
+	servers: DetectedServer_Deserialize[],
+};
+
+export type DetectState_Serialize = {
+	scanning: boolean,
+	servers: DetectedServer_Serialize[],
+};
+
+/**
+ *  A local server that answered. `preset_id` is set only when exactly one
+ *  preset fits; otherwise `candidates` lists the presets to choose from.
+ */
+export type DetectedServer = DetectedServer_Serialize | DetectedServer_Deserialize;
+
+/**
+ *  A local server that answered. `preset_id` is set only when exactly one
+ *  preset fits; otherwise `candidates` lists the presets to choose from.
+ */
+export type DetectedServer_Deserialize = {
+	port: number,
+	presetId?: string | null,
+	candidates: string[],
+	label: string,
+	/**  The server answered 401: it needs a key. */
+	authRequired: boolean,
+};
+
+/**
+ *  A local server that answered. `preset_id` is set only when exactly one
+ *  preset fits; otherwise `candidates` lists the presets to choose from.
+ */
+export type DetectedServer_Serialize = {
+	port: number,
+	presetId: string | null,
+	candidates: string[],
+	label: string,
+	/**  The server answered 401: it needs a key. */
+	authRequired: boolean,
 };
 
 export type FreeTier = "none" | "free_tier" | "free_models" | "trial_credits" | "local" | 
