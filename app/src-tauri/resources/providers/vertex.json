@@ -1,0 +1,46 @@
+{
+  "id": "vertex",
+  "name": "Google Vertex AI",
+  "icon": "vertex",
+  "protocol": "vertex",
+  "base_url": "https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}",
+  "key_env": "VERTEX_SERVICE_ACCOUNT_JSON",
+  "signup_url": "https://console.cloud.google.com/iam-admin/serviceaccounts",
+  "docs_url": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Billed through a Google Cloud project; the docs pages checked state no free tier for service-account access. The secret is the service account key file (JSON). Google documents GOOGLE_APPLICATION_CREDENTIALS as a file path, so LampCode uses its own VERTEX_SERVICE_ACCOUNT_JSON variable, which holds the JSON contents.",
+  "region": "Regional (you choose)",
+  "tags": [],
+  "variants": [
+    {
+      "id": "global",
+      "name": "Global endpoint",
+      "base_url": "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global",
+      "region": "Global"
+    },
+    {
+      "id": "eu",
+      "name": "EU multi-region endpoint",
+      "base_url": "https://aiplatform.eu.rep.googleapis.com/v1/projects/{project}/locations/eu",
+      "region": "EU"
+    }
+  ],
+  "catalog_id": "google-vertex",
+  "quirks": {
+    "ratelimit_headers": "none",
+    "images": "native"
+  },
+  "params": [
+    {
+      "id": "project",
+      "label": "Google Cloud project ID",
+      "required": true
+    },
+    {
+      "id": "region",
+      "label": "Region (for example us-central1)",
+      "required": true
+    }
+  ]
+}

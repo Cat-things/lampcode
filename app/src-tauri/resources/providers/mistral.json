@@ -1,0 +1,36 @@
+{
+  "id": "mistral",
+  "name": "Mistral AI",
+  "icon": "mistral",
+  "protocol": "openai_chat",
+  "base_url": "https://api.mistral.ai/v1",
+  "key_env": "MISTRAL_API_KEY",
+  "signup_url": "https://console.mistral.ai/home?profile_dialog=api-keys",
+  "docs_url": "https://docs.mistral.ai/api/",
+  "checked": "2026-11-20",
+  "free_tier": "free_tier",
+  "free_tier_note": "Free mode is the default workspace plan, with the lowest limits (requests per second, tokens per minute and per month) for evaluation. Codestral models are served from this same endpoint.",
+  "region": "EU",
+  "tags": [
+    "free",
+    "eu"
+  ],
+  "variants": [
+    {
+      "id": "eu",
+      "name": "EU region (+10%)",
+      "base_url": "https://api.eu.mistral.ai/v1",
+      "region": "EU"
+    },
+    {
+      "id": "us",
+      "name": "US region (+10%, supported models)",
+      "base_url": "https://api.us.mistral.ai/v1",
+      "region": "US"
+    }
+  ],
+  "catalog_id": "mistral",
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

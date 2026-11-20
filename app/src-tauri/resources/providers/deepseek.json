@@ -1,0 +1,21 @@
+{
+  "id": "deepseek",
+  "name": "DeepSeek",
+  "icon": "deepseek",
+  "protocol": "openai_chat",
+  "base_url": "https://api.deepseek.com",
+  "key_env": "DEEPSEEK_API_KEY",
+  "signup_url": "https://platform.deepseek.com/api_keys",
+  "docs_url": "https://api-docs.deepseek.com/",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs mention topped-up and granted balances but no free tier. The OpenAI-compatible endpoint is used because the Anthropic-compatible one (https://api.deepseek.com/anthropic) ignores cache_control. Thinking mode returns reasoning_content, which must be sent back on later turns when tools are used.",
+  "region": "CN",
+  "tags": [],
+  "catalog_id": "deepseek",
+  "quirks": {
+    "reasoning": "reasoning_content",
+    "send_reasoning_back": true,
+    "ratelimit_headers": "none"
+  }
+}

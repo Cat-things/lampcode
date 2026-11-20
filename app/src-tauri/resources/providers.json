@@ -1,0 +1,453 @@
+[
+  {
+    "id": "ai21",
+    "name": "AI21 Labs (Jamba)",
+    "icon": "ai21",
+    "protocol": "openai_chat",
+    "base_url": "https://api.ai21.com/studio/v1",
+    "key_env": "AI21_API_KEY",
+    "signup_url": "https://studio.ai21.com",
+    "docs_url": "https://docs.ai21.com/reference/jamba-1-6-api-ref",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free trial. The chat reference says streaming must be off when tools are used, so tools use the JSON-in-text protocol. Maximum output is 4096 tokens.",
+    "region": "US",
+    "tags": [],
+    "catalog_id": "ai21",
+    "quirks": {
+      "tools": "none",
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "anthropic",
+    "name": "Anthropic",
+    "icon": "anthropic",
+    "protocol": "anthropic",
+    "base_url": "https://api.anthropic.com",
+    "key_env": "ANTHROPIC_API_KEY",
+    "signup_url": "https://platform.claude.com/settings/keys",
+    "docs_url": "https://platform.claude.com/docs/en/api/messages",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "Paid API. New organizations may start on a lower-limit evaluation tier.",
+    "region": "US",
+    "catalog_id": "anthropic",
+    "quirks": {
+      "reasoning": "none",
+      "ratelimit_headers": "anthropic",
+      "images": "native",
+      "anthropic_version": "2023-06-01"
+    }
+  },
+  {
+    "id": "azure",
+    "name": "Azure OpenAI / AI Foundry",
+    "icon": "azure",
+    "protocol": "azure",
+    "base_url": "https://{resource}.openai.azure.com/openai/v1",
+    "key_env": "AZURE_OPENAI_API_KEY",
+    "signup_url": "https://ai.azure.com",
+    "docs_url": "https://learn.microsoft.com/en-us/azure/ai-foundry/openai/api-version-lifecycle",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Billed through an Azure subscription; the docs checked state no free tier. Uses the v1 API (no api-version parameter) with the api-key header. The model field is your deployment name.",
+    "region": "Regional (you choose)",
+    "tags": [],
+    "catalog_id": "azure",
+    "quirks": {
+      "max_tokens_field": "max_completion_tokens",
+      "stream_usage": true,
+      "ratelimit_headers": "none"
+    },
+    "params": [
+      {
+        "id": "resource",
+        "label": "Azure resource name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "bedrock",
+    "name": "Amazon Bedrock",
+    "icon": "bedrock",
+    "protocol": "bedrock",
+    "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
+    "key_env": "AWS_ACCESS_KEY_ID",
+    "signup_url": "https://console.aws.amazon.com/bedrock/home",
+    "docs_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Pay per use; the docs checked state no free tier. Credentials come from the AWS environment variables (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN), then a saved key, then the shared credentials file. Requests are signed with SigV4 against the Converse API.",
+    "region": "Regional (you choose)",
+    "tags": [],
+    "catalog_id": "amazon-bedrock",
+    "quirks": {
+      "ratelimit_headers": "none",
+      "images": "native"
+    },
+    "params": [
+      {
+        "id": "region",
+        "label": "AWS region (for example us-east-1)",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "cohere",
+    "name": "Cohere",
+    "icon": "cohere",
+    "protocol": "cohere",
+    "base_url": "https://api.cohere.com/v2",
+    "key_env": "CO_API_KEY",
+    "signup_url": "https://dashboard.cohere.com/api-keys",
+    "docs_url": "https://docs.cohere.com/reference/chat",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free trial keys: 1,000 API calls per month and 20 chat requests per minute. Production keys are pay as you go.",
+    "region": "US",
+    "tags": [
+      "free"
+    ],
+    "catalog_id": "cohere",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "icon": "deepseek",
+    "protocol": "openai_chat",
+    "base_url": "https://api.deepseek.com",
+    "key_env": "DEEPSEEK_API_KEY",
+    "signup_url": "https://platform.deepseek.com/api_keys",
+    "docs_url": "https://api-docs.deepseek.com/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs mention topped-up and granted balances but no free tier. The OpenAI-compatible endpoint is used because the Anthropic-compatible one (https://api.deepseek.com/anthropic) ignores cache_control. Thinking mode returns reasoning_content, which must be sent back on later turns when tools are used.",
+    "region": "CN",
+    "tags": [],
+    "catalog_id": "deepseek",
+    "quirks": {
+      "reasoning": "reasoning_content",
+      "send_reasoning_back": true,
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "gemini",
+    "name": "Google Gemini",
+    "icon": "gemini",
+    "protocol": "gemini",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta",
+    "key_env": "GEMINI_API_KEY",
+    "signup_url": "https://aistudio.google.com/apikey",
+    "docs_url": "https://aistudio.google.com/docs/interactions-overview",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free tier for several models (see the pricing page); some models are paid only. On the free tier, content may be used to improve Google's products.",
+    "region": "US",
+    "tags": [
+      "free"
+    ],
+    "catalog_id": "google",
+    "quirks": {
+      "ratelimit_headers": "none",
+      "images": "native"
+    }
+  },
+  {
+    "id": "groq",
+    "name": "Groq",
+    "icon": "groq",
+    "protocol": "openai_chat",
+    "base_url": "https://api.groq.com/openai/v1",
+    "key_env": "GROQ_API_KEY",
+    "signup_url": "https://console.groq.com/keys",
+    "docs_url": "https://console.groq.com/docs/openai",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free plan with per-model rate limits (see console.groq.com/docs/rate-limits).",
+    "region": "US",
+    "tags": [
+      "free"
+    ],
+    "catalog_id": "groq",
+    "quirks": {
+      "max_tokens_field": "max_completion_tokens",
+      "reasoning": "auto",
+      "ratelimit_headers": "openai"
+    }
+  },
+  {
+    "id": "iteracompute",
+    "name": "IteraCompute",
+    "icon": "iteracompute",
+    "protocol": "openai_chat",
+    "base_url": "https://api.iteracompute.com/v1",
+    "key_env": "ITERACOMPUTE_API_KEY",
+    "docs_url": "https://iteracompute.com/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Base URL confirmed working by the maintainer. The docs site was unreachable on the check date.",
+    "region": "Unknown",
+    "catalog_id": "iteracompute",
+    "quirks": {
+      "cost_field": "cost",
+      "stream_usage": true
+    }
+  },
+  {
+    "id": "meta",
+    "name": "Meta Model API (Muse)",
+    "icon": "meta",
+    "protocol": "openai_responses",
+    "base_url": "https://api.meta.ai/v1",
+    "key_env": "MODEL_API_KEY",
+    "signup_url": "https://dev.meta.ai",
+    "docs_url": "https://dev.meta.ai/docs/protocols",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Pay as you go with no minimums; the docs checked describe no free credits. The Responses API is the vendor's recommended protocol (reasoning replay across turns). A contributor mode trades lower prices for training on your content: avoid it for private code.",
+    "region": "US",
+    "tags": [],
+    "catalog_id": "meta",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "mistral",
+    "name": "Mistral AI",
+    "icon": "mistral",
+    "protocol": "openai_chat",
+    "base_url": "https://api.mistral.ai/v1",
+    "key_env": "MISTRAL_API_KEY",
+    "signup_url": "https://console.mistral.ai/home?profile_dialog=api-keys",
+    "docs_url": "https://docs.mistral.ai/api/",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free mode is the default workspace plan, with the lowest limits (requests per second, tokens per minute and per month) for evaluation. Codestral models are served from this same endpoint.",
+    "region": "EU",
+    "tags": [
+      "free",
+      "eu"
+    ],
+    "variants": [
+      {
+        "id": "eu",
+        "name": "EU region (+10%)",
+        "base_url": "https://api.eu.mistral.ai/v1",
+        "region": "EU"
+      },
+      {
+        "id": "us",
+        "name": "US region (+10%, supported models)",
+        "base_url": "https://api.us.mistral.ai/v1",
+        "region": "US"
+      }
+    ],
+    "catalog_id": "mistral",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "nvidia",
+    "name": "NVIDIA NIM",
+    "icon": "nvidia",
+    "protocol": "openai_chat",
+    "base_url": "https://integrate.api.nvidia.com/v1",
+    "key_env": "NVIDIA_API_KEY",
+    "signup_url": "https://build.nvidia.com/",
+    "docs_url": "https://docs.api.nvidia.com/nim/reference/llm-apis",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Keys come with an NVIDIA Developer Program account (\"Get API Key\" on any model page). Free limits are not stated in the docs.",
+    "region": "US",
+    "catalog_id": "nvidia",
+    "quirks": {
+      "reasoning": "auto",
+      "ratelimit_headers": "none",
+      "model_id": {
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
+    "id": "ollama",
+    "name": "Ollama",
+    "icon": "ollama",
+    "protocol": "ollama",
+    "base_url": "http://127.0.0.1:11434",
+    "key_required": false,
+    "docs_url": "https://docs.ollama.com/faq",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "Runs on your machine. Nothing leaves it.",
+    "region": "Local",
+    "tags": [
+      "local",
+      "free"
+    ],
+    "quirks": {
+      "reasoning": "auto",
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "icon": "openai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.openai.com/v1",
+    "key_env": "OPENAI_API_KEY",
+    "signup_url": "https://platform.openai.com/api-keys",
+    "docs_url": "https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "Paid API. The rate-limit guide lists a Free usage tier in allowed regions, but no free usage.",
+    "region": "US",
+    "catalog_id": "openai",
+    "quirks": {
+      "max_tokens_field": "max_completion_tokens",
+      "stream_usage": true,
+      "ratelimit_headers": "openai",
+      "images": "native"
+    }
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "icon": "openrouter",
+    "protocol": "openai_chat",
+    "base_url": "https://openrouter.ai/api/v1",
+    "key_env": "OPENROUTER_API_KEY",
+    "signup_url": "https://openrouter.ai/settings/keys",
+    "docs_url": "https://openrouter.ai/docs/api-reference/overview",
+    "checked": "2026-11-20",
+    "free_tier": "free_models",
+    "free_tier_note": "Models ending in :free cost nothing: 20 requests/min and 50/day, or 1000/day after buying 10 credits.",
+    "region": "US",
+    "tags": [
+      "free",
+      "router"
+    ],
+    "variants": [
+      {
+        "id": "eu",
+        "name": "EU routing (Business/Enterprise)",
+        "base_url": "https://eu.openrouter.ai/api/v1",
+        "region": "EU"
+      }
+    ],
+    "catalog_id": "openrouter",
+    "quirks": {
+      "reasoning": "auto",
+      "cost_field": "cost",
+      "extra_headers": {
+        "HTTP-Referer": "https://github.com/Cat-things/lampcode",
+        "X-OpenRouter-Title": "LampCode"
+      },
+      "ratelimit_headers": "simple",
+      "model_id": {
+        "free_suffix": ":free",
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
+    "id": "reka",
+    "name": "Reka",
+    "icon": "reka",
+    "protocol": "openai_chat",
+    "base_url": "https://api.reka.ai/v1",
+    "key_env": "REKA_API_KEY",
+    "signup_url": "https://developer.reka.ai/keys",
+    "docs_url": "https://docs.reka.ai/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier. Tool and structured output support is per model: check supported_features from GET /v1/models.",
+    "region": "US",
+    "tags": [],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "vertex",
+    "name": "Google Vertex AI",
+    "icon": "vertex",
+    "protocol": "vertex",
+    "base_url": "https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}",
+    "key_env": "VERTEX_SERVICE_ACCOUNT_JSON",
+    "signup_url": "https://console.cloud.google.com/iam-admin/serviceaccounts",
+    "docs_url": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Billed through a Google Cloud project; the docs pages checked state no free tier for service-account access. The secret is the service account key file (JSON). Google documents GOOGLE_APPLICATION_CREDENTIALS as a file path, so LampCode uses its own VERTEX_SERVICE_ACCOUNT_JSON variable, which holds the JSON contents.",
+    "region": "Regional (you choose)",
+    "tags": [],
+    "variants": [
+      {
+        "id": "global",
+        "name": "Global endpoint",
+        "base_url": "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global",
+        "region": "Global"
+      },
+      {
+        "id": "eu",
+        "name": "EU multi-region endpoint",
+        "base_url": "https://aiplatform.eu.rep.googleapis.com/v1/projects/{project}/locations/eu",
+        "region": "EU"
+      }
+    ],
+    "catalog_id": "google-vertex",
+    "quirks": {
+      "ratelimit_headers": "none",
+      "images": "native"
+    },
+    "params": [
+      {
+        "id": "project",
+        "label": "Google Cloud project ID",
+        "required": true
+      },
+      {
+        "id": "region",
+        "label": "Region (for example us-central1)",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "xai",
+    "name": "xAI (Grok)",
+    "icon": "xai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.x.ai/v1",
+    "key_env": "XAI_API_KEY",
+    "signup_url": "https://console.x.ai/team/default/api-keys",
+    "docs_url": "https://docs.x.ai/docs/guides/chat-completions",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs list no free credits; rate limits start at Tier 0 and rise with cumulative spend. Chat Completions is documented as a legacy endpoint (new features ship on the Responses API first).",
+    "region": "US",
+    "tags": [],
+    "variants": [
+      {
+        "id": "us",
+        "name": "US-only processing (+10%)",
+        "base_url": "https://us.api.x.ai/v1",
+        "region": "US"
+      }
+    ],
+    "catalog_id": "xai",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  }
+]

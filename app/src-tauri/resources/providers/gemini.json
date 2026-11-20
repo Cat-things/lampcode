@@ -2,19 +2,20 @@
   "id": "gemini",
   "name": "Google Gemini",
   "icon": "gemini",
-  "protocol": "openai_chat",
-  "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "protocol": "gemini",
+  "base_url": "https://generativelanguage.googleapis.com/v1beta",
   "key_env": "GEMINI_API_KEY",
   "signup_url": "https://aistudio.google.com/apikey",
-  "docs_url": "https://aistudio.google.com/docs/openai",
+  "docs_url": "https://aistudio.google.com/docs/interactions-overview",
   "checked": "2026-11-20",
   "free_tier": "free_tier",
-  "free_tier_note": "Free usage tier for active projects, with per-model limits on the rate-limits page. Some models are paid only.",
+  "free_tier_note": "Free tier for several models (see the pricing page); some models are paid only. On the free tier, content may be used to improve Google's products.",
   "region": "US",
-  "tags": ["free"],
+  "tags": [
+    "free"
+  ],
   "catalog_id": "google",
   "quirks": {
-    "stream_usage": true,
     "ratelimit_headers": "none",
     "images": "native"
   }

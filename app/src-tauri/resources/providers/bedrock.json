@@ -1,0 +1,27 @@
+{
+  "id": "bedrock",
+  "name": "Amazon Bedrock",
+  "icon": "bedrock",
+  "protocol": "bedrock",
+  "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
+  "key_env": "AWS_ACCESS_KEY_ID",
+  "signup_url": "https://console.aws.amazon.com/bedrock/home",
+  "docs_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Pay per use; the docs checked state no free tier. Credentials come from the AWS environment variables (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN), then a saved key, then the shared credentials file. Requests are signed with SigV4 against the Converse API.",
+  "region": "Regional (you choose)",
+  "tags": [],
+  "catalog_id": "amazon-bedrock",
+  "quirks": {
+    "ratelimit_headers": "none",
+    "images": "native"
+  },
+  "params": [
+    {
+      "id": "region",
+      "label": "AWS region (for example us-east-1)",
+      "required": true
+    }
+  ]
+}

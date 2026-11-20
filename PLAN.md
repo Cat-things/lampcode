@@ -342,6 +342,13 @@ Gaps found while checking:
 - **NVIDIA NIM**: free credits and rate limits are not stated in the docs pages checked; marked unknown.
 - **Groq**: per-plan free limits weren't readable from the docs table; the preset links to the rate-limits page instead of quoting numbers.
 
+Task 2.6 batch 1 (checked 2026-11-20): shipped Google Vertex AI, xAI, Mistral, Cohere, DeepSeek, AI21, Amazon Bedrock, Azure OpenAI / AI Foundry, Meta Model API, Reka. Switched Gemini to the native protocol. Not shipped:
+- **Mistral Codestral dedicated endpoint (`codestral.mistral.ai`)**: the current Mistral docs (API reference, FIM endpoint page, API keys page) never mention that host; it is only described in the 2024 launch post. Codestral models are reachable through `api.mistral.ai`, so the Mistral preset covers them.
+- **Inception (Mercury)**: base URL `https://api.inceptionlabs.ai/v1` and `INCEPTION_API_KEY` were confirmed, but the official getting-started page says the Mercury API is winding down and access ends after 2026-12-28, so no preset is shipped.
+- **Gemini OpenAI-compatible endpoint**: dropped when `gemini` moved to the native protocol, because `Variant` carries no protocol. Revisit if variants gain a protocol field.
+- **Vertex AI env var**: Google documents `GOOGLE_APPLICATION_CREDENTIALS` as a file path, but the preset's `key_env` overrides the stored secret with the variable's contents, so it uses `VERTEX_SERVICE_ACCOUNT_JSON` (JSON text) instead.
+- **AI21**: the Jamba chat reference states streaming must be off when tools are used, so the preset sets `tools: none` (JSON-in-text). The page is titled for Jamba 1.6; recheck if AI21 documents streamed tool calls.
+
 ## Out of scope / deferred
 
 - macOS builds: nice-to-have; code stays portable, but no signing/notarization or CI for it.

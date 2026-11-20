@@ -1,0 +1,20 @@
+{
+  "id": "ai21",
+  "name": "AI21 Labs (Jamba)",
+  "icon": "ai21",
+  "protocol": "openai_chat",
+  "base_url": "https://api.ai21.com/studio/v1",
+  "key_env": "AI21_API_KEY",
+  "signup_url": "https://studio.ai21.com",
+  "docs_url": "https://docs.ai21.com/reference/jamba-1-6-api-ref",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked state no free trial. The chat reference says streaming must be off when tools are used, so tools use the JSON-in-text protocol. Maximum output is 4096 tokens.",
+  "region": "US",
+  "tags": [],
+  "catalog_id": "ai21",
+  "quirks": {
+    "tools": "none",
+    "ratelimit_headers": "none"
+  }
+}

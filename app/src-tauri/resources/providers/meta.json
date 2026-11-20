@@ -1,0 +1,19 @@
+{
+  "id": "meta",
+  "name": "Meta Model API (Muse)",
+  "icon": "meta",
+  "protocol": "openai_responses",
+  "base_url": "https://api.meta.ai/v1",
+  "key_env": "MODEL_API_KEY",
+  "signup_url": "https://dev.meta.ai",
+  "docs_url": "https://dev.meta.ai/docs/protocols",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Pay as you go with no minimums; the docs checked describe no free credits. The Responses API is the vendor's recommended protocol (reasoning replay across turns). A contributor mode trades lower prices for training on your content: avoid it for private code.",
+  "region": "US",
+  "tags": [],
+  "catalog_id": "meta",
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

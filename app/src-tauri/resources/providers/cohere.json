@@ -1,0 +1,21 @@
+{
+  "id": "cohere",
+  "name": "Cohere",
+  "icon": "cohere",
+  "protocol": "cohere",
+  "base_url": "https://api.cohere.com/v2",
+  "key_env": "CO_API_KEY",
+  "signup_url": "https://dashboard.cohere.com/api-keys",
+  "docs_url": "https://docs.cohere.com/reference/chat",
+  "checked": "2026-11-20",
+  "free_tier": "free_tier",
+  "free_tier_note": "Free trial keys: 1,000 API calls per month and 20 chat requests per minute. Production keys are pay as you go.",
+  "region": "US",
+  "tags": [
+    "free"
+  ],
+  "catalog_id": "cohere",
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

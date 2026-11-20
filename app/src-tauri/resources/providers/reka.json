@@ -1,0 +1,18 @@
+{
+  "id": "reka",
+  "name": "Reka",
+  "icon": "reka",
+  "protocol": "openai_chat",
+  "base_url": "https://api.reka.ai/v1",
+  "key_env": "REKA_API_KEY",
+  "signup_url": "https://developer.reka.ai/keys",
+  "docs_url": "https://docs.reka.ai/quickstart",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked state no free tier. Tool and structured output support is per model: check supported_features from GET /v1/models.",
+  "region": "US",
+  "tags": [],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

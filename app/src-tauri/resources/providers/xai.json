@@ -1,0 +1,27 @@
+{
+  "id": "xai",
+  "name": "xAI (Grok)",
+  "icon": "xai",
+  "protocol": "openai_chat",
+  "base_url": "https://api.x.ai/v1",
+  "key_env": "XAI_API_KEY",
+  "signup_url": "https://console.x.ai/team/default/api-keys",
+  "docs_url": "https://docs.x.ai/docs/guides/chat-completions",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs list no free credits; rate limits start at Tier 0 and rise with cumulative spend. Chat Completions is documented as a legacy endpoint (new features ship on the Responses API first).",
+  "region": "US",
+  "tags": [],
+  "variants": [
+    {
+      "id": "us",
+      "name": "US-only processing (+10%)",
+      "base_url": "https://us.api.x.ai/v1",
+      "region": "US"
+    }
+  ],
+  "catalog_id": "xai",
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}
