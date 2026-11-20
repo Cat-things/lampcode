@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS: Settings_Serialize = {
   disabledProviders: [],
   favoriteModels: [],
   lastModel: null,
+  providerParams: {},
 };
 
 type Handler = (cmd: string, args: Record<string, unknown>) => unknown;

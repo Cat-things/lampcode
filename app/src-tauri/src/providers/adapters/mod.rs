@@ -72,12 +72,27 @@ impl Endpoint {
     }
 }
 
-pub fn build(endpoint: Endpoint) -> Box<dyn Provider> {
-    match endpoint.preset.protocol {
-        Protocol::OpenaiChat => Box::new(openai_chat::OpenAiChat(endpoint)),
+pub fn build(endpoint: Endpoint) -> Result<Box<dyn Provider>, ProviderError> {
+    Ok(match endpoint.preset.protocol {
+        // Cloudflare Workers AI documents an OpenAI-compatible endpoint, so it
+        // shares that adapter; only the account id in the URL differs.
+        Protocol::OpenaiChat | Protocol::Cloudflare => Box::new(openai_chat::OpenAiChat(endpoint)),
         Protocol::Anthropic => Box::new(anthropic::Anthropic(endpoint)),
         Protocol::Ollama => Box::new(ollama::Ollama(endpoint)),
-    }
+        // These adapters land later in milestone 2.5.
+        p @ (Protocol::Gemini | Protocol::Vertex | Protocol::Bedrock | Protocol::Azure) => {
+            let name = serde_json::to_value(p)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default();
+            return Err(ProviderError::Other(format!(
+                "the {name} protocol is not supported by this build yet"
+            )));
+        }
+        Protocol::OpenaiResponses | Protocol::Cohere => {
+            return Err(ProviderError::Other("adapter not wired yet".into()));
+        }
+    })
 }
 
 fn net_err(e: NetError) -> ProviderError {
@@ -189,4 +204,43 @@ where
 /// Read a JSON number at a dotted path, e.g. `cost` or `cost_details.total`.
 pub fn json_path_f64(v: &serde_json::Value, path: &str) -> Option<f64> {
     path.split('.').try_fold(v, |cur, k| cur.get(k))?.as_f64()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::providers::preset::parse_preset;
+    use crate::security::net::Allowlist;
+
+    fn endpoint(protocol: &str) -> Endpoint {
+        let preset = parse_preset(
+            "t.json",
+            &format!(
+                r#"{{"id":"t","name":"T","icon":"x","protocol":"{protocol}","base_url":"https://api.example.com/v1",
+                "docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US"}}"#
+            ),
+        )
+        .unwrap();
+        Endpoint {
+            base_url: preset.base_url.clone(),
+            preset: Arc::new(preset),
+            key: None,
+            client: GuardedClient::new(Allowlist::new()),
+        }
+    }
+
+    #[test]
+    fn protocols_without_an_adapter_yet_name_themselves() {
+        for p in ["gemini", "vertex", "bedrock", "azure"] {
+            let err = build(endpoint(p)).err().expect("no adapter yet");
+            assert!(matches!(&err, ProviderError::Other(m) if m.contains(p)), "{err}");
+        }
+    }
+
+    #[test]
+    fn protocols_with_an_adapter_build() {
+        for p in ["openai_chat", "anthropic", "ollama", "cloudflare"] {
+            assert!(build(endpoint(p)).is_ok(), "{p}");
+        }
+    }
 }

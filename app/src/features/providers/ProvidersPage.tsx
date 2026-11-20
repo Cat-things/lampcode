@@ -5,6 +5,7 @@ import { errorText } from "../../lib/format";
 import { useSettings } from "../../settings/SettingsProvider";
 import { orderProviders, useAppData } from "../../state/AppData";
 import { KeyDialog } from "./KeyDialog";
+import { ParamFields } from "./ParamFields";
 import { ProviderIcon } from "./ProviderIcon";
 import { ProviderRail } from "./Rail";
 
@@ -120,6 +121,14 @@ function ProviderDetail({ provider: p }: { provider: ProviderView }) {
         <dt className="text-ink-faint">Checked</dt>
         <dd>{p.checked}</dd>
       </dl>
+      <ParamFields
+        specs={p.params}
+        values={settings.providerParams[p.id] ?? {}}
+        onSave={(id, value) => {
+          const all = { ...settings.providerParams, [p.id]: { ...settings.providerParams[p.id], [id]: value } };
+          void update({ providerParams: all }).then(reloadProviders);
+        }}
+      />
       <div className="mt-5 flex flex-wrap gap-2">
         {p.key !== "notNeeded" && (
           <button type="button" onClick={() => setKeyOpen(true)} className="h-8 rounded-md bg-beam px-3 font-medium text-beam-ink">

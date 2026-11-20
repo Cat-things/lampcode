@@ -168,6 +168,11 @@ mod tests {
             theme: Theme::System,
             update_check: UpdateCheck::Enabled,
             favorite_models: vec!["groq/llama".into()],
+            provider_params: [(
+                "cloudflare".to_string(),
+                [("account_id".to_string(), "abc".to_string())].into(),
+            )]
+            .into(),
             ..Default::default()
         };
         db.set_settings(&s).await.unwrap();

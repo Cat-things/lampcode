@@ -51,7 +51,7 @@ async fn plain_chat_against_mock_streams_and_persists() {
         model_id: "m-1".into(),
     };
     let session = db.create_session(None, None).await.unwrap();
-    let provider = adapters::build(endpoint(&server));
+    let provider = adapters::build(endpoint(&server)).unwrap();
     let events = Mutex::new(Vec::new());
     let emit = |e: SessionEvent| events.lock().unwrap().push(e);
 
@@ -130,7 +130,7 @@ async fn failed_turn_keeps_partial_text_marked_as_error() {
     ]));
     let db = Db::open_in_memory().await.unwrap();
     let session = db.create_session(None, None).await.unwrap();
-    let provider = adapters::build(endpoint(&server));
+    let provider = adapters::build(endpoint(&server)).unwrap();
     let err = run_turn(
         TurnInput {
             db: &db,

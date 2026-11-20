@@ -4,13 +4,13 @@
 
 use super::adapters::{self, Endpoint};
 use super::catalog::Catalog;
-use super::preset::{FreeTier, Origin, Preset, PresetRegistry, Protocol, Tag};
+use super::preset::{FreeTier, Origin, ParamSpec, Preset, PresetRegistry, Protocol, Tag};
 use super::{Provider, ProviderError, RateLimitInfo};
 use crate::security::keys::{KeyError, KeyPreview, KeyStore};
 use crate::security::net::{Allowlist, GuardedClient};
 use serde::Serialize;
 use specta::Type;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, RwLock};
 
 pub const ALLOW_SOURCE: &str = "configured provider";
@@ -45,6 +45,8 @@ pub struct ProviderView {
     pub tags: Vec<Tag>,
     pub key: KeyState,
     pub configured: bool,
+    /// Non-secret settings this provider needs (values live in app settings).
+    pub params: Vec<ParamSpec>,
     pub disabled: bool,
     pub user_pack: bool,
 }
@@ -54,6 +56,8 @@ pub struct Hub {
     pub catalog: Catalog,
     client: GuardedClient,
     ratelimits: Mutex<HashMap<String, RateLimitInfo>>,
+    /// Non-secret URL params per provider id (a mirror of the app settings).
+    params: RwLock<BTreeMap<String, BTreeMap<String, String>>>,
 }
 
 impl Hub {
@@ -63,7 +67,17 @@ impl Hub {
             catalog,
             client: GuardedClient::new(allowlist),
             ratelimits: Mutex::new(HashMap::new()),
+            params: RwLock::new(BTreeMap::new()),
         }
+    }
+
+    /// Replace the URL param values. Call before `refresh_allowlist`.
+    pub fn set_params(&self, params: BTreeMap<String, BTreeMap<String, String>>) {
+        *self.params.write().unwrap() = params;
+    }
+
+    fn params_for(&self, id: &str) -> BTreeMap<String, String> {
+        self.params.read().unwrap().get(id).cloned().unwrap_or_default()
     }
 
     pub fn client(&self) -> &GuardedClient {
@@ -104,7 +118,8 @@ impl Hub {
         reg.all()
             .map(|p| {
                 let key = Self::key_state(p, keys);
-                let configured = matches!(key, KeyState::NotNeeded | KeyState::Set(_));
+                let params_ok = p.resolve_base_url(&self.params_for(&p.id)).is_ok();
+                let configured = params_ok && matches!(key, KeyState::NotNeeded | KeyState::Set(_));
                 ProviderView {
                     id: p.id.clone(),
                     name: p.name.clone(),
@@ -121,6 +136,7 @@ impl Hub {
                     tags: p.tags.clone(),
                     key,
                     configured,
+                    params: p.params.clone(),
                     disabled: disabled.contains(&p.id),
                     user_pack: reg.origin(&p.id) == Some(Origin::User),
                 }
@@ -134,7 +150,10 @@ impl Hub {
             .views(keys, disabled)
             .into_iter()
             .filter(|v| v.configured && !v.disabled)
-            .filter_map(|v| self.preset(&v.id).and_then(|p| p.host()))
+            .filter_map(|v| {
+                self.preset(&v.id)
+                    .and_then(|p| p.resolved_host(&self.params_for(&p.id)))
+            })
             .collect();
         self.client.allowlist().replace_source(ALLOW_SOURCE, hosts);
     }
@@ -143,6 +162,9 @@ impl Hub {
         let preset = self
             .preset(id)
             .ok_or_else(|| ProviderError::Other(format!("unknown provider {id:?}")))?;
+        let base_url = preset
+            .resolve_base_url(&self.params_for(id))
+            .map_err(ProviderError::Other)?;
         let key = if preset.key_required {
             match keys.get(id) {
                 Ok(Some(k)) => Some(Arc::new(k)),
@@ -158,7 +180,7 @@ impl Hub {
             keys.get(id).ok().flatten().map(Arc::new)
         };
         Ok(Endpoint {
-            base_url: preset.base_url.clone(),
+            base_url,
             preset: Arc::new(preset),
             key,
             client: self.client.clone(),
@@ -166,7 +188,7 @@ impl Hub {
     }
 
     pub fn provider(&self, id: &str, keys: &KeyStore) -> Result<Box<dyn Provider>, ProviderError> {
-        Ok(adapters::build(self.endpoint(id, keys)?))
+        adapters::build(self.endpoint(id, keys)?)
     }
 
     pub fn record_ratelimit(&self, provider_id: &str, info: RateLimitInfo) {
@@ -221,6 +243,67 @@ mod tests {
         let groq = h.views(&keys, &[]).into_iter().find(|v| v.id == "groq").unwrap();
         assert!(groq.configured);
         assert!(matches!(groq.key, KeyState::Set(_)));
+    }
+
+    fn templated_hub() -> Hub {
+        let preset = crate::providers::preset::parse_preset(
+            "t.json",
+            r#"{"id":"tpl","name":"Tpl","icon":"x","protocol":"cloudflare",
+            "base_url":"https://api.example.com/accounts/{account_id}/ai/v1","key_env":"TPL_KEY",
+            "docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US",
+            "params":[{"id":"account_id","label":"Account ID","required":true}]}"#,
+        )
+        .unwrap();
+        Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        )
+    }
+
+    fn account(id: &str) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> {
+        [(
+            "tpl".to_string(),
+            [("account_id".to_string(), id.to_string())].into_iter().collect(),
+        )]
+        .into_iter()
+        .collect()
+    }
+
+    #[test]
+    fn endpoint_substitutes_params_and_requires_them() {
+        let h = templated_hub();
+        let keys = memory_store();
+        keys.set("tpl", SecretString::from("tok_test_value_123456")).unwrap();
+        let err = h.endpoint("tpl", &keys).err().expect("missing param");
+        assert!(err.to_string().contains("Account ID"), "{err}");
+        h.set_params(account("acc42"));
+        let ep = h.endpoint("tpl", &keys).unwrap();
+        assert_eq!(ep.base_url, "https://api.example.com/accounts/acc42/ai/v1");
+    }
+
+    #[test]
+    fn views_expose_params_and_unfinished_providers_are_not_configured() {
+        let h = templated_hub();
+        let keys = memory_store();
+        keys.set("tpl", SecretString::from("tok_test_value_123456")).unwrap();
+        let v = h.views(&keys, &[]).remove(0);
+        assert_eq!(v.params.len(), 1);
+        assert!(!v.configured, "required param missing");
+        h.set_params(account("acc42"));
+        assert!(h.views(&keys, &[]).remove(0).configured);
+    }
+
+    #[test]
+    fn allowlist_uses_the_substituted_host() {
+        let h = templated_hub();
+        let keys = memory_store();
+        keys.set("tpl", SecretString::from("tok_test_value_123456")).unwrap();
+        h.refresh_allowlist(&keys, &[]);
+        assert!(!h.client().allowlist().is_allowed("api.example.com"), "params missing");
+        h.set_params(account("acc42"));
+        h.refresh_allowlist(&keys, &[]);
+        assert!(h.client().allowlist().is_allowed("api.example.com"));
     }
 
     #[test]

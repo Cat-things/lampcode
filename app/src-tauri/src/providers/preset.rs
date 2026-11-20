@@ -13,6 +13,25 @@ pub enum Protocol {
     OpenaiChat,
     Anthropic,
     Ollama,
+    OpenaiResponses,
+    Gemini,
+    Vertex,
+    Bedrock,
+    Azure,
+    Cohere,
+    Cloudflare,
+}
+
+/// A non-secret value the user supplies for a `{placeholder}` in `base_url`
+/// (an account id, a region, a resource name). Stored in settings, not in the
+/// key store.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct ParamSpec {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub required: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -78,6 +97,22 @@ pub struct Preset {
     pub catalog_id: Option<String>,
     #[serde(default)]
     pub quirks: Quirks,
+    /// Non-secret values substituted into `{id}` placeholders of `base_url`.
+    #[serde(default)]
+    pub params: Vec<ParamSpec>,
+}
+
+/// Names of the `{placeholder}`s in a URL template, in order.
+fn placeholders(template: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('}') else { break };
+        out.push(&after[..end]);
+        rest = &after[end + 1..];
+    }
+    out
 }
 
 fn yes() -> bool {
@@ -90,6 +125,43 @@ impl Preset {
             .ok()?
             .host_str()
             .map(str::to_ascii_lowercase)
+    }
+
+    /// Host of the base URL with params filled in. `None` when a required
+    /// param is missing, so an unfinished provider never opens the allowlist.
+    pub fn resolved_host(&self, values: &BTreeMap<String, String>) -> Option<String> {
+        url::Url::parse(&self.resolve_base_url(values).ok()?)
+            .ok()?
+            .host_str()
+            .map(str::to_ascii_lowercase)
+    }
+
+    /// `base_url` with every `{param}` replaced. A missing required param, or
+    /// a value that is not a plain URL-safe token, is an error: values land in
+    /// the URL (and so the allowlist host), so they must not carry URL syntax.
+    pub fn resolve_base_url(&self, values: &BTreeMap<String, String>) -> Result<String, String> {
+        let mut url = self.base_url.clone();
+        for spec in &self.params {
+            let token = format!("{{{}}}", spec.id);
+            if !url.contains(&token) {
+                continue;
+            }
+            let value = values.get(&spec.id).map(|v| v.trim()).unwrap_or("");
+            if value.is_empty() {
+                return Err(format!("{} needs the setting \"{}\"", self.name, spec.label));
+            }
+            let plain = value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+            if !plain || value.contains("..") {
+                return Err(format!(
+                    "\"{}\" may only contain letters, digits, dashes, underscores and dots",
+                    spec.label
+                ));
+            }
+            url = url.replace(&token, value);
+        }
+        Ok(url)
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -106,6 +178,29 @@ impl Preset {
         }
         if !self.docs_url.starts_with("https://") {
             return Err("docs_url must be an https URL".into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for p in &self.params {
+            let ok = !p.id.is_empty()
+                && p.id
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !ok {
+                return Err(format!(
+                    "param id {:?} must be lowercase letters, digits and underscores",
+                    p.id
+                ));
+            }
+            if !seen.insert(p.id.as_str()) {
+                return Err(format!("duplicate param id {:?}", p.id));
+            }
+        }
+        for u in std::iter::once(&self.base_url).chain(self.variants.iter().map(|v| &v.base_url)) {
+            if let Some(name) = placeholders(u).into_iter().find(|n| !seen.contains(n)) {
+                return Err(format!(
+                    "base_url {u:?} uses placeholder {{{name}}} that is not declared in params"
+                ));
+            }
         }
         for u in std::iter::once(&self.base_url).chain(self.variants.iter().map(|v| &v.base_url)) {
             let parsed = url::Url::parse(u).map_err(|e| format!("base_url {u:?}: {e}"))?;
@@ -249,6 +344,85 @@ pub fn source_builtin_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_params(base: &str, params: &str) -> String {
+        minimal("a")
+            .replace("https://api.example.com/v1", base)
+            .replace(r#""region":"US""#, &format!(r#""region":"US","params":{params}"#))
+    }
+
+    #[test]
+    fn new_protocols_parse_in_snake_case() {
+        for (name, p) in [
+            ("openai_responses", Protocol::OpenaiResponses),
+            ("gemini", Protocol::Gemini),
+            ("vertex", Protocol::Vertex),
+            ("bedrock", Protocol::Bedrock),
+            ("azure", Protocol::Azure),
+            ("cohere", Protocol::Cohere),
+            ("cloudflare", Protocol::Cloudflare),
+        ] {
+            let parsed = parse_preset("a.json", &minimal("a").replace("openai_chat", name)).unwrap();
+            assert_eq!(parsed.protocol, p);
+        }
+    }
+
+    #[test]
+    fn placeholders_must_be_declared() {
+        let base = "https://api.example.com/accounts/{account_id}/v1";
+        let err = parse_preset("a.json", &minimal("a").replace("https://api.example.com/v1", base)).unwrap_err();
+        assert!(err.to_string().contains("account_id"), "{err}");
+        let ok = with_params(base, r#"[{"id":"account_id","label":"Account ID","required":true}]"#);
+        assert!(parse_preset("a.json", &ok).is_ok());
+    }
+
+    #[test]
+    fn duplicate_or_malformed_param_ids_are_rejected() {
+        let dup = with_params(
+            "https://api.example.com/v1",
+            r#"[{"id":"x","label":"X"},{"id":"x","label":"Y"}]"#,
+        );
+        assert!(parse_preset("a.json", &dup).is_err());
+        let bad = with_params("https://api.example.com/v1", r#"[{"id":"Bad Id","label":"X"}]"#);
+        assert!(parse_preset("a.json", &bad).is_err());
+    }
+
+    fn account_preset() -> Preset {
+        parse_preset(
+            "a.json",
+            &with_params(
+                "https://api.example.com/accounts/{account_id}/ai/v1",
+                r#"[{"id":"account_id","label":"Account ID","required":true}]"#,
+            ),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn resolve_substitutes_and_reports_missing_required() {
+        let p = account_preset();
+        let mut vals = BTreeMap::new();
+        let err = p.resolve_base_url(&vals).unwrap_err();
+        assert!(err.contains("Account ID"), "{err}");
+        vals.insert("account_id".to_string(), "  ".to_string());
+        assert!(p.resolve_base_url(&vals).is_err(), "blank counts as missing");
+        vals.insert("account_id".to_string(), "abc123".to_string());
+        assert_eq!(
+            p.resolve_base_url(&vals).unwrap(),
+            "https://api.example.com/accounts/abc123/ai/v1"
+        );
+        assert_eq!(p.resolved_host(&vals).as_deref(), Some("api.example.com"));
+        assert_eq!(p.resolved_host(&BTreeMap::new()), None);
+    }
+
+    #[test]
+    fn param_values_cannot_inject_url_syntax() {
+        let p = account_preset();
+        for bad in ["a/b", "a?x=1", "a#b", "a@evil.com", "a b", "../x"] {
+            let vals = BTreeMap::from([("account_id".to_string(), bad.to_string())]);
+            assert!(p.resolve_base_url(&vals).is_err(), "{bad}");
+        }
+    }
 
     fn write(dir: &Path, name: &str, body: &str) {
         std::fs::write(dir.join(name), body).unwrap();

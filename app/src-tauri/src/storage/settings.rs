@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +33,9 @@ pub struct Settings {
     /// Starred models as `provider_id/model_id`.
     pub favorite_models: Vec<String>,
     pub last_model: Option<ModelRef>,
+    /// Non-secret per-provider values for URL placeholders, by provider id
+    /// then param id (for example an account id). Never holds secrets.
+    pub provider_params: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

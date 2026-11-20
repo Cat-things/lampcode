@@ -147,13 +147,42 @@ export type NetworkStatus = {
 	blocked: BlockedAttempt[],
 };
 
+/**
+ *  A non-secret value the user supplies for a `{placeholder}` in `base_url`
+ *  (an account id, a region, a resource name). Stored in settings, not in the
+ *  key store.
+ */
+export type ParamSpec = ParamSpec_Serialize | ParamSpec_Deserialize;
+
+/**
+ *  A non-secret value the user supplies for a `{placeholder}` in `base_url`
+ *  (an account id, a region, a resource name). Stored in settings, not in the
+ *  key store.
+ */
+export type ParamSpec_Deserialize = {
+	id: string,
+	label: string,
+	required?: boolean,
+};
+
+/**
+ *  A non-secret value the user supplies for a `{placeholder}` in `base_url`
+ *  (an account id, a region, a resource name). Stored in settings, not in the
+ *  key store.
+ */
+export type ParamSpec_Serialize = {
+	id: string,
+	label: string,
+	required: boolean,
+};
+
 export type Project = {
 	id: string,
 	path: string,
 	name: string,
 };
 
-export type Protocol = "openai_chat" | "anthropic" | "ollama";
+export type Protocol = "openai_chat" | "anthropic" | "ollama" | "openai_responses" | "gemini" | "vertex" | "bedrock" | "azure" | "cohere" | "cloudflare";
 
 export type ProviderView = ProviderView_Serialize | ProviderView_Deserialize;
 
@@ -173,6 +202,8 @@ export type ProviderView_Deserialize = {
 	tags: Tag[],
 	key: KeyState,
 	configured: boolean,
+	/**  Non-secret settings this provider needs (values live in app settings). */
+	params: ParamSpec_Deserialize[],
 	disabled: boolean,
 	userPack: boolean,
 };
@@ -193,6 +224,8 @@ export type ProviderView_Serialize = {
 	tags: Tag[],
 	key: KeyState,
 	configured: boolean,
+	/**  Non-secret settings this provider needs (values live in app settings). */
+	params: ParamSpec_Serialize[],
 	disabled: boolean,
 	userPack: boolean,
 };
@@ -285,6 +318,11 @@ export type Settings_Deserialize = {
 	/**  Starred models as `provider_id/model_id`. */
 	favoriteModels?: string[],
 	lastModel?: ModelRef | null,
+	/**
+	 *  Non-secret per-provider values for URL placeholders, by provider id
+	 *  then param id (for example an account id). Never holds secrets.
+	 */
+	providerParams?: { [key in string]: { [key in string]: string } },
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -297,6 +335,11 @@ export type Settings_Serialize = {
 	/**  Starred models as `provider_id/model_id`. */
 	favoriteModels: string[],
 	lastModel: ModelRef | null,
+	/**
+	 *  Non-secret per-provider values for URL placeholders, by provider id
+	 *  then param id (for example an account id). Never holds secrets.
+	 */
+	providerParams: { [key in string]: { [key in string]: string } },
 };
 
 export type StoredMessage = StoredMessage_Serialize | StoredMessage_Deserialize;

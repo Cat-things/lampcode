@@ -85,7 +85,7 @@ async fn openai_stream_text_with_ratelimit_headers_and_extra_headers() {
         headers.push(("x-ratelimit-remaining-requests", "40".into()));
     }
     server.push(reply);
-    let p = adapters::build(ep);
+    let p = adapters::build(ep).unwrap();
     let evs = collect(p.as_ref(), req("meta-llama/llama-3.3-70b-instruct:free"))
         .await
         .unwrap();
@@ -114,7 +114,7 @@ async fn openai_stream_tool_calls() {
         r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\":1}"}}]},"finish_reason":"tool_calls"}]}"#,
         "[DONE]",
     ]));
-    let evs = collect(adapters::build(ep).as_ref(), req("m")).await.unwrap();
+    let evs = collect(adapters::build(ep).unwrap().as_ref(), req("m")).await.unwrap();
     let args: String = evs
         .iter()
         .filter_map(|e| {
@@ -143,7 +143,9 @@ async fn rate_limited_with_retry_after() {
         headers: vec![("retry-after", "12".into())],
         body: "slow down".into(),
     });
-    let err = collect(adapters::build(ep).as_ref(), req("m")).await.unwrap_err();
+    let err = collect(adapters::build(ep).unwrap().as_ref(), req("m"))
+        .await
+        .unwrap_err();
     assert_eq!(err, ProviderError::RateLimited { retry_after: Some(12) });
 }
 
@@ -156,7 +158,9 @@ async fn server_error_body_is_redacted() {
         headers: vec![],
         body: format!("upstream said: bad key {}", fake_key()),
     });
-    let err = collect(adapters::build(ep).as_ref(), req("m")).await.unwrap_err();
+    let err = collect(adapters::build(ep).unwrap().as_ref(), req("m"))
+        .await
+        .unwrap_err();
     assert!(matches!(err, ProviderError::Server { status: 500, .. }));
     assert!(!err.to_string().contains(&fake_key()));
     assert!(!format!("{err:?}").contains(&fake_key()));
@@ -170,7 +174,7 @@ async fn cancel_mid_stream_ends_with_cancelled() {
         chunks: vec!["data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n".into()],
     });
     let cancel = CancellationToken::new();
-    let p = adapters::build(ep);
+    let p = adapters::build(ep).unwrap();
     let mut s = p.chat_stream(req("m"), cancel.clone()).await.unwrap();
     assert_eq!(s.next().await.unwrap().unwrap(), ChatEvent::TextDelta("a".into()));
     cancel.cancel();
@@ -194,7 +198,7 @@ async fn slow_stream_still_completes() {
         delay_ms: 300,
         headers: vec![],
     });
-    let evs = collect(adapters::build(ep).as_ref(), req("m")).await.unwrap();
+    let evs = collect(adapters::build(ep).unwrap().as_ref(), req("m")).await.unwrap();
     assert_eq!(text(&evs), "x");
 }
 
@@ -203,7 +207,9 @@ async fn host_not_on_allowlist_is_never_contacted() {
     let server = MockServer::start().await;
     let (mut ep, list) = endpoint(&server, preset_json("openai_chat", "{}"), "/v1");
     ep.client = GuardedClient::new(Allowlist::new());
-    let err = collect(adapters::build(ep).as_ref(), req("m")).await.unwrap_err();
+    let err = collect(adapters::build(ep).unwrap().as_ref(), req("m"))
+        .await
+        .unwrap_err();
     assert_eq!(err, ProviderError::Blocked("127.0.0.1".into()));
     assert!(server.seen().is_empty());
     drop(list);
@@ -214,7 +220,9 @@ async fn missing_key_is_reported_before_any_request() {
     let server = MockServer::start().await;
     let (mut ep, _) = endpoint(&server, preset_json("openai_chat", "{}"), "/v1");
     ep.key = None;
-    let err = collect(adapters::build(ep).as_ref(), req("m")).await.unwrap_err();
+    let err = collect(adapters::build(ep).unwrap().as_ref(), req("m"))
+        .await
+        .unwrap_err();
     assert_eq!(err, ProviderError::NoKey("Mock".into()));
     assert!(server.seen().is_empty());
 }
@@ -224,7 +232,7 @@ async fn openai_list_models() {
     let server = MockServer::start().await;
     let (ep, _) = endpoint(&server, preset_json("openai_chat", "{}"), "/v1");
     server.push(Reply::json(serde_json::json!({"data":[{"id":"a"},{"id":"b:free"}]})));
-    let models = adapters::build(ep).list_models().await.unwrap();
+    let models = adapters::build(ep).unwrap().list_models().await.unwrap();
     assert_eq!(
         models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
         ["a", "b:free"]
@@ -251,7 +259,9 @@ async fn anthropic_headers_and_stream() {
         delay_ms: 0,
         headers: vec![],
     });
-    let evs = collect(adapters::build(ep).as_ref(), req("claude-x")).await.unwrap();
+    let evs = collect(adapters::build(ep).unwrap().as_ref(), req("claude-x"))
+        .await
+        .unwrap();
     assert_eq!(text(&evs), "Yo");
     assert_eq!(
         evs.last(),

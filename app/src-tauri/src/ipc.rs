@@ -148,6 +148,7 @@ async fn settings_set(
     settings: Settings,
 ) -> Result<(), String> {
     db.set_settings(&settings).await.map_err(ui_err)?;
+    hub.set_params(settings.provider_params.clone());
     hub.refresh_allowlist(&keys, &settings.disabled_providers);
     Ok(())
 }

@@ -43,7 +43,7 @@ async fn real_provider_round_trip() {
         key: key.map(|k| Arc::new(SecretString::from(k))),
         client: GuardedClient::new(list),
     };
-    let p = adapters::build(ep);
+    let p = adapters::build(ep).unwrap();
 
     let models = p.list_models().await.expect("list models");
     println!("{id}: {} models listed", models.len());

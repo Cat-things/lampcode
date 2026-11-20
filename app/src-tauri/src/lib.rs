@@ -34,10 +34,9 @@ pub fn run() {
             let catalog = Catalog::load(&resources.join(providers::catalog::SNAPSHOT_FILE), &data_dir);
             let hub = Hub::new(registry, catalog, Allowlist::new());
             hub.register_env_vars(&keys);
-            let disabled = tauri::async_runtime::block_on(db.settings())
-                .map(|s| s.disabled_providers)
-                .unwrap_or_default();
-            hub.refresh_allowlist(&keys, &disabled);
+            let settings = tauri::async_runtime::block_on(db.settings()).unwrap_or_default();
+            hub.set_params(settings.provider_params);
+            hub.refresh_allowlist(&keys, &settings.disabled_providers);
             app.manage(db);
             app.manage(keys);
             app.manage(hub);

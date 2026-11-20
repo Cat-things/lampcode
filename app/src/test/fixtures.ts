@@ -17,6 +17,7 @@ export function provider(id: string, over: Partial<ProviderView> = {}): Provider
     tags: [],
     key: { set: { source: "Keychain", masked: "gsk...ABCD" } },
     configured: true,
+    params: [],
     disabled: false,
     userPack: false,
     ...over,
