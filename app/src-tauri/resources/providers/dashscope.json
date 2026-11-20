@@ -1,0 +1,41 @@
+{
+  "id": "dashscope",
+  "name": "Alibaba Cloud Model Studio (Qwen)",
+  "icon": "alibaba",
+  "protocol": "openai_chat",
+  "base_url": "https://{workspace_id}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+  "key_env": "DASHSCOPE_API_KEY",
+  "signup_url": "https://modelstudio.console.alibabacloud.com/",
+  "docs_url": "https://www.alibabacloud.com/help/en/model-studio/first-api-call-to-qwen",
+  "checked": "2026-11-20",
+  "free_tier": "trial_credits",
+  "free_tier_note": "New users get a free quota per model (typically 1,000,000 tokens, valid 90 days) only for Singapore-region models with International deployment scope. Each region has its own endpoint, API key and model list. The workspace-dedicated domain is the recommended form; the older dashscope-intl.aliyuncs.com domain is being replaced. The Frankfurt host exists (eu-central-1) but its OpenAI-compatible path was not confirmed, so it is not offered.",
+  "region": "Singapore",
+  "tags": [],
+  "variants": [
+    {
+      "id": "us",
+      "name": "US (Virginia)",
+      "base_url": "https://{workspace_id}.us-east-1.maas.aliyuncs.com/compatible-mode/v1",
+      "region": "US"
+    },
+    {
+      "id": "cn",
+      "name": "Mainland China (Beijing)",
+      "base_url": "https://{workspace_id}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+      "region": "CN"
+    }
+  ],
+  "catalog_id": "alibaba",
+  "quirks": {
+    "stream_usage": true,
+    "ratelimit_headers": "none"
+  },
+  "params": [
+    {
+      "id": "workspace_id",
+      "label": "Model Studio workspace ID",
+      "required": true
+    }
+  ]
+}

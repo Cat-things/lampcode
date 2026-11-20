@@ -1,0 +1,30 @@
+{
+  "id": "zai",
+  "name": "Z.ai (Zhipu GLM)",
+  "icon": "zai",
+  "protocol": "openai_chat",
+  "base_url": "https://api.z.ai/api/paas/v4",
+  "key_env": "ZAI_API_KEY",
+  "signup_url": "https://z.ai/manage-apikey/apikey-list",
+  "docs_url": "https://docs.z.ai/guides/overview/quick-start",
+  "checked": "2026-11-20",
+  "free_tier": "free_models",
+  "free_tier_note": "The pricing page lists GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash at no charge. The docs document no env var; ZAI_API_KEY is our name. Standard API keys are separate from Coding Plan keys (see the Z.ai Coding Plan preset). The OpenAI-compatible endpoint is used because the docs checked do not say whether caching or thinking work on the Anthropic-compatible endpoint. Reasoning arrives as delta.reasoning_content.",
+  "region": "Unknown",
+  "tags": [
+    "free"
+  ],
+  "variants": [
+    {
+      "id": "cn",
+      "name": "Mainland China (Zhipu BigModel)",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "region": "CN"
+    }
+  ],
+  "catalog_id": "zai",
+  "quirks": {
+    "reasoning": "reasoning_content",
+    "ratelimit_headers": "none"
+  }
+}

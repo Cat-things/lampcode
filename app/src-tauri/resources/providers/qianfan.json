@@ -1,0 +1,26 @@
+{
+  "id": "qianfan",
+  "name": "Baidu Qianfan (ERNIE)",
+  "icon": "baidu",
+  "protocol": "openai_chat",
+  "base_url": "https://api.baiduqianfan.ai/v1",
+  "key_env": "QIANFAN_API_KEY",
+  "signup_url": "https://console.bce.baidu.com/iam/#/iam/apikey/list",
+  "docs_url": "https://intl.cloud.baidu.com/doc/qianfan/index.html",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked do not state a free quota. The docs document no env var; QIANFAN_API_KEY is our name. Keys are bearer tokens (bce-v3/ALTAK-...). The mainland endpoint uses the /v2 path.",
+  "region": "Unknown",
+  "tags": [],
+  "variants": [
+    {
+      "id": "cn",
+      "name": "Mainland China (Baidu AI Cloud)",
+      "base_url": "https://qianfan.baidubce.com/v2",
+      "region": "CN"
+    }
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

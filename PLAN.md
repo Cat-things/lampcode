@@ -349,6 +349,13 @@ Task 2.6 batch 1 (checked 2026-11-20): shipped Google Vertex AI, xAI, Mistral, C
 - **Vertex AI env var**: Google documents `GOOGLE_APPLICATION_CREDENTIALS` as a file path, but the preset's `key_env` overrides the stored secret with the variable's contents, so it uses `VERTEX_SERVICE_ACCOUNT_JSON` (JSON text) instead.
 - **AI21**: the Jamba chat reference states streaming must be off when tools are used, so the preset sets `tools: none` (JSON-in-text). The page is titled for Jamba 1.6; recheck if AI21 documents streamed tool calls.
 
+Task 2.6 batch 2 (checked 2026-11-20): shipped Moonshot, Z.ai, Z.ai Coding Plan, MiniMax, Alibaba Model Studio (dashscope), StepFun, Baidu Qianfan, Tencent Hunyuan (TokenHub), ByteDance Ark, SiliconFlow. Not shipped or partial:
+- **01.AI (Yi)**: the official platform page (`platform.lingyiwanwu.com`) returned only its title and no docs or base URL. Third-party reports say 01.AI shut down its self-serve developer API in 2026 (API access reportedly ended 2026-09-03), but that is not confirmed from an official notice. No preset shipped.
+- **Moonshot / Z.ai Anthropic-compatible endpoints**: Z.ai documents `https://api.z.ai/api/anthropic`, and Moonshot documents `https://api.moonshot.cn/anthropic` (mainland only; no international URL in the docs). Neither page says caching or thinking works there, so the OpenAI-compatible endpoints are used.
+- **Z.ai Coding Plan mainland endpoint**: not documented in the pages checked, so no variant.
+- **Model Studio Frankfurt (`eu-central-1`)**: host listed on the regions page but the OpenAI-compatible path was not shown for it, so no variant.
+- **BytePlus ModelArk base URL** (`https://ark.ap-southeast.bytepluses.com/api/v3`): the docs.byteplus.com pages render as an empty shell for the fetcher; the URL and `ARK_API_KEY` come from search-result extracts of official BytePlus docs pages, not a direct page read. Re-confirm in a browser.
+
 ## Out of scope / deferred
 
 - macOS builds: nice-to-have; code stays portable, but no signing/notarization or CI for it.

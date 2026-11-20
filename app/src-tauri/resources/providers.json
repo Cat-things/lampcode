@@ -41,6 +41,33 @@
     }
   },
   {
+    "id": "ark",
+    "name": "ByteDance Ark (Doubao)",
+    "icon": "bytedance",
+    "protocol": "openai_chat",
+    "base_url": "https://ark.ap-southeast.bytepluses.com/api/v3",
+    "key_env": "ARK_API_KEY",
+    "signup_url": "https://ark.volcengine.com/region:cn-beijing/apiKey",
+    "docs_url": "https://docs.volcengine.com/docs/82379/1399008",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked do not state a free quota. The base URL is BytePlus ModelArk (international); the mainland variant is Volcengine Ark, whose docs and key page are the ones linked here. Models must be activated in the console before use. The model field is a Model ID (for example doubao-seed-...).",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (Volcengine, Beijing)",
+        "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "byteplus",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
     "id": "azure",
     "name": "Azure OpenAI / AI Foundry",
     "icon": "azure",
@@ -117,6 +144,47 @@
     }
   },
   {
+    "id": "dashscope",
+    "name": "Alibaba Cloud Model Studio (Qwen)",
+    "icon": "alibaba",
+    "protocol": "openai_chat",
+    "base_url": "https://{workspace_id}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+    "key_env": "DASHSCOPE_API_KEY",
+    "signup_url": "https://modelstudio.console.alibabacloud.com/",
+    "docs_url": "https://www.alibabacloud.com/help/en/model-studio/first-api-call-to-qwen",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "New users get a free quota per model (typically 1,000,000 tokens, valid 90 days) only for Singapore-region models with International deployment scope. Each region has its own endpoint, API key and model list. The workspace-dedicated domain is the recommended form; the older dashscope-intl.aliyuncs.com domain is being replaced. The Frankfurt host exists (eu-central-1) but its OpenAI-compatible path was not confirmed, so it is not offered.",
+    "region": "Singapore",
+    "tags": [],
+    "variants": [
+      {
+        "id": "us",
+        "name": "US (Virginia)",
+        "base_url": "https://{workspace_id}.us-east-1.maas.aliyuncs.com/compatible-mode/v1",
+        "region": "US"
+      },
+      {
+        "id": "cn",
+        "name": "Mainland China (Beijing)",
+        "base_url": "https://{workspace_id}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "alibaba",
+    "quirks": {
+      "stream_usage": true,
+      "ratelimit_headers": "none"
+    },
+    "params": [
+      {
+        "id": "workspace_id",
+        "label": "Model Studio workspace ID",
+        "required": true
+      }
+    ]
+  },
+  {
     "id": "deepseek",
     "name": "DeepSeek",
     "icon": "deepseek",
@@ -183,6 +251,33 @@
     }
   },
   {
+    "id": "hunyuan",
+    "name": "Tencent Hunyuan (TokenHub)",
+    "icon": "tencent",
+    "protocol": "openai_chat",
+    "base_url": "https://tokenhub-intl.tencentcloudmaas.com/v1",
+    "key_env": "HUNYUAN_API_KEY",
+    "signup_url": "https://www.tencentcloud.com/document/product/1300/78949",
+    "docs_url": "https://www.tencentcloud.com/document/product/1300/80632",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "Tencent documents a New User Free Trial Package; the amount is not stated in the pages checked. Hunyuan is migrating to TokenHub, which is the endpoint used here. Models must be activated in the console before use (otherwise HTTP 402). Keys do not work across the Singapore and Guangzhou sites. HUNYUAN_API_KEY is the name used by the older Hunyuan examples; TokenHub documents no env var. TokenHub also offers an Anthropic Messages path, but the docs checked do not describe caching or thinking there.",
+    "region": "Singapore",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (Guangzhou)",
+        "base_url": "https://tokenhub.tencentcloudmaas.com/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "tencent-tokenhub",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
     "id": "iteracompute",
     "name": "IteraCompute",
     "icon": "iteracompute",
@@ -220,6 +315,37 @@
     }
   },
   {
+    "id": "minimax",
+    "name": "MiniMax",
+    "icon": "minimax",
+    "protocol": "anthropic",
+    "base_url": "https://api.minimax.io/anthropic",
+    "key_env": "MINIMAX_API_KEY",
+    "signup_url": "https://platform.minimax.io/user-center/basic-information/interface-key",
+    "docs_url": "https://platform.minimax.io/docs/api-reference/text-anthropic-api",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked mention pay-as-you-go balance and the M Plan subscription but no free credits. The Anthropic-compatible endpoint is used because the docs recommend it and document thinking support. temperature and top_p are ignored (fixed values), so temperature is omitted. MINIMAX_API_KEY is the name the docs use for native API samples.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (platform.minimax.cn)",
+        "base_url": "https://api.minimax.cn/anthropic",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "minimax",
+    "quirks": {
+      "temperature": {
+        "rule": "omit"
+      },
+      "reasoning": "none",
+      "ratelimit_headers": "none"
+    }
+  },
+  {
     "id": "mistral",
     "name": "Mistral AI",
     "icon": "mistral",
@@ -251,6 +377,33 @@
       }
     ],
     "catalog_id": "mistral",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "moonshot",
+    "name": "Moonshot AI (Kimi)",
+    "icon": "moonshot",
+    "protocol": "openai_chat",
+    "base_url": "https://api.moonshot.ai/v1",
+    "key_env": "MOONSHOT_API_KEY",
+    "signup_url": "https://platform.kimi.ai/console/api-keys",
+    "docs_url": "https://platform.kimi.ai/docs/guide/agent-support",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "A minimum recharge of $1 is required to use the API; a $5 voucher is granted once cumulative recharge reaches $5. The OpenAI-compatible endpoint is used because the docs checked give no international Anthropic-compatible URL and say nothing about caching or thinking there. International and mainland accounts and keys are separate.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (platform.kimi.com)",
+        "base_url": "https://api.moonshot.cn/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "moonshotai",
     "quirks": {
       "ratelimit_headers": "none"
     }
@@ -360,6 +513,32 @@
     }
   },
   {
+    "id": "qianfan",
+    "name": "Baidu Qianfan (ERNIE)",
+    "icon": "baidu",
+    "protocol": "openai_chat",
+    "base_url": "https://api.baiduqianfan.ai/v1",
+    "key_env": "QIANFAN_API_KEY",
+    "signup_url": "https://console.bce.baidu.com/iam/#/iam/apikey/list",
+    "docs_url": "https://intl.cloud.baidu.com/doc/qianfan/index.html",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked do not state a free quota. The docs document no env var; QIANFAN_API_KEY is our name. Keys are bearer tokens (bce-v3/ALTAK-...). The mainland endpoint uses the /v2 path.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (Baidu AI Cloud)",
+        "base_url": "https://qianfan.baidubce.com/v2",
+        "region": "CN"
+      }
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
     "id": "reka",
     "name": "Reka",
     "icon": "reka",
@@ -373,6 +552,60 @@
     "free_tier_note": "The docs checked state no free tier. Tool and structured output support is per model: check supported_features from GET /v1/models.",
     "region": "US",
     "tags": [],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "siliconflow",
+    "name": "SiliconFlow",
+    "icon": "siliconflow",
+    "protocol": "openai_chat",
+    "base_url": "https://api.siliconflow.com/v1",
+    "key_env": "SILICONFLOW_API_KEY",
+    "signup_url": "https://cloud.siliconflow.com/account/ak",
+    "docs_url": "https://docs.siliconflow.com/en/userguide/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The quickstart does not say which models are free or whether credits are granted; limits and pricing are on the Models page. The docs document no env var; SILICONFLOW_API_KEY is our name. The .com and .cn sites use separate consoles and keys.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (siliconflow.cn)",
+        "base_url": "https://api.siliconflow.cn/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "siliconflow",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "stepfun",
+    "name": "StepFun",
+    "icon": "stepfun",
+    "protocol": "openai_chat",
+    "base_url": "https://api.stepfun.ai/v1",
+    "key_env": "STEPFUN_API_KEY",
+    "signup_url": "https://platform.stepfun.ai/interface-key",
+    "docs_url": "https://platform.stepfun.ai/docs/en/quickstart/overview",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked do not mention free credits. The docs document no env var; STEPFUN_API_KEY is our name. International and mainland platforms use separate accounts and keys.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (platform.stepfun.com)",
+        "base_url": "https://api.stepfun.com/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "stepfun-ai",
     "quirks": {
       "ratelimit_headers": "none"
     }
@@ -447,6 +680,56 @@
     ],
     "catalog_id": "xai",
     "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "zai",
+    "name": "Z.ai (Zhipu GLM)",
+    "icon": "zai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.z.ai/api/paas/v4",
+    "key_env": "ZAI_API_KEY",
+    "signup_url": "https://z.ai/manage-apikey/apikey-list",
+    "docs_url": "https://docs.z.ai/guides/overview/quick-start",
+    "checked": "2026-11-20",
+    "free_tier": "free_models",
+    "free_tier_note": "The pricing page lists GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash at no charge. The docs document no env var; ZAI_API_KEY is our name. Standard API keys are separate from Coding Plan keys (see the Z.ai Coding Plan preset). The OpenAI-compatible endpoint is used because the docs checked do not say whether caching or thinking work on the Anthropic-compatible endpoint. Reasoning arrives as delta.reasoning_content.",
+    "region": "Unknown",
+    "tags": [
+      "free"
+    ],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (Zhipu BigModel)",
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "zai",
+    "quirks": {
+      "reasoning": "reasoning_content",
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "zai-coding-plan",
+    "name": "Z.ai Coding Plan",
+    "icon": "zai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.z.ai/api/coding/paas/v4",
+    "key_env": "ZAI_CODING_API_KEY",
+    "signup_url": "https://z.ai/manage-apikey/apikey-list",
+    "docs_url": "https://docs.z.ai/devpack/quick-start",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Subscription plan with its own dedicated endpoint. Coding Plan keys are not interchangeable with standard API keys, and Z.ai states the plan is limited to its officially supported tools, so check that your plan allows use from LampCode. The docs document no env var; ZAI_CODING_API_KEY is our name. A mainland endpoint is not documented in the pages checked.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "zai-coding-plan",
+    "quirks": {
+      "reasoning": "reasoning_content",
       "ratelimit_headers": "none"
     }
   }

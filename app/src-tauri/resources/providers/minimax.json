@@ -1,0 +1,31 @@
+{
+  "id": "minimax",
+  "name": "MiniMax",
+  "icon": "minimax",
+  "protocol": "anthropic",
+  "base_url": "https://api.minimax.io/anthropic",
+  "key_env": "MINIMAX_API_KEY",
+  "signup_url": "https://platform.minimax.io/user-center/basic-information/interface-key",
+  "docs_url": "https://platform.minimax.io/docs/api-reference/text-anthropic-api",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked mention pay-as-you-go balance and the M Plan subscription but no free credits. The Anthropic-compatible endpoint is used because the docs recommend it and document thinking support. temperature and top_p are ignored (fixed values), so temperature is omitted. MINIMAX_API_KEY is the name the docs use for native API samples.",
+  "region": "Unknown",
+  "tags": [],
+  "variants": [
+    {
+      "id": "cn",
+      "name": "Mainland China (platform.minimax.cn)",
+      "base_url": "https://api.minimax.cn/anthropic",
+      "region": "CN"
+    }
+  ],
+  "catalog_id": "minimax",
+  "quirks": {
+    "temperature": {
+      "rule": "omit"
+    },
+    "reasoning": "none",
+    "ratelimit_headers": "none"
+  }
+}

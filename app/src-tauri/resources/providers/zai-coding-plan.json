@@ -1,0 +1,20 @@
+{
+  "id": "zai-coding-plan",
+  "name": "Z.ai Coding Plan",
+  "icon": "zai",
+  "protocol": "openai_chat",
+  "base_url": "https://api.z.ai/api/coding/paas/v4",
+  "key_env": "ZAI_CODING_API_KEY",
+  "signup_url": "https://z.ai/manage-apikey/apikey-list",
+  "docs_url": "https://docs.z.ai/devpack/quick-start",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Subscription plan with its own dedicated endpoint. Coding Plan keys are not interchangeable with standard API keys, and Z.ai states the plan is limited to its officially supported tools, so check that your plan allows use from LampCode. The docs document no env var; ZAI_CODING_API_KEY is our name. A mainland endpoint is not documented in the pages checked.",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "zai-coding-plan",
+  "quirks": {
+    "reasoning": "reasoning_content",
+    "ratelimit_headers": "none"
+  }
+}

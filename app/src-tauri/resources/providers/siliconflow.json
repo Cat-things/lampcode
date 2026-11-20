@@ -1,0 +1,27 @@
+{
+  "id": "siliconflow",
+  "name": "SiliconFlow",
+  "icon": "siliconflow",
+  "protocol": "openai_chat",
+  "base_url": "https://api.siliconflow.com/v1",
+  "key_env": "SILICONFLOW_API_KEY",
+  "signup_url": "https://cloud.siliconflow.com/account/ak",
+  "docs_url": "https://docs.siliconflow.com/en/userguide/quickstart",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The quickstart does not say which models are free or whether credits are granted; limits and pricing are on the Models page. The docs document no env var; SILICONFLOW_API_KEY is our name. The .com and .cn sites use separate consoles and keys.",
+  "region": "Unknown",
+  "tags": [],
+  "variants": [
+    {
+      "id": "cn",
+      "name": "Mainland China (siliconflow.cn)",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "region": "CN"
+    }
+  ],
+  "catalog_id": "siliconflow",
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}
