@@ -6,11 +6,14 @@ import { useSettings } from "../../settings/SettingsProvider";
 import { orderProviders, useAppData } from "../../state/AppData";
 import { AddServer } from "./AddServer";
 import { DetectedSection } from "./Detected";
+import { HealthDialog } from "./Health";
 import { KeyDialog } from "./KeyDialog";
+import { ExportAllButton, ImportPackButton, UserPackActions } from "./Packs";
 import { ParamFields } from "./ParamFields";
 import { ProviderIcon } from "./ProviderIcon";
 import { ProviderWarning } from "./ProviderWarning";
 import { ProviderRail, isEuHosted } from "./Rail";
+import { Wizard } from "./Wizard";
 
 const FREE_LABEL: Record<FreeTier, string> = {
   none: "Paid only",
@@ -34,6 +37,8 @@ export function ProvidersPage({ initial }: { initial?: string }) {
   }, [selected, ordered]);
   const [euOnly, setEuOnly] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
   const current = providers.find((p) => p.id === selected);
 
   return (
@@ -66,6 +71,24 @@ export function ProvidersPage({ initial }: { initial?: string }) {
           >
             Add a server
           </button>
+          <button
+            type="button"
+            onClick={() => setWizardOpen(true)}
+            className="h-8 rounded-md border border-line-strong px-3 whitespace-nowrap hover:bg-surface-3"
+          >
+            Add custom provider
+          </button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <ImportPackButton onChanged={(ids) => void reloadProviders().then(() => ids[0] && setSelected(ids[0]))} />
+          <ExportAllButton disabled={!providers.some((p) => p.userPack)} />
+          <button
+            type="button"
+            onClick={() => setHealthOpen(true)}
+            className="h-8 rounded-md border border-line-strong px-3 whitespace-nowrap hover:bg-surface-3"
+          >
+            Health check
+          </button>
         </div>
         {ageLocked && <AgeUnlock />}
         {providerWarnings.length > 0 && (
@@ -79,9 +102,18 @@ export function ProvidersPage({ initial }: { initial?: string }) {
           </div>
         )}
         <DetectedSection onSelect={setSelected} />
-        {current && <ProviderDetail provider={current} />}
+        {current && <ProviderDetail provider={current} onRemoved={() => setSelected(undefined)} />}
         <CatalogSection />
       </div>
+      {wizardOpen && (
+        <Wizard
+          onClose={() => setWizardOpen(false)}
+          onSaved={(id) => {
+            void reloadProviders().then(() => setSelected(id));
+          }}
+        />
+      )}
+      {healthOpen && <HealthDialog onClose={() => setHealthOpen(false)} />}
       {addOpen && (
         <AddServer
           onClose={() => setAddOpen(false)}
@@ -94,7 +126,7 @@ export function ProvidersPage({ initial }: { initial?: string }) {
   );
 }
 
-function ProviderDetail({ provider: p }: { provider: ProviderView }) {
+function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; onRemoved: () => void }) {
   const { reloadProviders } = useAppData();
   const { settings, update } = useSettings();
   const [keyOpen, setKeyOpen] = useState(false);
@@ -231,6 +263,15 @@ function ProviderDetail({ provider: p }: { provider: ProviderView }) {
         >
           {disabled ? "Disabled (click to enable)" : "Enabled"}
         </button>
+        {p.userPack && (
+          <UserPackActions
+            provider={p}
+            onRemoved={() => {
+              onRemoved();
+              void reloadProviders();
+            }}
+          />
+        )}
       </div>
       {p.keylessRemote && (
         <div className="mt-4 rounded-md border border-line p-3">

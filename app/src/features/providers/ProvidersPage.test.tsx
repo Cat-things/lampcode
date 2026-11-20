@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks } from "@tauri-apps/api/mocks";
@@ -202,5 +202,72 @@ describe("ProvidersPage local servers", () => {
     expect(await screen.findByRole("heading", { name: "Groq" })).toBeTruthy();
     await userEvent.click(await screen.findByRole("button", { name: "Open LM Studio" }));
     expect(await screen.findByRole("heading", { name: "LM Studio" })).toBeTruthy();
+  });
+});
+
+describe("ProvidersPage custom providers, packs and health", () => {
+  function page(providers: ReturnType<typeof provider>[], extra?: (cmd: string, args: Record<string, unknown>) => unknown) {
+    mockSettings({}, (cmd, args) => {
+      if (cmd === "providers_list") return { providers, warnings: [], ageLocked: false };
+      return extra?.(cmd, args);
+    });
+    render(
+      <SettingsProvider>
+        <AppDataProvider lastModel={null}>
+          <ProvidersPage />
+        </AppDataProvider>
+      </SettingsProvider>,
+    );
+  }
+
+  it("opens the custom provider wizard from the page", async () => {
+    page([provider("groq")]);
+    await userEvent.click(await screen.findByRole("button", { name: "Add custom provider" }));
+    expect(screen.getByRole("dialog", { name: "Add a custom provider" })).toBeTruthy();
+  });
+
+  it("opens the health check", async () => {
+    page([provider("groq")]);
+    await userEvent.click(await screen.findByRole("button", { name: "Health check" }));
+    expect(screen.getByRole("dialog", { name: "Provider health" })).toBeTruthy();
+  });
+
+  it("offers Import, and Export all only when there is a custom provider", async () => {
+    page([provider("groq")]);
+    expect(await screen.findByRole("button", { name: "Import pack" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Export all" }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    clearMocks();
+    page([provider("groq"), provider("mine", { userPack: true })]);
+    await screen.findByRole("button", { name: "Import pack" });
+    await vi.waitFor(() => expect((screen.getByRole("button", { name: "Export all" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("offers Export and Remove only for a custom provider, never for a built-in one", async () => {
+    page([provider("mine", { userPack: true, name: "Mine" }), provider("groq")]);
+    const rail = await screen.findByRole("list", { name: "Providers" });
+    await userEvent.click(await within(rail).findByRole("button", { name: /^Mine/ }));
+    expect(await screen.findByRole("button", { name: "Remove provider" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Export" })).toBeTruthy();
+    await userEvent.click(within(rail).getByRole("button", { name: /^Groq/ }));
+    expect(await screen.findByRole("heading", { name: "Groq" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove provider" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+  });
+
+  it("reloads the provider list after a removal", async () => {
+    let removed = false;
+    page([provider("mine", { userPack: true, name: "Mine" }), provider("groq")], (cmd) => {
+      if (cmd === "pack_remove") {
+        removed = true;
+        return null;
+      }
+      return undefined;
+    });
+    const rail = await screen.findByRole("list", { name: "Providers" });
+    await userEvent.click(await within(rail).findByRole("button", { name: /^Mine/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remove provider" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await vi.waitFor(() => expect(removed).toBe(true));
   });
 });
