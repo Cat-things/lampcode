@@ -76,11 +76,7 @@ pub struct WizardSaveInput {
 
 /// Error text for the UI: the key itself and anything key-shaped is removed.
 fn scrub(e: &ProviderError, key: Option<&str>) -> String {
-    let mut text = e.to_string();
-    if let Some(k) = key.map(str::trim).filter(|k| !k.is_empty()) {
-        text = text.replace(k, "[REDACTED]");
-    }
-    ProviderError::Other(text).display_redacted()
+    e.display_scrubbed(key)
 }
 
 fn clean_key(key: &Option<String>) -> Option<&str> {

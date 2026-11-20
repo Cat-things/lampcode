@@ -6,7 +6,11 @@ use crate::agent::{SessionEvent, TurnInput, run_turn};
 use crate::providers::add_server::{self, AddServerInput, AddedServer};
 use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
 use crate::providers::detect::DetectState;
+use crate::providers::health::{self, HealthResult};
 use crate::providers::hub::{Hub, KeyState, ProviderView};
+use crate::providers::packs::{self, ImportPreview};
+use crate::providers::preset::Preset;
+use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, WizardSaveInput};
 use crate::providers::{ProviderError, RateLimitInfo, adapters};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
@@ -31,6 +35,11 @@ const KEYCHAIN_SELFTEST_SERVICE: &str = "LampCode-selftest";
 /// Running turns, so they can be cancelled.
 #[derive(Default)]
 pub struct Turns(Mutex<HashMap<String, CancellationToken>>);
+
+/// Packs from a file the user picked, validated and waiting for their confirmation. Held here so
+/// the frontend confirms by id and never hands the backend pack contents to write.
+#[derive(Default)]
+pub struct PendingImport(Mutex<Vec<Preset>>);
 
 fn ui_err(e: impl std::fmt::Display) -> String {
     crate::security::redact(&e.to_string()).into_owned()
@@ -313,6 +322,26 @@ async fn detect_rescan(hub: State<'_, Hub>) -> Result<DetectState, String> {
     Ok(hub.detect_state())
 }
 
+/// Bundled and user provider folders.
+fn provider_dirs<R: Runtime>(app: &AppHandle<R>) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    let builtin = app
+        .path()
+        .resource_dir()
+        .map_err(ui_err)?
+        .join("resources")
+        .join("providers");
+    let user = app.path().app_data_dir().map_err(ui_err)?.join("providers");
+    Ok((builtin, user))
+}
+
+/// Save settings and push every provider related value into the hub, then recompute the allowlist.
+async fn apply_settings(hub: &Hub, keys: &KeyStore, db: &Db, settings: &Settings) -> Result<(), String> {
+    db.set_settings(settings).await.map_err(ui_err)?;
+    hub.set_params(settings.provider_params.clone());
+    refresh_allowlist(hub, keys, db).await;
+    Ok(())
+}
+
 /// Save a self-hosted server as a user provider pack. Typing the address is
 /// the consent for that one host. The token goes to the key store.
 #[tauri::command]
@@ -324,21 +353,186 @@ async fn server_add<R: Runtime>(
     db: State<'_, Db>,
     input: AddServerInput,
 ) -> Result<AddedServer, String> {
-    let builtin = app
-        .path()
-        .resource_dir()
-        .map_err(ui_err)?
-        .join("resources")
-        .join("providers");
-    let user = app.path().app_data_dir().map_err(ui_err)?.join("providers");
+    let (builtin, user) = provider_dirs(&app)?;
     let mut settings = db.settings().await.map_err(ui_err)?;
     let mut optin = settings.remote_optin.clone();
     let added = add_server::add(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
     settings.remote_optin = optin;
-    db.set_settings(&settings).await.map_err(ui_err)?;
-    hub.set_params(settings.provider_params.clone());
-    refresh_allowlist(&hub, &keys, &db).await;
+    apply_settings(&hub, &keys, &db, &settings).await?;
     Ok(added)
+}
+
+// ---- custom provider wizard ----
+
+/// Detect the protocol of a pasted base URL and list its models. The URL and key are used for
+/// this call only: nothing is saved and the allowlist does not change.
+#[tauri::command]
+#[specta::specta]
+async fn wizard_probe(input: WizardInput) -> Result<WizardProbe, String> {
+    wizard::probe(&input).await
+}
+
+/// One short streamed chat. Each piece of the reply goes to `on_delta`; the full reply is returned.
+#[tauri::command]
+#[specta::specta]
+async fn wizard_test_chat(input: WizardChatInput, on_delta: Channel<String>) -> Result<String, String> {
+    wizard::test_chat(&input, |d| {
+        let _ = on_delta.send(d.to_string());
+    })
+    .await
+}
+
+/// Save the wizard's provider as a user pack, with the key in the key store and consent for that host.
+#[tauri::command]
+#[specta::specta]
+async fn wizard_save<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+    input: WizardSaveInput,
+) -> Result<AddedServer, String> {
+    let (builtin, user) = provider_dirs(&app)?;
+    let mut settings = db.settings().await.map_err(ui_err)?;
+    let mut optin = settings.remote_optin.clone();
+    let added = wizard::save(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
+    settings.remote_optin = optin;
+    apply_settings(&hub, &keys, &db, &settings).await?;
+    Ok(added)
+}
+
+// ---- provider packs ----
+
+/// Export one custom provider (or all of them) to a file the user picks. Returns the path, or
+/// `None` if they cancel. Exports never contain keys.
+#[tauri::command]
+#[specta::specta]
+async fn packs_export<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    provider_id: Option<String>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let text = packs::export(&hub, provider_id.as_deref())?;
+    let name = match &provider_id {
+        Some(id) => format!("lampcode-provider-{id}.json"),
+        None => "lampcode-providers.json".to_string(),
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Export provider pack")
+        .set_file_name(name)
+        .add_filter("Provider pack", &["json"])
+        .save_file(move |f| {
+            let _ = tx.send(f);
+        });
+    let Some(file) = rx.await.map_err(ui_err)? else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(ui_err)?;
+    std::fs::write(&path, text).map_err(|e| ui_err(format!("Could not write the file: {e}")))?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Pick a pack file and validate it. Nothing is written: the result is a preview for the user
+/// to confirm. Returns `None` if they cancel.
+#[tauri::command]
+#[specta::specta]
+async fn packs_import_pick<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    pending: State<'_, PendingImport>,
+) -> Result<Option<ImportPreview>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Import provider pack")
+        .add_filter("Provider pack", &["json"])
+        .pick_file(move |f| {
+            let _ = tx.send(f);
+        });
+    let Some(file) = rx.await.map_err(ui_err)? else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(ui_err)?;
+    let size = std::fs::metadata(&path)
+        .map_err(|e| ui_err(format!("Could not read the file: {e}")))?
+        .len();
+    if size > packs::MAX_IMPORT_BYTES as u64 {
+        return Err("That file is too large to be a provider pack.".into());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|_| "Could not read that file as text.".to_string())?;
+    let parsed = packs::parse_import(&hub, &text)?;
+    *pending.0.lock().unwrap() = parsed.presets;
+    Ok(Some(parsed.preview))
+}
+
+/// Write the packs the user confirmed (by id) from the last picked file. Grants no key and no consent.
+#[tauri::command]
+#[specta::specta]
+async fn packs_import_confirm<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+    pending: State<'_, PendingImport>,
+    ids: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let presets: Vec<Preset> = std::mem::take(&mut *pending.0.lock().unwrap())
+        .into_iter()
+        .filter(|p| ids.contains(&p.id))
+        .collect();
+    if presets.is_empty() {
+        return Err("Nothing to import. Pick the file again.".into());
+    }
+    let imported: Vec<String> = presets.iter().map(|p| p.id.clone()).collect();
+    let (builtin, user) = provider_dirs(&app)?;
+    let mut settings = db.settings().await.map_err(ui_err)?;
+    packs::commit_import(&hub, &keys, &builtin, &user, presets, &mut settings)?;
+    apply_settings(&hub, &keys, &db, &settings).await?;
+    Ok(imported)
+}
+
+#[tauri::command]
+#[specta::specta]
+fn packs_import_cancel(pending: State<'_, PendingImport>) {
+    pending.0.lock().unwrap().clear();
+}
+
+/// Delete a custom provider or added server: pack file, key, consent, variant, params and its
+/// allowlist entry. Built-in providers can only be disabled.
+#[tauri::command]
+#[specta::specta]
+async fn pack_remove<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+    provider_id: String,
+) -> Result<(), String> {
+    let (builtin, user) = provider_dirs(&app)?;
+    let mut settings = db.settings().await.map_err(ui_err)?;
+    packs::remove(&hub, &keys, &builtin, &user, &provider_id, &mut settings)?;
+    apply_settings(&hub, &keys, &db, &settings).await
+}
+
+// ---- health check ----
+
+/// Ping every configured, enabled provider: list models, plus a 1-token request on a free model
+/// when there is one. Never contacts an unconfigured provider and never spends money.
+#[tauri::command]
+#[specta::specta]
+async fn health_check(
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+) -> Result<Vec<HealthResult>, String> {
+    let settings = db.settings().await.map_err(ui_err)?;
+    hub.set_enabled_keyless(settings.remote_optin);
+    hub.set_variants(settings.provider_variant);
+    Ok(health::check_all(&hub, &keys, &settings.disabled_providers, health::DEFAULT_TIMEOUT).await)
 }
 
 // ---- projects and sessions ----
@@ -516,6 +710,15 @@ pub fn builder() -> Builder<Wry> {
         detect_list,
         detect_rescan,
         server_add::<Wry>,
+        wizard_probe,
+        wizard_test_chat,
+        wizard_save::<Wry>,
+        packs_export::<Wry>,
+        packs_import_pick::<Wry>,
+        packs_import_confirm::<Wry>,
+        packs_import_cancel,
+        pack_remove::<Wry>,
+        health_check,
         projects_list,
         project_pick::<Wry>,
         project_remove,

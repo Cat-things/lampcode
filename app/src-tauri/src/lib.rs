@@ -43,6 +43,7 @@ pub fn run() {
             app.manage(keys);
             app.manage(hub);
             app.manage(ipc::Turns::default());
+            app.manage(ipc::PendingImport::default());
             // One scan at startup (loopback only); after that only the Rescan button probes.
             if app.state::<Hub>().start_scan() {
                 let handle = app.handle().clone();

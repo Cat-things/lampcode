@@ -7,6 +7,7 @@ pub mod aws_creds;
 pub mod catalog;
 pub mod creds;
 pub mod detect;
+pub mod health;
 pub mod hub;
 pub mod packs;
 pub mod preset;
@@ -172,6 +173,17 @@ impl ProviderError {
         } else {
             s
         }
+    }
+
+    /// Like [`display_redacted`](Self::display_redacted), and also removes `secret` itself. The
+    /// pattern based redaction only knows key shapes it has seen; a server that echoes back a key
+    /// in any other shape is still scrubbed here.
+    pub fn display_scrubbed(&self, secret: Option<&str>) -> String {
+        let mut text = self.to_string();
+        if let Some(k) = secret.map(str::trim).filter(|k| !k.is_empty()) {
+            text = text.replace(k, "[REDACTED]");
+        }
+        ProviderError::Other(text).display_redacted()
     }
 
     pub fn from_status(status: u16, body: &str, retry_after: Option<u64>) -> Self {

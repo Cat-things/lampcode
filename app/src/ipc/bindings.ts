@@ -47,6 +47,38 @@ export const commands = {
 	 *  the consent for that one host. The token goes to the key store.
 	 */
 	serverAdd: (input: AddServerInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AddedServer>("server_add", { input }, options),
+	/**
+	 *  Detect the protocol of a pasted base URL and list its models. The URL and key are used for
+	 *  this call only: nothing is saved and the allowlist does not change.
+	 */
+	wizardProbe: (input: WizardInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<WizardProbe_Serialize>("wizard_probe", { input }, options),
+	/**  One short streamed chat. Each piece of the reply goes to `on_delta`; the full reply is returned. */
+	wizardTestChat: (input: WizardChatInput_Deserialize, onDelta: Channel<string>, options?: InvokeOptions) => __TAURI_INVOKE<string>("wizard_test_chat", { input, onDelta }, options),
+	/**  Save the wizard's provider as a user pack, with the key in the key store and consent for that host. */
+	wizardSave: (input: WizardSaveInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AddedServer>("wizard_save", { input }, options),
+	/**
+	 *  Export one custom provider (or all of them) to a file the user picks. Returns the path, or
+	 *  `None` if they cancel. Exports never contain keys.
+	 */
+	packsExport: (providerId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("packs_export", { providerId }, options),
+	/**
+	 *  Pick a pack file and validate it. Nothing is written: the result is a preview for the user
+	 *  to confirm. Returns `None` if they cancel.
+	 */
+	packsImportPick: (options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview | null>("packs_import_pick", undefined, options),
+	/**  Write the packs the user confirmed (by id) from the last picked file. Grants no key and no consent. */
+	packsImportConfirm: (ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<string[]>("packs_import_confirm", { ids }, options),
+	packsImportCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("packs_import_cancel", undefined, options),
+	/**
+	 *  Delete a custom provider or added server: pack file, key, consent, variant, params and its
+	 *  allowlist entry. Built-in providers can only be disabled.
+	 */
+	packRemove: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("pack_remove", { providerId }, options),
+	/**
+	 *  Ping every configured, enabled provider: list models, plus a 1-token request on a free model
+	 *  when there is one. Never contacts an unconfigured provider and never spends money.
+	 */
+	healthCheck: (options?: InvokeOptions) => __TAURI_INVOKE<HealthResult_Serialize[]>("health_check", undefined, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),
 	/**  Opens the OS folder picker. Returns `None` if the user cancels. */
 	projectPick: (options?: InvokeOptions) => __TAURI_INVOKE<Project | null>("project_pick", undefined, options),
@@ -161,6 +193,52 @@ export type FreeTier = "none" | "free_tier" | "free_models" | "trial_credits" | 
 /**  The official docs don't state it. */
 "unknown";
 
+export type HealthResult = HealthResult_Serialize | HealthResult_Deserialize;
+
+export type HealthResult_Deserialize = {
+	providerId: string,
+	name: string,
+	status: HealthStatus,
+	/**  Number of models the provider listed. */
+	models?: number | null,
+	listMs?: number | null,
+	chatMs?: number | null,
+	/**  The free model the 1-token request went to. */
+	freeModel?: string | null,
+	/**  Remaining limits, when the response headers expose them. */
+	rateLimit?: RateLimitInfo_Deserialize | null,
+	retryAfterSecs?: number | null,
+	/**  One redacted line for the UI. */
+	detail: string,
+};
+
+export type HealthResult_Serialize = {
+	providerId: string,
+	name: string,
+	status: HealthStatus,
+	/**  Number of models the provider listed. */
+	models: number | null,
+	listMs: number | null,
+	chatMs: number | null,
+	/**  The free model the 1-token request went to. */
+	freeModel: string | null,
+	/**  Remaining limits, when the response headers expose them. */
+	rateLimit: RateLimitInfo_Serialize | null,
+	retryAfterSecs: number | null,
+	/**  One redacted line for the UI. */
+	detail: string,
+};
+
+export type HealthStatus = "ok" | "authError" | "rateLimited" | "error" | 
+/**  The model list worked but there is no free model, so no chat request was sent. */
+"skipped";
+
+export type ImportPreview = {
+	packs: PackPreview[],
+	/**  Entries that were refused, each with the reason. */
+	rejected: string[],
+};
+
 export type KeyPreview = {
 	source: KeySource,
 	masked: string,
@@ -221,6 +299,26 @@ export type ModelEntry_Serialize = {
 	live: boolean,
 };
 
+export type ModelInfo = ModelInfo_Serialize | ModelInfo_Deserialize;
+
+export type ModelInfo_Deserialize = {
+	id: string,
+	name?: string | null,
+	context?: number | null,
+	/**  USD per 1M tokens, when the provider's model list includes it. */
+	priceIn?: number | null,
+	priceOut?: number | null,
+};
+
+export type ModelInfo_Serialize = {
+	id: string,
+	name: string | null,
+	context: number | null,
+	/**  USD per 1M tokens, when the provider's model list includes it. */
+	priceIn: number | null,
+	priceOut: number | null,
+};
+
 export type ModelRef = {
 	providerId: string,
 	modelId: string,
@@ -229,6 +327,21 @@ export type ModelRef = {
 export type NetworkStatus = {
 	allowed: AllowedHost[],
 	blocked: BlockedAttempt[],
+};
+
+/**  What the user is asked to confirm for one pack. */
+export type PackPreview = {
+	id: string,
+	name: string,
+	baseUrl: string,
+	host: string,
+	protocol: Protocol,
+	plainHttp: boolean,
+	keyRequired: boolean,
+	/**  A custom provider with this id exists and will be overwritten. */
+	replaces: boolean,
+	/**  Things the import changed or left out, shown to the user. */
+	notes: string[],
 };
 
 /**
@@ -553,4 +666,76 @@ export type Variant = {
 	name: string,
 	base_url: string,
 	region: string,
+};
+
+export type WizardChatInput = WizardChatInput_Serialize | WizardChatInput_Deserialize;
+
+export type WizardChatInput_Deserialize = {
+	baseUrl: string,
+	key?: string | null,
+	protocol: Protocol,
+	model: string,
+};
+
+export type WizardChatInput_Serialize = {
+	baseUrl: string,
+	key: string | null,
+	protocol: Protocol,
+	model: string,
+};
+
+export type WizardInput = WizardInput_Serialize | WizardInput_Deserialize;
+
+export type WizardInput_Deserialize = {
+	/**  A base URL, host or `host:port`. */
+	baseUrl: string,
+	key?: string | null,
+	/**  `None` means auto-detect. */
+	protocol?: Protocol | null,
+};
+
+export type WizardInput_Serialize = {
+	/**  A base URL, host or `host:port`. */
+	baseUrl: string,
+	key: string | null,
+	/**  `None` means auto-detect. */
+	protocol: Protocol | null,
+};
+
+export type WizardProbe = WizardProbe_Serialize | WizardProbe_Deserialize;
+
+export type WizardProbe_Deserialize = {
+	protocol: Protocol,
+	/**  The exact base URL that answered. This is what gets saved. */
+	baseUrl: string,
+	host: string,
+	/**  Plain http to another machine: the UI warns. */
+	plainHttp: boolean,
+	models: ModelInfo_Deserialize[],
+};
+
+export type WizardProbe_Serialize = {
+	protocol: Protocol,
+	/**  The exact base URL that answered. This is what gets saved. */
+	baseUrl: string,
+	host: string,
+	/**  Plain http to another machine: the UI warns. */
+	plainHttp: boolean,
+	models: ModelInfo_Serialize[],
+};
+
+export type WizardSaveInput = WizardSaveInput_Serialize | WizardSaveInput_Deserialize;
+
+export type WizardSaveInput_Deserialize = {
+	baseUrl: string,
+	key?: string | null,
+	protocol: Protocol,
+	name?: string | null,
+};
+
+export type WizardSaveInput_Serialize = {
+	baseUrl: string,
+	key: string | null,
+	protocol: Protocol,
+	name: string | null,
 };
