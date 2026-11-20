@@ -54,6 +54,8 @@ pub struct Recorded {
     pub path: String,
     pub headers: HeaderMap,
     pub body: serde_json::Value,
+    /// The body exactly as received (for form-encoded requests).
+    pub raw_body: String,
 }
 
 #[derive(Default)]
@@ -105,6 +107,7 @@ async fn handle(
             path: uri.path_and_query().map(|p| p.to_string()).unwrap_or_default(),
             headers,
             body: serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null),
+            raw_body: String::from_utf8_lossy(&body).into_owned(),
         });
         g.replies.pop_front()
     };

@@ -3,9 +3,12 @@
 
 pub mod anthropic;
 pub mod cohere;
+pub mod gemini;
+mod google;
 pub mod ollama;
 pub mod openai_chat;
 pub mod openai_responses;
+pub mod vertex;
 
 use super::{ChatEvent, EventStream, Preset, Protocol, Provider, ProviderError, ratelimit};
 use crate::security::net::{GuardedClient, NetError};
@@ -81,8 +84,10 @@ pub fn build(endpoint: Endpoint) -> Result<Box<dyn Provider>, ProviderError> {
         Protocol::OpenaiChat | Protocol::Cloudflare => Box::new(openai_chat::OpenAiChat(endpoint)),
         Protocol::Anthropic => Box::new(anthropic::Anthropic(endpoint)),
         Protocol::Ollama => Box::new(ollama::Ollama(endpoint)),
+        Protocol::Gemini => Box::new(gemini::Gemini(endpoint)),
+        Protocol::Vertex => Box::new(vertex::Vertex::new(endpoint)?),
         // These adapters land later in milestone 2.5.
-        p @ (Protocol::Gemini | Protocol::Vertex | Protocol::Bedrock | Protocol::Azure) => {
+        p @ (Protocol::Bedrock | Protocol::Azure) => {
             let name = serde_json::to_value(p)
                 .ok()
                 .and_then(|v| v.as_str().map(String::from))
@@ -232,7 +237,7 @@ mod tests {
 
     #[test]
     fn protocols_without_an_adapter_yet_name_themselves() {
-        for p in ["gemini", "vertex", "bedrock", "azure"] {
+        for p in ["bedrock", "azure"] {
             let err = build(endpoint(p)).err().expect("no adapter yet");
             assert!(matches!(&err, ProviderError::Other(m) if m.contains(p)), "{err}");
         }
