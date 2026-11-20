@@ -8,7 +8,7 @@ import { KeyDialog } from "./KeyDialog";
 import { ParamFields } from "./ParamFields";
 import { ProviderIcon } from "./ProviderIcon";
 import { ProviderWarning } from "./ProviderWarning";
-import { ProviderRail } from "./Rail";
+import { ProviderRail, isEuHosted } from "./Rail";
 
 const FREE_LABEL: Record<FreeTier, string> = {
   none: "Paid only",
@@ -30,18 +30,33 @@ export function ProvidersPage({ initial }: { initial?: string }) {
   useEffect(() => {
     if (!selected && ordered[0]) setSelected(ordered[0].id);
   }, [selected, ordered]);
+  const [euOnly, setEuOnly] = useState(false);
   const current = providers.find((p) => p.id === selected);
 
   return (
     <div className="flex h-full min-h-0">
       <div className="w-14 shrink-0 overflow-y-auto border-r border-line py-3">
-        <ProviderRail selected={selected ? [selected] : []} onToggle={setSelected} />
+        <ProviderRail selected={selected ? [selected] : []} onToggle={setSelected} euOnly={euOnly} />
       </div>
       <div className="min-w-0 flex-1 overflow-y-auto p-8">
         <h1 className="text-xl font-semibold">Providers</h1>
         <p className="mt-1 max-w-2xl text-ink-muted">
           LampCode only connects to providers you've set up. Drag icons to reorder, right-click for quick actions.
         </p>
+        <div className="mt-3 flex items-center gap-3">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={euOnly}
+            onClick={() => setEuOnly((v) => !v)}
+            className="h-8 rounded-md border border-line-strong px-3 whitespace-nowrap aria-checked:border-ok aria-checked:text-ok"
+          >
+            EU hosted
+          </button>
+          {euOnly && !providers.some(isEuHosted) && (
+            <span className="text-ink-faint">No EU hosted providers available.</span>
+          )}
+        </div>
         {ageLocked && <AgeUnlock />}
         {providerWarnings.length > 0 && (
           <div role="status" className="mt-4 rounded-lg border border-line-strong bg-surface-1 p-3 text-ink-muted">

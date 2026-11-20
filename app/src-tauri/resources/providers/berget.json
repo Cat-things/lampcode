@@ -1,0 +1,18 @@
+{
+  "id": "berget",
+  "name": "Berget AI",
+  "icon": "berget",
+  "protocol": "openai_chat",
+  "base_url": "https://api.berget.ai/v1",
+  "key_env": "BERGET_API_KEY",
+  "signup_url": "https://console.berget.ai",
+  "docs_url": "https://docs.berget.ai/quickstart",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked state no free tier. Berget states all inference runs on its infrastructure in Stockholm. The env var name is not documented by the provider.",
+  "region": "EU",
+  "tags": [
+    "eu"
+  ],
+  "catalog_id": "berget"
+}

@@ -1,0 +1,19 @@
+{
+  "id": "scaleway",
+  "name": "Scaleway Generative APIs",
+  "icon": "scaleway",
+  "protocol": "openai_chat",
+  "base_url": "https://api.scaleway.ai/v1",
+  "key_env": "SCW_SECRET_KEY",
+  "signup_url": "https://console.scaleway.com/",
+  "docs_url": "https://www.scaleway.com/en/docs/generative-apis/faq/",
+  "checked": "2026-11-20",
+  "free_tier": "free_tier",
+  "free_tier_note": "Free Tier for Serverless: up to 1,000,000 tokens for token-billed models, then billed per million tokens (FAQ); the FAQ does not state whether it renews or what signup conditions apply. All Serverless models are hosted in a data center in Paris, France (FAQ). Zero Data Retention by default per the data privacy page, except that full requests may be stored up to two weeks when a request triggers an error or misuse.",
+  "region": "EU",
+  "tags": [
+    "free",
+    "eu"
+  ],
+  "catalog_id": "scaleway"
+}

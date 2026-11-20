@@ -1,0 +1,19 @@
+{
+  "id": "upstage",
+  "name": "Upstage Solar",
+  "icon": "upstage",
+  "protocol": "openai_chat",
+  "base_url": "https://api.upstage.ai/v1",
+  "key_env": "UPSTAGE_API_KEY",
+  "signup_url": "https://console.upstage.ai/api-keys",
+  "docs_url": "https://console.upstage.ai/docs/capabilities/chat",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked describe pay-as-you-go and prepaid credits and state no free credits. Reasoning traces stream in delta.reasoning. A Korea-only endpoint (kr.api.upstage.ai) exists but is a Closed Beta requiring separate authorization, so it is not shipped. The env var name is a placeholder in the docs.",
+  "region": "Global",
+  "tags": [],
+  "catalog_id": "upstage",
+  "quirks": {
+    "reasoning": "reasoning"
+  }
+}

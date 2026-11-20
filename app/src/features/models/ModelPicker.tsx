@@ -9,7 +9,7 @@ import { formatContext, formatPrice } from "../../lib/format";
 import { IconEye, IconStar, IconTool } from "../../lib/icons";
 import { useSettings } from "../../settings/SettingsProvider";
 import { useAppData } from "../../state/AppData";
-import { ProviderRail, usable } from "../providers/Rail";
+import { ProviderRail, isEuHosted, usable } from "../providers/Rail";
 import { SORTS, filterModels, loadSpeeds, modelKey, sortModels, type SortKey } from "./sortModels";
 
 /** Providers whose live list was already requested this app session. */
@@ -96,6 +96,7 @@ export function PickerPanel({
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("cheapest");
   const [freeOnly, setFreeOnly] = useState(false);
+  const [euOnly, setEuOnly] = useState(false);
   const [filter, setFilter] = useState<string[]>([]);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const panel = useRef<HTMLDivElement>(null);
@@ -135,9 +136,15 @@ export function PickerPanel({
   }, [readyIds]);
 
   const favorites = useMemo(() => new Set(settings.favoriteModels), [settings.favoriteModels]);
+  const euIds = useMemo(() => new Set(providers.filter(isEuHosted).map((p) => p.id)), [providers]);
   const shown = useMemo(
-    () => sortModels(filterModels(models, { query, freeOnly, providers: filter }), sort, { favorites, speed: loadSpeeds() }),
-    [models, query, freeOnly, filter, sort, favorites],
+    () =>
+      sortModels(
+        filterModels(euOnly ? models.filter((m) => euIds.has(m.providerId)) : models, { query, freeOnly, providers: filter }),
+        sort,
+        { favorites, speed: loadSpeeds() },
+      ),
+    [models, query, freeOnly, euOnly, euIds, filter, sort, favorites],
   );
 
   function toggleFavorite(key: string) {
@@ -160,6 +167,7 @@ export function PickerPanel({
         <ProviderRail
           label="Filter by provider"
           selected={filter}
+          euOnly={euOnly}
           onToggle={(id) => setFilter((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))}
         />
       </div>
@@ -204,6 +212,15 @@ export function PickerPanel({
             className="h-8 rounded-md border border-line-strong px-2 whitespace-nowrap aria-checked:border-ok aria-checked:text-ok"
           >
             Free only
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={euOnly}
+            onClick={() => setEuOnly((f) => !f)}
+            className="h-8 rounded-md border border-line-strong px-2 whitespace-nowrap aria-checked:border-ok aria-checked:text-ok"
+          >
+            EU hosted
           </button>
         </div>
         {ready.length === 0 ? (

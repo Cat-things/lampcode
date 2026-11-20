@@ -1,0 +1,17 @@
+{
+  "id": "ionos",
+  "name": "IONOS AI Model Hub",
+  "icon": "ionos",
+  "protocol": "openai_chat",
+  "base_url": "https://openai.inference.de-txl.ionos.com/v1",
+  "key_env": "IONOS_API_TOKEN",
+  "signup_url": "https://dcd.ionos.com",
+  "docs_url": "https://docs.ionos.com/cloud/ai/ai-model-hub/how-tos/text-generation",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked state no free tier; billing is usage-based per token. Tokens are created in the Data Center Designer under Management, Token Manager. IONOS states data processing is confined within Germany.",
+  "region": "EU",
+  "tags": [
+    "eu"
+  ]
+}

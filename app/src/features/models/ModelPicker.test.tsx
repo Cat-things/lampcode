@@ -13,10 +13,14 @@ afterEach(() => {
   clearMocks();
 });
 
-function setup(providers = [provider("groq"), provider("openai", { configured: false, key: "missing" })]) {
+function setup(
+  providers = [provider("groq"), provider("openai", { configured: false, key: "missing" })],
+  extraModels: Record<string, ReturnType<typeof model>[]> = {},
+) {
   const models = {
     groq: [model("groq", "llama-free", { free: true, priceIn: 0, priceOut: 0 }), model("groq", "big-paid", { priceIn: 5, priceOut: 15 })],
     openai: [model("openai", "gpt-x")],
+    ...extraModels,
   } as Record<string, ReturnType<typeof model>[]>;
   const listCalls: string[] = [];
   const saved = mockSettings({}, (cmd, args) => {
@@ -61,6 +65,18 @@ describe("ModelPicker", () => {
     await userEvent.click(screen.getByRole("switch", { name: "Free only" }));
     expect(screen.queryByText("big-paid")).toBeNull();
     expect(screen.getByText("llama-free")).toBeTruthy();
+  });
+
+  it("EU hosted hides models from providers that are not tagged eu", async () => {
+    setup([provider("groq"), provider("scaleway", { tags: ["eu"], region: "EU" })], {
+      scaleway: [model("scaleway", "eu-model")],
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a model" }));
+    await screen.findByText("big-paid");
+    await screen.findByText("eu-model");
+    await userEvent.click(screen.getByRole("switch", { name: "EU hosted" }));
+    expect(screen.queryByText("big-paid")).toBeNull();
+    expect(screen.getByText("eu-model")).toBeTruthy();
   });
 
   it("starring a model saves it to favorites", async () => {

@@ -130,6 +130,24 @@
     ]
   },
   {
+    "id": "berget",
+    "name": "Berget AI",
+    "icon": "berget",
+    "protocol": "openai_chat",
+    "base_url": "https://api.berget.ai/v1",
+    "key_env": "BERGET_API_KEY",
+    "signup_url": "https://console.berget.ai",
+    "docs_url": "https://docs.berget.ai/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier. Berget states all inference runs on its infrastructure in Stockholm. The env var name is not documented by the provider.",
+    "region": "EU",
+    "tags": [
+      "eu"
+    ],
+    "catalog_id": "berget"
+  },
+  {
     "id": "cerebras",
     "name": "Cerebras",
     "icon": "cerebras",
@@ -160,6 +178,31 @@
     "region": "Unknown",
     "tags": [],
     "catalog_id": "chutes"
+  },
+  {
+    "id": "cloudflare",
+    "name": "Cloudflare Workers AI",
+    "icon": "cloudflare",
+    "protocol": "cloudflare",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+    "key_env": "CLOUDFLARE_API_KEY",
+    "signup_url": "https://developers.cloudflare.com/workers-ai/get-started/rest-api/",
+    "docs_url": "https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "10,000 Neurons per day at no charge on Workers Free (cannot go beyond it; upgrade to Workers Paid for more), resets daily at 00:00 UTC. Some models require Workers Paid or prepaid AI Gateway credits. The OpenAI-compatible page documents /chat/completions (most text models), /embeddings and /responses (GPT-OSS only, non-streaming); it does not document a /models endpoint, so the model list may not load and model ids (for example @cf/meta/llama-3.1-8b-instruct) may need to be typed. Tool calling depends on the model (look for the function calling property in the Workers AI model catalog).",
+    "region": "Unknown",
+    "tags": [
+      "free"
+    ],
+    "catalog_id": "cloudflare-workers-ai",
+    "params": [
+      {
+        "id": "account_id",
+        "label": "Cloudflare account ID",
+        "required": true
+      }
+    ]
   },
   {
     "id": "cohere",
@@ -350,6 +393,24 @@
     }
   },
   {
+    "id": "huggingface",
+    "name": "Hugging Face Inference Providers",
+    "icon": "huggingface",
+    "protocol": "openai_chat",
+    "base_url": "https://router.huggingface.co/v1",
+    "key_env": "HF_TOKEN",
+    "signup_url": "https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained",
+    "docs_url": "https://huggingface.co/docs/inference-providers/index",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "Free users get no monthly credits and must purchase credits; PRO gets $2.00 and Team or Enterprise $2.00 per seat per month (pricing page). Requests are routed to a provider serving the model; append :fastest, :cheapest or :provider to the model id to steer routing. Use a fine-grained token with the Make calls to Inference Providers permission.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ],
+    "catalog_id": "huggingface"
+  },
+  {
     "id": "hunyuan",
     "name": "Tencent Hunyuan (TokenHub)",
     "icon": "tencent",
@@ -390,6 +451,46 @@
     "free_tier_note": "Free Tier accounts can use inference after phone verification, which adds a $1 credit. Otherwise a Pro upgrade needs a one-time deposit of at least $5.",
     "region": "Unknown",
     "tags": []
+  },
+  {
+    "id": "infomaniak",
+    "name": "Infomaniak AI Services",
+    "icon": "infomaniak",
+    "protocol": "openai_chat",
+    "base_url": "https://api.infomaniak.com/2/ai/{product_id}/openai/v1",
+    "key_env": "INFOMANIAK_API_KEY",
+    "signup_url": "https://www.infomaniak.com/en/hosting/ai-services",
+    "docs_url": "https://www.infomaniak.com/en/support/faq/2845/quick-start-guide-llm-api",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "One million free credits to test the service for one month; a credit card is required to start using the API. Infomaniak states end-to-end processing in Switzerland, which is outside the EU, so this preset is not tagged eu. Create an API token and copy the product id from the AI Services product. The env var name is not documented by the provider.",
+    "region": "Switzerland",
+    "tags": [],
+    "catalog_id": "infomaniak",
+    "params": [
+      {
+        "id": "product_id",
+        "label": "AI Services product ID",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "ionos",
+    "name": "IONOS AI Model Hub",
+    "icon": "ionos",
+    "protocol": "openai_chat",
+    "base_url": "https://openai.inference.de-txl.ionos.com/v1",
+    "key_env": "IONOS_API_TOKEN",
+    "signup_url": "https://dcd.ionos.com",
+    "docs_url": "https://docs.ionos.com/cloud/ai/ai-model-hub/how-tos/text-generation",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier; billing is usage-based per token. Tokens are created in the Data Center Designer under Management, Token Manager. IONOS states data processing is confined within Germany.",
+    "region": "EU",
+    "tags": [
+      "eu"
+    ]
   },
   {
     "id": "iteracompute",
@@ -539,6 +640,24 @@
     "catalog_id": "nebius"
   },
   {
+    "id": "nous",
+    "name": "Nous Portal",
+    "icon": "nous",
+    "protocol": "openai_chat",
+    "base_url": "https://inference-api.nousresearch.com/v1",
+    "key_env": "NOUS_API_KEY",
+    "signup_url": "https://portal.nousresearch.com",
+    "docs_url": "https://portal.nousresearch.com/api/openapi",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked do not state a free tier (the portal links a Promotions page). The official OpenAPI spec lists /chat/completions and /completions with a stream parameter, no tools parameter and no /models path, so native tool calling is not assumed and the model list may not load. The env var name is not documented by the provider.",
+    "region": "Unknown",
+    "tags": [],
+    "quirks": {
+      "tools": "none"
+    }
+  },
+  {
     "id": "novita",
     "name": "Novita AI",
     "icon": "novita",
@@ -595,6 +714,22 @@
       "reasoning": "auto",
       "ratelimit_headers": "none"
     }
+  },
+  {
+    "id": "ollama-cloud",
+    "name": "Ollama Cloud",
+    "icon": "ollama-cloud",
+    "protocol": "ollama",
+    "base_url": "https://ollama.com",
+    "key_env": "OLLAMA_API_KEY",
+    "signup_url": "https://ollama.com/settings/keys",
+    "docs_url": "https://docs.ollama.com/cloud/api",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The cloud docs checked do not state free-tier limits (they point to a Usage page). Ollama states it processes cloud prompts and responses to answer requests and does not use them to train models; no retention period is stated. Cloud models do not currently support structured outputs.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "ollama-cloud"
   },
   {
     "id": "openai",
@@ -658,6 +793,24 @@
     }
   },
   {
+    "id": "ovhcloud",
+    "name": "OVHcloud AI Endpoints",
+    "icon": "ovhcloud",
+    "protocol": "openai_chat",
+    "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+    "key_env": "OVH_AI_ENDPOINTS_ACCESS_TOKEN",
+    "signup_url": "https://www.ovhcloud.com/en/public-cloud/ai-endpoints/",
+    "docs_url": "https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-getting-started",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Free-tier terms are not stated. Rate limits: anonymous 2 requests per minute per IP and per model; with an API key 400 requests per minute per project and model. Keys from Public Cloud projects in Discovery mode (no payment method) cannot use the service. OVHcloud states AI Endpoints are hosted and run in the European Union (product page) with zero data retention beyond billing data.",
+    "region": "EU",
+    "tags": [
+      "eu"
+    ],
+    "catalog_id": "ovhcloud"
+  },
+  {
     "id": "parasail",
     "name": "Parasail",
     "icon": "parasail",
@@ -669,6 +822,21 @@
     "checked": "2026-11-20",
     "free_tier": "unknown",
     "free_tier_note": "Docs describe pay-per-token serverless; a free tier is not mentioned.",
+    "region": "Unknown",
+    "tags": []
+  },
+  {
+    "id": "perplexity",
+    "name": "Perplexity Orchestrator",
+    "icon": "perplexity",
+    "protocol": "openai_chat",
+    "base_url": "https://api.perplexity.ai/orchestrator/v1",
+    "key_env": "PERPLEXITY_API_KEY",
+    "signup_url": "https://console.perplexity.ai/project/keys",
+    "docs_url": "https://docs.perplexity.ai/getting-started/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier; they mention only sign-up credit and say to buy API credits before calling the API. Uses the Orchestrator API (Chat Completions format); features depend on the model. Sonar Chat Completions support ended on September 27, 2026 per the Sonar page, and the Agent API at /v1 uses the OpenAI Responses format, which this preset does not use.",
     "region": "Unknown",
     "tags": []
   },
@@ -697,6 +865,24 @@
     "quirks": {
       "ratelimit_headers": "none"
     }
+  },
+  {
+    "id": "regolo",
+    "name": "Regolo",
+    "icon": "regolo",
+    "protocol": "openai_chat",
+    "base_url": "https://api.regolo.ai/v1",
+    "key_env": "REGOLO_API_KEY",
+    "signup_url": "https://dashboard.regolo.ai",
+    "docs_url": "https://docs.regolo.ai/getting-started/first-api-call/",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "30-day free trial with 1M tokens per day and stricter rate limits; no credit card required (regolo.ai pricing page, not the docs site). Regolo states zero data retention with full European data residency in European data centers (regolo.ai homepage). The env var name is not documented by the provider.",
+    "region": "EU",
+    "tags": [
+      "eu"
+    ],
+    "catalog_id": "regolo-ai"
   },
   {
     "id": "reka",
@@ -730,6 +916,25 @@
     "region": "Unknown",
     "tags": [],
     "catalog_id": "sambanova"
+  },
+  {
+    "id": "scaleway",
+    "name": "Scaleway Generative APIs",
+    "icon": "scaleway",
+    "protocol": "openai_chat",
+    "base_url": "https://api.scaleway.ai/v1",
+    "key_env": "SCW_SECRET_KEY",
+    "signup_url": "https://console.scaleway.com/",
+    "docs_url": "https://www.scaleway.com/en/docs/generative-apis/faq/",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free Tier for Serverless: up to 1,000,000 tokens for token-billed models, then billed per million tokens (FAQ); the FAQ does not state whether it renews or what signup conditions apply. All Serverless models are hosted in a data center in Paris, France (FAQ). Zero Data Retention by default per the data privacy page, except that full requests may be stored up to two weeks when a request triggers an error or misuse.",
+    "region": "EU",
+    "tags": [
+      "free",
+      "eu"
+    ],
+    "catalog_id": "scaleway"
   },
   {
     "id": "siliconflow",
@@ -799,6 +1004,41 @@
     "region": "Unknown",
     "tags": [],
     "catalog_id": "togetherai"
+  },
+  {
+    "id": "upstage",
+    "name": "Upstage Solar",
+    "icon": "upstage",
+    "protocol": "openai_chat",
+    "base_url": "https://api.upstage.ai/v1",
+    "key_env": "UPSTAGE_API_KEY",
+    "signup_url": "https://console.upstage.ai/api-keys",
+    "docs_url": "https://console.upstage.ai/docs/capabilities/chat",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked describe pay-as-you-go and prepaid credits and state no free credits. Reasoning traces stream in delta.reasoning. A Korea-only endpoint (kr.api.upstage.ai) exists but is a Closed Beta requiring separate authorization, so it is not shipped. The env var name is a placeholder in the docs.",
+    "region": "Global",
+    "tags": [],
+    "catalog_id": "upstage",
+    "quirks": {
+      "reasoning": "reasoning"
+    }
+  },
+  {
+    "id": "venice",
+    "name": "Venice",
+    "icon": "venice",
+    "protocol": "openai_chat",
+    "base_url": "https://api.venice.ai/api/v1",
+    "key_env": "VENICE_API_KEY",
+    "signup_url": "https://venice.ai/settings/api",
+    "docs_url": "https://docs.venice.ai/overview/getting-started",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier. Venice says it does not store or log prompt and response content for normal inference; for Anonymous models the model provider can still see prompt content. Processing location is not stated.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "venice"
   },
   {
     "id": "vertex",

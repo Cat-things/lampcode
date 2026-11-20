@@ -1,0 +1,16 @@
+{
+  "id": "ollama-cloud",
+  "name": "Ollama Cloud",
+  "icon": "ollama-cloud",
+  "protocol": "ollama",
+  "base_url": "https://ollama.com",
+  "key_env": "OLLAMA_API_KEY",
+  "signup_url": "https://ollama.com/settings/keys",
+  "docs_url": "https://docs.ollama.com/cloud/api",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The cloud docs checked do not state free-tier limits (they point to a Usage page). Ollama states it processes cloud prompts and responses to answer requests and does not use them to train models; no retention period is stated. Cloud models do not currently support structured outputs.",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "ollama-cloud"
+}

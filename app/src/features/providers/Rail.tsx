@@ -13,6 +13,10 @@ export function usable(p: ProviderView) {
   return p.configured && !p.disabled;
 }
 
+export function isEuHosted(p: ProviderView) {
+  return p.tags.includes("eu");
+}
+
 /**
  * Vertical provider icon rail. Click filters, drag (or Alt+Up/Down) reorders,
  * right-click (or the context-menu key) opens key/edit/remove/disable actions.
@@ -22,14 +26,18 @@ export function ProviderRail({
   selected,
   onToggle,
   label = "Providers",
+  euOnly = false,
 }: {
   selected: string[];
   onToggle: (id: string) => void;
   label?: string;
+  /** Show only providers tagged `eu` (documented as processing in the EU). */
+  euOnly?: boolean;
 }) {
   const { providers, reloadProviders, setView } = useAppData();
   const { settings, update } = useSettings();
   const ordered = orderProviders(providers, settings.providerOrder);
+  const visible = euOnly ? ordered.filter(isEuHosted) : ordered;
   const [menu, setMenu] = useState<Menu | null>(null);
   const [keyFor, setKeyFor] = useState<ProviderView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +70,8 @@ export function ProviderRail({
   return (
     <div className="flex flex-col items-center gap-1.5">
       <ul aria-label={label} className="flex flex-col items-center gap-1.5">
-        {ordered.map((p, i) => {
+        {visible.map((p) => {
+          const i = ordered.indexOf(p);
           const on = selected.includes(p.id);
           const state = p.disabled ? "disabled" : p.configured ? "ready" : "not configured";
           return (

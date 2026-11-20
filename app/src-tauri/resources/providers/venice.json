@@ -1,0 +1,16 @@
+{
+  "id": "venice",
+  "name": "Venice",
+  "icon": "venice",
+  "protocol": "openai_chat",
+  "base_url": "https://api.venice.ai/api/v1",
+  "key_env": "VENICE_API_KEY",
+  "signup_url": "https://venice.ai/settings/api",
+  "docs_url": "https://docs.venice.ai/overview/getting-started",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked state no free tier. Venice says it does not store or log prompt and response content for normal inference; for Anonymous models the model provider can still see prompt content. Processing location is not stated.",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "venice"
+}

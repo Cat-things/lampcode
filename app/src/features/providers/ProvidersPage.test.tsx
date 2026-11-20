@@ -1,0 +1,58 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { SettingsProvider } from "../../settings/SettingsProvider";
+import { AppDataProvider } from "../../state/AppData";
+import { mockSettings } from "../../test/ipc";
+import { provider } from "../../test/fixtures";
+import { ProvidersPage } from "./ProvidersPage";
+
+afterEach(() => {
+  cleanup();
+  clearMocks();
+});
+
+function setup(providers: ReturnType<typeof provider>[]) {
+  mockSettings({}, (cmd) => {
+    if (cmd === "providers_list") return { providers, warnings: [], ageLocked: false };
+    return undefined;
+  });
+  render(
+    <SettingsProvider>
+      <AppDataProvider lastModel={null}>
+        <ProvidersPage />
+      </AppDataProvider>
+    </SettingsProvider>,
+  );
+}
+
+describe("ProvidersPage EU hosted filter", () => {
+  it("shows only EU tagged providers in the rail while the chip is on", async () => {
+    setup([
+      provider("groq"),
+      provider("scaleway", { tags: ["eu"], region: "EU" }),
+      provider("ionos", { tags: ["eu"], region: "EU" }),
+    ]);
+    const rail = await screen.findByRole("list", { name: "Providers" });
+    await within(rail).findByRole("button", { name: /^Scaleway/ });
+    expect(within(rail).getAllByRole("button").length).toBe(3);
+
+    const chip = screen.getByRole("switch", { name: "EU hosted" });
+    expect(chip.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(chip);
+    expect(chip.getAttribute("aria-checked")).toBe("true");
+    expect(within(rail).queryByRole("button", { name: /^Groq/ })).toBeNull();
+    expect(within(rail).getAllByRole("button").length).toBe(2);
+
+    await userEvent.click(chip);
+    expect(within(rail).getByRole("button", { name: /^Groq/ })).toBeTruthy();
+  });
+
+  it("says so when no provider is EU hosted", async () => {
+    setup([provider("groq")]);
+    await screen.findByRole("list", { name: "Providers" });
+    await userEvent.click(screen.getByRole("switch", { name: "EU hosted" }));
+    expect(screen.getByText("No EU hosted providers available.")).toBeTruthy();
+  });
+});

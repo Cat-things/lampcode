@@ -1,0 +1,23 @@
+{
+  "id": "infomaniak",
+  "name": "Infomaniak AI Services",
+  "icon": "infomaniak",
+  "protocol": "openai_chat",
+  "base_url": "https://api.infomaniak.com/2/ai/{product_id}/openai/v1",
+  "key_env": "INFOMANIAK_API_KEY",
+  "signup_url": "https://www.infomaniak.com/en/hosting/ai-services",
+  "docs_url": "https://www.infomaniak.com/en/support/faq/2845/quick-start-guide-llm-api",
+  "checked": "2026-11-20",
+  "free_tier": "trial_credits",
+  "free_tier_note": "One million free credits to test the service for one month; a credit card is required to start using the API. Infomaniak states end-to-end processing in Switzerland, which is outside the EU, so this preset is not tagged eu. Create an API token and copy the product id from the AI Services product. The env var name is not documented by the provider.",
+  "region": "Switzerland",
+  "tags": [],
+  "catalog_id": "infomaniak",
+  "params": [
+    {
+      "id": "product_id",
+      "label": "AI Services product ID",
+      "required": true
+    }
+  ]
+}
