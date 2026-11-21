@@ -5,6 +5,7 @@ pub mod adapters;
 pub mod add_server;
 pub mod aws_creds;
 pub mod catalog;
+pub mod chain;
 pub mod creds;
 pub mod detect;
 pub mod health;
@@ -159,6 +160,9 @@ pub enum ProviderError {
     Cancelled,
     #[error("no API key set for {0}")]
     NoKey(String),
+    /// The recursion guard refused the request (see `agent::hop`).
+    #[error("{0}")]
+    Ception(crate::agent::hop::ProviderCeption),
     #[error("{0}")]
     Other(String),
 }

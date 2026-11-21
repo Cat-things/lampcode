@@ -61,6 +61,11 @@ pub struct Settings {
     /// Non-secret per-provider values for URL placeholders, by provider id
     /// then param id (for example an account id). Never holds secrets.
     pub provider_params: BTreeMap<String, BTreeMap<String, String>>,
+    /// Agent CLIs the user confirmed running: binary path to the version confirmed. A changed
+    /// path or version is not in here, so it asks again.
+    pub agent_cli_confirmed: BTreeMap<String, String>,
+    /// Hidden achievements already shown (so each toast appears once).
+    pub achievements: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -1,6 +1,7 @@
 //! Protocol adapters. Each one is a pure request builder plus a stream state
 //! machine (both unit tested), wired to HTTP through the guarded client.
 
+pub mod agent_cli;
 pub mod anthropic;
 pub mod azure;
 pub mod bedrock;

@@ -230,6 +230,37 @@ impl Hub {
         }
     }
 
+    /// Base URL of every preset, by id (for chain validation).
+    pub fn base_urls(&self) -> HashMap<String, String> {
+        self.registry
+            .read()
+            .unwrap()
+            .all()
+            .map(|p| (p.id.clone(), p.base_url.clone()))
+            .collect()
+    }
+
+    /// Names of environment variables LampCode reads credentials from. Agent CLI children never
+    /// inherit these: the CLI does its own login.
+    pub fn secret_env_names(&self) -> std::collections::HashSet<String> {
+        let mut names: std::collections::HashSet<String> = [
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN",
+            "AWS_PROFILE",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        for p in self.registry.read().unwrap().all() {
+            if let Some(var) = &p.key_env {
+                names.insert(var.clone());
+            }
+        }
+        names
+    }
+
     /// Resolve Bedrock credentials: env, then the saved key, then the shared
     /// credentials file (see `aws_creds`).
     fn aws_resolve(&self, p: &Preset, keys: &KeyStore) -> Result<Option<aws_creds::Resolved>, ChainError> {

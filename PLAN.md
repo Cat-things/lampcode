@@ -423,6 +423,7 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | vitest, jsdom, @testing-library/{react,dom,user-event}, @types/node | dev | yes, clean | jsdom hit = color math |
 | reqwest (rustls, stream, json, http2) | 0.13.5 | yes, clean | TLS via rustls + aws-lc-rs (clean); rustls-platform-verifier for OS roots |
 | futures-util, async-trait, bytes, url, tokio-util | 0.3.34 / 0.1.92 / 1.12.2 / 2.5.8 / 0.7.20 | yes, clean | |
+| tokio features `process`, `io-util` (pulls signal-hook-registry) | 1.x / 1.4.8 | yes, clean | no hits; used to run agent CLIs and kill their process tree |
 | chrono (no default features) | 0.4.45 | yes, clean | |
 | uuid (v4) | 1.29.3 | yes, clean | |
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |

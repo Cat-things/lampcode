@@ -79,6 +79,18 @@ export const commands = {
 	 *  when there is one. Never contacts an unconfigured provider and never spends money.
 	 */
 	healthCheck: (options?: InvokeOptions) => __TAURI_INVOKE<HealthResult_Serialize[]>("health_check", undefined, options),
+	/**
+	 *  Look for agent CLIs on PATH and read their versions. Runs each found binary's `--version`
+	 *  (with a timeout), so it only happens when the user opens the section or presses Detect.
+	 */
+	agentCliDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentCliInfo_Serialize[]>("agent_cli_detect", undefined, options),
+	/**
+	 *  Record that the user agreed to run this binary at this version. Rejects values that do not
+	 *  match what is installed right now, so a stale dialog cannot confirm something else.
+	 */
+	agentCliConfirm: (id: string, path: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_cli_confirm", { id, path, version }, options),
+	/**  Check a fallback chain before it is saved: it must not route back into itself. */
+	chainValidate: (chain: Chain, options?: InvokeOptions) => __TAURI_INVOKE<null>("chain_validate", { chain }, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),
 	/**  Opens the OS folder picker. Returns `None` if the user cancels. */
 	projectPick: (options?: InvokeOptions) => __TAURI_INVOKE<Project | null>("project_pick", undefined, options),
@@ -127,6 +139,36 @@ export type AddedServer = {
 	plainHttp: boolean,
 };
 
+export type AgentCliInfo = AgentCliInfo_Serialize | AgentCliInfo_Deserialize;
+
+export type AgentCliInfo_Deserialize = {
+	id: string,
+	name: string,
+	path?: string | null,
+	version?: string | null,
+	/**  Why the version could not be read, when it could not. */
+	versionError?: string | null,
+	/**  `Some` when the CLI has no documented non-interactive mode. */
+	unsupported?: string | null,
+	docsUrl: string,
+	/**  The user confirmed this exact path and version. */
+	confirmed: boolean,
+};
+
+export type AgentCliInfo_Serialize = {
+	id: string,
+	name: string,
+	path: string | null,
+	version: string | null,
+	/**  Why the version could not be read, when it could not. */
+	versionError: string | null,
+	/**  `Some` when the CLI has no documented non-interactive mode. */
+	unsupported: string | null,
+	docsUrl: string,
+	/**  The user confirmed this exact path and version. */
+	confirmed: boolean,
+};
+
 export type AllowedHost = {
 	host: string,
 	reason: string,
@@ -143,6 +185,17 @@ export type BlockedAttempt = {
 	reason: string,
 	/**  Unix seconds. */
 	at: number | null,
+};
+
+export type CeptionKind = 
+/**  The request already went through this LampCode. */
+"loop" | 
+/**  More than [`MAX_HOPS`] agent backends deep. */
+"tooDeep";
+
+export type Chain = {
+	name: string,
+	steps: ModelRef[],
 };
 
 export type DetectState = DetectState_Serialize | DetectState_Deserialize;
@@ -518,10 +571,14 @@ export type SearchHit = {
 export type SessionEvent = SessionEvent_Serialize | SessionEvent_Deserialize;
 
 /**  Streamed to the frontend while a turn runs. */
-export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessage_Deserialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Deserialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Deserialize } | { type: "finished"; message: StoredMessage_Deserialize; stopReason: string } | { type: "error"; message: string; saved?: StoredMessage_Deserialize | null };
+export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessage_Deserialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Deserialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Deserialize } | { type: "finished"; message: StoredMessage_Deserialize; stopReason: string } | { type: "error"; message: string; saved?: StoredMessage_Deserialize | null } | 
+/**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
+{ type: "providerCeption"; kind: CeptionKind; hops: number };
 
 /**  Streamed to the frontend while a turn runs. */
-export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null };
+export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null } | 
+/**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
+{ type: "providerCeption"; kind: CeptionKind; hops: number };
 
 export type SessionSummary = SessionSummary_Serialize | SessionSummary_Deserialize;
 
@@ -572,6 +629,13 @@ export type Settings_Deserialize = {
 	 *  then param id (for example an account id). Never holds secrets.
 	 */
 	providerParams?: { [key in string]: { [key in string]: string } },
+	/**
+	 *  Agent CLIs the user confirmed running: binary path to the version confirmed. A changed
+	 *  path or version is not in here, so it asks again.
+	 */
+	agentCliConfirmed?: { [key in string]: string },
+	/**  Hidden achievements already shown (so each toast appears once). */
+	achievements?: string[],
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -600,6 +664,13 @@ export type Settings_Serialize = {
 	 *  then param id (for example an account id). Never holds secrets.
 	 */
 	providerParams: { [key in string]: { [key in string]: string } },
+	/**
+	 *  Agent CLIs the user confirmed running: binary path to the version confirmed. A changed
+	 *  path or version is not in here, so it asks again.
+	 */
+	agentCliConfirmed: { [key in string]: string },
+	/**  Hidden achievements already shown (so each toast appears once). */
+	achievements: string[],
 };
 
 export type StoredMessage = StoredMessage_Serialize | StoredMessage_Deserialize;

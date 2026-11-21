@@ -1,6 +1,7 @@
 //! One chat turn: store the user message, stream the model's answer to the UI,
 //! store the answer with usage and cost.
 
+use crate::agent::hop::CeptionKind;
 use crate::providers::{
     ChatEvent, ChatMessage, ChatRequest, Provider, ProviderError, RateLimitInfo, Role, ToolCall, Usage,
 };
@@ -46,6 +47,11 @@ pub enum SessionEvent {
     Error {
         message: String,
         saved: Option<StoredMessage>,
+    },
+    /// The recursion guard stopped the request: the UI shows the Provider-ception card.
+    ProviderCeption {
+        kind: CeptionKind,
+        hops: u32,
     },
 }
 
@@ -234,6 +240,13 @@ pub async fn run_turn(
                 stop_reason: stop,
             });
             Ok(saved)
+        }
+        Err(ProviderError::Ception(c)) => {
+            emit(SessionEvent::ProviderCeption {
+                kind: c.kind,
+                hops: c.hops,
+            });
+            Err(ProviderError::Ception(c).display_redacted())
         }
         Err(e) => {
             let msg = e.display_redacted();

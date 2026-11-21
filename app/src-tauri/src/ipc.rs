@@ -3,15 +3,17 @@
 //! and must never be edited by hand.
 
 use crate::agent::{SessionEvent, TurnInput, run_turn};
+use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
 use crate::providers::add_server::{self, AddServerInput, AddedServer};
 use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
+use crate::providers::chain::{self, Chain, ChainContext};
 use crate::providers::detect::DetectState;
 use crate::providers::health::{self, HealthResult};
 use crate::providers::hub::{Hub, KeyState, ProviderView};
 use crate::providers::packs::{self, ImportPreview};
 use crate::providers::preset::Preset;
 use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, WizardSaveInput};
-use crate::providers::{ProviderError, RateLimitInfo, adapters};
+use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
 use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage};
@@ -617,7 +619,82 @@ async fn sessions_search(db: State<'_, Db>, query: String) -> Result<Vec<SearchH
     db.search(&query).await.map_err(ui_err)
 }
 
+// ---- agent CLIs and chains ----
+
+/// Look for agent CLIs on PATH and read their versions. Runs each found binary's `--version`
+/// (with a timeout), so it only happens when the user opens the section or presses Detect.
+#[tauri::command]
+#[specta::specta]
+async fn agent_cli_detect(hub: State<'_, Hub>, db: State<'_, Db>) -> Result<Vec<AgentCliInfo>, String> {
+    let settings = db.settings().await.map_err(ui_err)?;
+    let mut found = agent_cli::detect(
+        &agent_cli::path_dirs(),
+        &hub.secret_env_names(),
+        agent_cli::VERSION_TIMEOUT,
+    )
+    .await;
+    for c in &mut found {
+        if let (Some(p), Some(v)) = (&c.path, &c.version) {
+            c.confirmed = agent_cli::is_confirmed(&settings.agent_cli_confirmed, p, v);
+        }
+    }
+    Ok(found)
+}
+
+/// Record that the user agreed to run this binary at this version. Rejects values that do not
+/// match what is installed right now, so a stale dialog cannot confirm something else.
+#[tauri::command]
+#[specta::specta]
+async fn agent_cli_confirm(
+    hub: State<'_, Hub>,
+    db: State<'_, Db>,
+    id: String,
+    path: String,
+    version: String,
+) -> Result<(), String> {
+    let spec = agent_cli::spec(&id).ok_or("unknown agent CLI")?;
+    if spec.is_unsupported() {
+        return Err(agent_cli::UNSUPPORTED_REASON.into());
+    }
+    let current =
+        agent_cli::find_on_path(spec.binary, &agent_cli::path_dirs()).ok_or("that CLI is no longer on PATH")?;
+    if current.display().to_string() != path {
+        return Err("The binary on PATH changed. Detect again.".into());
+    }
+    let now = agent_cli::read_version(&current, &hub.secret_env_names(), agent_cli::VERSION_TIMEOUT)
+        .await
+        .map_err(ui_err)?;
+    if now != version {
+        return Err("The version changed. Detect again.".into());
+    }
+    let mut settings = db.settings().await.map_err(ui_err)?;
+    settings.agent_cli_confirmed.insert(path, version);
+    db.set_settings(&settings).await.map_err(ui_err)
+}
+
+/// Check a fallback chain before it is saved: it must not route back into itself.
+#[tauri::command]
+#[specta::specta]
+fn chain_validate(hub: State<'_, Hub>, chain: Chain) -> Result<(), String> {
+    let ctx = ChainContext {
+        lampcode_endpoints: vec![],
+        base_url_of: Box::new({
+            let bases = hub.base_urls();
+            move |id| bases.get(id).cloned()
+        }),
+    };
+    chain::validate_with(&chain, &ctx).map_err(ui_err)
+}
+
 // ---- chat ----
+
+/// The project folder of a session, where an agent CLI should work.
+async fn session_dir(db: &Db, session_id: &str) -> Option<std::path::PathBuf> {
+    let project_id = db.session(session_id).await.ok().flatten()?.project_id?;
+    let project = db.projects().await.ok()?.into_iter().find(|p| p.id == project_id)?;
+    let dir = std::path::PathBuf::from(project.path);
+    dir.is_dir().then_some(dir)
+}
 
 /// Run one chat turn. Progress streams through `on_event` (errors too); the
 /// command returns when the turn is over.
@@ -637,7 +714,30 @@ async fn chat_send(
     if text.trim().is_empty() {
         return Err("The message is empty.".into());
     }
-    let provider = hub.provider(&model.provider_id, &keys).map_err(provider_err)?;
+    let provider: Box<dyn Provider> = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
+        let settings = db.settings().await.unwrap_or_default();
+        let cwd = session_dir(&db, &session_id).await;
+        match agent_cli::prepare(
+            &model.provider_id,
+            &settings.agent_cli_confirmed,
+            cwd,
+            &hub.secret_env_names(),
+        )
+        .await
+        {
+            Ok(p) => Box::new(p),
+            Err(ProviderError::Ception(c)) => {
+                let _ = on_event.send(SessionEvent::ProviderCeption {
+                    kind: c.kind,
+                    hops: c.hops,
+                });
+                return Ok(());
+            }
+            Err(e) => return Err(provider_err(e)),
+        }
+    } else {
+        hub.provider(&model.provider_id, &keys).map_err(provider_err)?
+    };
     let prices = hub.preset(&model.provider_id).and_then(|p| {
         hub.catalog
             .models(&p)
@@ -719,6 +819,9 @@ pub fn builder() -> Builder<Wry> {
         packs_import_cancel,
         pack_remove::<Wry>,
         health_check,
+        agent_cli_detect,
+        agent_cli_confirm,
+        chain_validate,
         projects_list,
         project_pick::<Wry>,
         project_remove,

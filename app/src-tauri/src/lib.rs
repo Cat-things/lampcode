@@ -14,6 +14,8 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = ipc::builder();
+    // Read LAMPCODE_HOP once at startup: a LampCode started by an agent backend knows its depth.
+    agent::hop::process();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
