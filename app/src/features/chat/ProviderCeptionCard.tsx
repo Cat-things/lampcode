@@ -8,6 +8,8 @@ export const CEPTION_BODY =
   "LampCode asked ScoutCode who asked OpenCode who asked LampCode. Nobody is doing the work. Aborting before the GPUs unionize.";
 export const TURTLES_TOAST = "🏆 Turtles all the way down";
 export const TURTLES_ID = "turtles";
+/** How long the achievement toast stays up. */
+export const TURTLES_TOAST_MS = 6000;
 
 const NODES = ["LampCode", "ScoutCode", "OpenCode", "LampCode"];
 
@@ -66,6 +68,12 @@ export function ProviderCeptionCard({ kind, hops }: { kind: CeptionKind; hops: n
     // Shown once: `seen` flips after the save, which must not re-trigger this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(false), TURTLES_TOAST_MS);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
   return (
     <>

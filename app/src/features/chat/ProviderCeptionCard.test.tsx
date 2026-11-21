@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { SettingsProvider } from "../../settings/SettingsProvider";
 import { mockSettings } from "../../test/ipc";
-import { CEPTION_BODY, CEPTION_TITLE, ProviderCeptionCard, TURTLES_TOAST } from "./ProviderCeptionCard";
+import { CEPTION_BODY, CEPTION_TITLE, ProviderCeptionCard, TURTLES_TOAST, TURTLES_TOAST_MS } from "./ProviderCeptionCard";
 
 function matchMedia(reduced: boolean) {
   vi.stubGlobal("matchMedia", (q: string) => ({
@@ -60,5 +60,21 @@ describe("ProviderCeptionCard", () => {
     render(card);
     await screen.findByText(CEPTION_TITLE);
     expect(screen.queryByText(TURTLES_TOAST)).toBeNull();
+  });
+
+  it("dismisses the Turtles toast by itself after a few seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockSettings({ achievements: [] });
+      render(card);
+      expect(await screen.findByText(TURTLES_TOAST)).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(TURTLES_TOAST_MS + 10);
+      });
+      expect(screen.queryByText(TURTLES_TOAST)).toBeNull();
+      expect(screen.getByText(CEPTION_TITLE)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
