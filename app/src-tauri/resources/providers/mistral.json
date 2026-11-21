@@ -9,11 +9,10 @@
   "docs_url": "https://docs.mistral.ai/api/",
   "checked": "2026-11-20",
   "free_tier": "free_tier",
-  "free_tier_note": "Free mode is the default workspace plan, with the lowest limits (requests per second, tokens per minute and per month) for evaluation. Codestral models are served from this same endpoint.",
-  "region": "EU",
+  "free_tier_note": "Free mode is the default workspace plan, with the lowest limits (requests per second, tokens per minute and per month) for evaluation. Codestral models are served from this same endpoint. The default api.mistral.ai endpoint is global: pick the EU region endpoint for processing pinned to the EU.",
+  "region": "Global",
   "tags": [
-    "free",
-    "eu"
+    "free"
   ],
   "variants": [
     {

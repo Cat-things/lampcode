@@ -13,7 +13,7 @@
     "protocol": {
       "enum": ["openai_chat", "anthropic", "ollama", "openai_responses", "gemini", "vertex", "bedrock", "azure", "cohere", "cloudflare"]
     },
-    "base_url": { "type": "string", "format": "uri", "description": "https, or http for localhost only. May contain {param} placeholders declared in params." },
+    "base_url": { "type": "string", "description": "https, or http for localhost only. May contain {param} placeholders declared in params." },
     "key_env": { "type": ["string", "null"], "description": "Env var that overrides a saved key." },
     "key_required": { "type": "boolean", "default": true },
     "signup_url": { "type": ["string", "null"], "format": "uri" },
@@ -38,7 +38,7 @@
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string" },
-          "base_url": { "type": "string", "format": "uri" },
+          "base_url": { "type": "string", "description": "May contain {param} placeholders declared in params." },
           "region": { "type": "string" }
         }
       }

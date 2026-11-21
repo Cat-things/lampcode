@@ -21,13 +21,14 @@ used under that license, see `THIRD_PARTY_NOTICES.md`.
   normal cooldown.
 - **No polling.** LampCode does not poll `GET /v1/free`. Headers on normal responses are enough, and a poll would
   add traffic to ScoutCode for no gain.
-- **Warning.** Per https://scoutcode.dev/terms, free models may log prompts or train on them, and ScoutCode may
-  route a request to a different model or provider than the one chosen. The preset shows this before you add a key.
+- **Warning.** The preset quotes https://scoutcode.dev/terms: "Some free models may log prompts or use them to
+  improve their models" and "ScoutCode may send any request to a different model or provider than the one you
+  selected". It is shown before you add a key.
 
 ## What LampCode never does
 
 - Never reads `~/.scoutcode/` or any other ScoutCode config, session or key file. A test
-  (`no_code_references_scoutcode_config`) fails the build if the code references that directory.
+  (`no_code_references_scoutcode_config`) fails `cargo test` if the code references that directory.
 - Never uses ScoutCode's OAuth client id. That client belongs to ScoutCode's own app.
 - Never sends `x-scoutcode-desktop-guest` or any header that claims to be ScoutCode's desktop app, and never sets
   a ScoutCode desktop user agent. A mock-server test asserts this on chat and model-list requests.

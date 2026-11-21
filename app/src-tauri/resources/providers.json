@@ -610,8 +610,8 @@
     "base_url": "https://openai.inference.de-txl.ionos.com/v1",
     "key_env": "IONOS_API_TOKEN",
     "signup_url": "https://dcd.ionos.com",
-    "docs_url": "https://docs.ionos.com/cloud/ai/ai-model-hub/how-tos/text-generation",
-    "checked": "2026-11-20",
+    "docs_url": "https://docs.ionos.com/cloud/ai/ai-model-hub/governance-and-compliance/data-handling",
+    "checked": "2026-11-21",
     "free_tier": "unknown",
     "free_tier_note": "The docs checked state no free tier; billing is usage-based per token. Tokens are created in the Data Center Designer under Management, Token Manager. IONOS states data processing is confined within Germany.",
     "region": "EU",
@@ -879,11 +879,10 @@
     "docs_url": "https://docs.mistral.ai/api/",
     "checked": "2026-11-20",
     "free_tier": "free_tier",
-    "free_tier_note": "Free mode is the default workspace plan, with the lowest limits (requests per second, tokens per minute and per month) for evaluation. Codestral models are served from this same endpoint.",
-    "region": "EU",
+    "free_tier_note": "Free mode is the default workspace plan, with the lowest limits (requests per second, tokens per minute and per month) for evaluation. Codestral models are served from this same endpoint. The default api.mistral.ai endpoint is global: pick the EU region endpoint for processing pinned to the EU.",
+    "region": "Global",
     "tags": [
-      "free",
-      "eu"
+      "free"
     ],
     "variants": [
       {
@@ -1359,7 +1358,7 @@
     "tags": [
       "free"
     ],
-    "warning": "scoutcode.dev/terms: free models may log prompts or train on them, and ScoutCode may route a request to a different model or provider than the one you picked. Do not send code or data you would not give a third party. Terms: https://scoutcode.dev/terms",
+    "warning": "From the ScoutCode terms: \"Some free models may log prompts or use them to improve their models\" and \"ScoutCode may send any request to a different model or provider than the one you selected\". Do not send code or data you would not give a third party. Terms: https://scoutcode.dev/terms",
     "quirks": {
       "reasoning": "auto",
       "ratelimit_headers": "scoutcode"
@@ -1684,7 +1683,7 @@
     "checked": "2026-11-20",
     "free_tier": "unknown",
     "free_tier_note": "Subscription plan with its own dedicated endpoint. Coding Plan keys are not interchangeable with standard API keys. See the warning above before adding a key. The docs document no env var; ZAI_CODING_API_KEY is our name. A mainland endpoint is not documented in the pages checked. The Anthropic-compatible endpoint (https://api.z.ai/api/anthropic) is also a Coding Plan endpoint; the OpenAI-compatible one is used because it is the one with documented thinking and caching.",
-    "warning": "Z.ai usage policy: \"GLM Coding Plan may only be used within officially supported tools and products.\" Violations can freeze the plan, and repeated violations can get the account banned. LampCode is not among the tools Z.ai names. Policy: https://docs.z.ai/devpack/usage-policy",
+    "warning": "Z.ai usage policy: \"GLM Coding Plan may only be used within officially supported tools and products.\" \"Violations of the Usage Rules may trigger risk control measures, including rate limiting, account freezing, or other restrictions.\" \"Accounts with more than three violations may be banned.\" Policy: https://docs.z.ai/devpack/usage-policy",
     "region": "Unknown",
     "tags": [],
     "catalog_id": "zai-coding-plan",

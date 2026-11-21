@@ -12,7 +12,7 @@
   "free_tier_note": "ScoutCode serves free models with per-day and per-minute limits that the server sets and may change (the numbers are not published in the sources checked). LampCode reads the x-scoutcode-free-* response headers to show what is left. The key is your own, created at scoutcode.dev/account, and is sent as a Bearer token. The env var name SCOUTCODE_API_KEY is the one ScoutCode's own README documents. LampCode never sends the guest header that marks ScoutCode's desktop app and never reuses its OAuth client.",
   "region": "Unknown",
   "tags": ["free"],
-  "warning": "scoutcode.dev/terms: free models may log prompts or train on them, and ScoutCode may route a request to a different model or provider than the one you picked. Do not send code or data you would not give a third party. Terms: https://scoutcode.dev/terms",
+  "warning": "From the ScoutCode terms: \"Some free models may log prompts or use them to improve their models\" and \"ScoutCode may send any request to a different model or provider than the one you selected\". Do not send code or data you would not give a third party. Terms: https://scoutcode.dev/terms",
   "quirks": {
     "reasoning": "auto",
     "ratelimit_headers": "scoutcode"
