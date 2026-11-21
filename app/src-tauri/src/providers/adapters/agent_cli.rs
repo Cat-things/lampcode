@@ -381,13 +381,82 @@ pub fn file_id(path: &Path) -> std::io::Result<FileId> {
     Ok(FileId { sha256, size })
 }
 
+/// Identity of a file on disk cheap enough to read on every lookup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stamp {
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    ino_dev: (u64, u64),
+}
+
+fn stamp(meta: &std::fs::Metadata) -> Stamp {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    Stamp {
+        size: meta.len(),
+        modified: meta.modified().ok(),
+        #[cfg(unix)]
+        ino_dev: (meta.ino(), meta.dev()),
+    }
+}
+
+/// Hash a file on a blocking thread, never on an async worker.
+pub async fn hash_now(path: &Path) -> std::io::Result<FileId> {
+    let p = path.to_path_buf();
+    tokio::task::spawn_blocking(move || file_id(&p))
+        .await
+        .map_err(std::io::Error::other)?
+}
+
+/// Remembers a file's hash until its size, modification time (or inode) changes. A hit only
+/// skips re-reading the file: callers still compare the result with the stored confirmation.
+#[derive(Default)]
+pub struct HashCache {
+    entries: std::sync::Mutex<std::collections::HashMap<PathBuf, (Stamp, FileId)>>,
+    runs: std::sync::atomic::AtomicUsize,
+}
+
+impl HashCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How many files were actually hashed (cache misses).
+    pub fn runs(&self) -> usize {
+        self.runs.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub async fn file_id(&self, path: &Path) -> std::io::Result<FileId> {
+        let now = stamp(&tokio::fs::metadata(path).await?);
+        if let Some((s, id)) = self.entries.lock().unwrap().get(path)
+            && *s == now
+        {
+            return Ok(id.clone());
+        }
+        let id = hash_now(path).await?;
+        self.runs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.entries
+            .lock()
+            .unwrap()
+            .insert(path.to_path_buf(), (now, id.clone()));
+        Ok(id)
+    }
+}
+
+/// [`HashCache::file_id`] on the process-wide cache.
+pub async fn file_id_cached(path: &Path) -> std::io::Result<FileId> {
+    static CACHE: std::sync::OnceLock<HashCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(HashCache::new).file_id(path).await
+}
+
 /// What the user agreed to for one binary path.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Confirmation {
     pub version: String,
     pub sha256: String,
-    #[specta(type = f64)]
+    #[specta(type = u32)] // exported as a plain number; a binary larger than 4 GB is not expected
     pub size: u64,
     /// The CLI's own auth variables the user chose to pass through from LampCode's environment.
     pub env_allow: Vec<String>,
@@ -449,10 +518,10 @@ pub fn is_confirmed(confirmed: &BTreeMap<String, Confirmation>, path: &str, vers
 }
 
 /// Mark which detected CLIs are confirmed right now (hashes the found files).
-pub fn annotate(found: &mut [AgentCliInfo], confirmed: &BTreeMap<String, Confirmation>) {
+pub async fn annotate(found: &mut [AgentCliInfo], confirmed: &BTreeMap<String, Confirmation>) {
     for c in found {
         if let (Some(p), Some(v)) = (&c.path, &c.version)
-            && let Ok(id) = file_id(Path::new(p))
+            && let Ok(id) = file_id_cached(Path::new(p)).await
         {
             c.confirmed = is_confirmed(confirmed, p, v, &id);
             if c.confirmed {
@@ -478,12 +547,16 @@ pub async fn build_confirmation(
     if current.display().to_string() != path {
         return Err("The binary on PATH changed. Detect again.".into());
     }
-    let before = file_id(&current).map_err(|e| format!("could not read the file: {e}"))?;
+    let before = hash_now(&current)
+        .await
+        .map_err(|e| format!("could not read the file: {e}"))?;
     let now = read_version(&current, scrub, VERSION_TIMEOUT).await?;
     if now != version {
         return Err("The version changed. Detect again.".into());
     }
-    let after = file_id(&current).map_err(|e| format!("could not read the file: {e}"))?;
+    let after = hash_now(&current)
+        .await
+        .map_err(|e| format!("could not read the file: {e}"))?;
     if before != after {
         return Err("The file changed while it was being checked. Detect again.".into());
     }
@@ -545,7 +618,9 @@ pub async fn prepare_in(
     };
     let record = confirmed.get(&key).ok_or_else(|| not_confirmed("new binary"))?;
     // Hash first: nothing is executed, not even --version, until the file matches.
-    let file = file_id(&path).map_err(|e| ProviderError::Other(format!("could not read {key}: {e}")))?;
+    let file = file_id_cached(&path)
+        .await
+        .map_err(|e| ProviderError::Other(format!("could not read {key}: {e}")))?;
     if file.sha256 != record.sha256 || file.size != record.size {
         return Err(not_confirmed("the file changed"));
     }
@@ -569,6 +644,8 @@ pub struct AgentCli {
     /// The complete child environment, hop marker included.
     env: Vec<(String, String)>,
     timeout: Duration,
+    /// Test seam: pretend the process tree could not be controlled.
+    job_fault: bool,
 }
 
 impl AgentCli {
@@ -579,7 +656,14 @@ impl AgentCli {
             cwd,
             env,
             timeout: TURN_TIMEOUT,
+            job_fault: false,
         }
+    }
+
+    /// Test seam: make process tree setup fail, to check the turn fails closed.
+    pub fn with_job_fault(mut self) -> Self {
+        self.job_fault = true;
+        self
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -632,7 +716,12 @@ pub fn arg_prompt_problem(path: &Path, prompt: &str, windows: bool) -> Option<St
                 .into(),
         );
     }
-    let limit = if windows { 30_000 } else { 100_000 };
+    // cmd.exe stops at 8191 characters for a whole batch-file command line.
+    let limit = match (windows, batch) {
+        (true, true) => 8_000,
+        (true, false) => 30_000,
+        _ => 100_000,
+    };
     (prompt.len() > limit).then(|| {
         format!(
             "the conversation is too long to pass to this CLI as an argument ({limit} bytes at most). Start a new chat."
@@ -680,13 +769,16 @@ pub async fn kill_tree(pid: u32) {
     }
     #[cfg(unix)]
     {
-        // The child leads its own process group (see `base_command`), so `-pid` is the group.
-        let _ = Command::new("kill")
-            .args(["-KILL", "--", &format!("-{pid}")])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .await;
+        // The child leads its own process group (see `base_command`), so its pid is the group id.
+        // SAFETY: `killpg` takes plain integers and touches no memory.
+        let rc = unsafe { libc::killpg(pid as libc::pid_t, libc::SIGKILL) };
+        if rc != 0 {
+            let e = std::io::Error::last_os_error();
+            // ESRCH: the group is already gone, which is the outcome we wanted.
+            if e.raw_os_error() != Some(libc::ESRCH) {
+                tracing::warn!("could not kill process group {pid}: {e}");
+            }
+        }
     }
 }
 
@@ -752,28 +844,36 @@ mod job {
 
 /// Everything a CLI run started, so all of it can be killed together.
 struct ProcessTree {
+    #[cfg(not(windows))]
     pid: Option<u32>,
     #[cfg(windows)]
-    job: Option<job::Job>,
+    job: job::Job,
 }
 
 impl ProcessTree {
-    fn attach(child: &tokio::process::Child) -> Self {
-        #[cfg(windows)]
-        let job = child.raw_handle().and_then(|h| job::Job::new(h as _));
-        Self {
-            pid: child.id(),
-            #[cfg(windows)]
-            job,
+    /// Fails closed: if the process cannot be placed under tree control, there is no safe way to
+    /// guarantee its descendants die, so the caller must not run the turn. `fault` is a test seam
+    /// that simulates that failure.
+    fn attach(child: &tokio::process::Child, fault: bool) -> Result<Self, String> {
+        if fault {
+            return Err("simulated failure".into());
         }
+        #[cfg(windows)]
+        {
+            let job = child
+                .raw_handle()
+                .and_then(|h| job::Job::new(h as _))
+                .ok_or("could not place the process in a job object")?;
+            Ok(Self { job })
+        }
+        #[cfg(not(windows))]
+        Ok(Self { pid: child.id() })
     }
 
     async fn kill(&self) {
         #[cfg(windows)]
-        if let Some(j) = &self.job {
-            j.terminate();
-            return;
-        }
+        self.job.terminate();
+        #[cfg(not(windows))]
         if let Some(p) = self.pid {
             kill_tree(p).await;
         }
@@ -848,7 +948,18 @@ impl Provider for AgentCli {
         let mut child = cmd
             .spawn()
             .map_err(|e| ProviderError::Other(format!("could not start {name}: {e}")))?;
-        let tree = ProcessTree::attach(&child);
+        let tree = match ProcessTree::attach(&child, self.job_fault) {
+            Ok(t) => t,
+            Err(why) => {
+                if let Some(pid) = child.id() {
+                    kill_tree(pid).await;
+                }
+                let _ = child.kill().await;
+                return Err(ProviderError::Other(format!(
+                    "{name} was not run: LampCode could not take control of its process tree ({why})"
+                )));
+            }
+        };
         if let (Some(text), Some(mut stdin)) = (stdin_text, child.stdin.take()) {
             tokio::spawn(async move {
                 let _ = stdin.write_all(text.as_bytes()).await;

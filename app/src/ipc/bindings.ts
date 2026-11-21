@@ -81,7 +81,7 @@ export const commands = {
 	healthCheck: (options?: InvokeOptions) => __TAURI_INVOKE<HealthResult_Serialize[]>("health_check", undefined, options),
 	/**
 	 *  Look for agent CLIs on PATH and read their versions. Runs each found binary's `--version`
-	 *  (with a timeout), so it only happens when the user opens the section or presses Detect.
+	 *  (with a timeout), so it only happens when the user presses Detect.
 	 */
 	agentCliDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentCliInfo_Serialize[]>("agent_cli_detect", undefined, options),
 	/**
@@ -211,7 +211,7 @@ export type Chain = {
 export type Confirmation = {
 	version: string,
 	sha256: string,
-	size: number | null,
+	size: number,
 	/**  The CLI's own auth variables the user chose to pass through from LampCode's environment. */
 	envAllow: string[],
 };

@@ -1,3 +1,4 @@
+use crate::providers::adapters::agent_cli::Confirmation;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::BTreeMap;
@@ -37,6 +38,26 @@ fn remote_optin_compat<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMa
     })
 }
 
+/// Confirmations saved by the first version of this field were `path -> version`. They carry no
+/// file hash, so they are dropped (the user confirms again) instead of failing to load the whole
+/// settings file.
+fn agent_cli_confirmed_compat<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, Confirmation>, D::Error> {
+    let raw = BTreeMap::<String, serde_json::Value>::deserialize(d)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|(k, v)| serde_json::from_value::<Confirmation>(v).ok().map(|c| (k, c)))
+        .collect())
+}
+
+/// What the webview may not set: fields only backend commands write. A save from the frontend
+/// keeps the stored value for these, so a stale copy can never erase or forge a confirmation.
+pub fn merge_backend_owned(mut incoming: Settings, current: &Settings) -> Settings {
+    incoming.agent_cli_confirmed = current.agent_cli_confirmed.clone();
+    incoming
+}
+
 /// App settings. Never holds secrets: keys live in the key store.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase", default)]
@@ -64,7 +85,9 @@ pub struct Settings {
     /// Agent CLIs the user confirmed running: binary path to the version, SHA-256 and size that
     /// were confirmed (plus the auth variables the user opted in to passing). A changed path,
     /// version or file is not matched, so it asks again.
-    pub agent_cli_confirmed: BTreeMap<String, crate::providers::adapters::agent_cli::Confirmation>,
+    #[serde(deserialize_with = "agent_cli_confirmed_compat")]
+    #[specta(type = BTreeMap<String, Confirmation>)]
+    pub agent_cli_confirmed: BTreeMap<String, Confirmation>,
     /// Hidden achievements already shown (so each toast appears once).
     pub achievements: Vec<String>,
 }
@@ -85,6 +108,37 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"remoteOptin":["freehost"],"theme":"light"}"#).unwrap();
         assert!(s.remote_optin.is_empty());
         assert_eq!(s.theme, Theme::Light);
+    }
+
+    #[test]
+    fn legacy_agent_cli_confirmations_are_dropped_but_other_settings_survive() {
+        let raw = r#"{"theme":"light","agentCliConfirmed":{"/bin/claude":"1.0","/bin/ok":
+            {"version":"2","sha256":"ab","size":3,"envAllow":[]}}}"#;
+        let s: Settings = serde_json::from_str(raw).unwrap();
+        assert_eq!(s.theme, Theme::Light);
+        assert_eq!(s.agent_cli_confirmed.len(), 1);
+        assert!(s.agent_cli_confirmed.contains_key("/bin/ok"));
+    }
+
+    #[test]
+    fn a_stale_frontend_copy_cannot_overwrite_backend_owned_fields() {
+        let mut current = Settings::default();
+        current.agent_cli_confirmed.insert(
+            "/bin/claude".into(),
+            crate::providers::adapters::agent_cli::Confirmation {
+                version: "1".into(),
+                sha256: "aa".into(),
+                size: 1,
+                env_allow: vec![],
+            },
+        );
+        let incoming = Settings {
+            theme: Theme::Light,
+            ..Settings::default()
+        };
+        let merged = merge_backend_owned(incoming, &current);
+        assert_eq!(merged.theme, Theme::Light);
+        assert_eq!(merged.agent_cli_confirmed, current.agent_cli_confirmed);
     }
 
     #[test]

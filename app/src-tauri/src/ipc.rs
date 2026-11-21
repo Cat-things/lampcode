@@ -17,6 +17,7 @@ use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
 use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage};
+use crate::storage::settings::merge_backend_owned;
 use crate::storage::{Db, ModelRef, Settings};
 use age::secrecy::SecretString;
 use serde::Serialize;
@@ -162,6 +163,9 @@ async fn settings_set(
     keys: State<'_, KeyStore>,
     settings: Settings,
 ) -> Result<(), String> {
+    // Fields only backend commands write keep their stored value, whatever the webview sends.
+    let current = db.settings().await.map_err(ui_err)?;
+    let settings = merge_backend_owned(settings, &current);
     db.set_settings(&settings).await.map_err(ui_err)?;
     hub.set_params(settings.provider_params.clone());
     hub.set_enabled_keyless(settings.remote_optin.clone());
@@ -622,7 +626,7 @@ async fn sessions_search(db: State<'_, Db>, query: String) -> Result<Vec<SearchH
 // ---- agent CLIs and chains ----
 
 /// Look for agent CLIs on PATH and read their versions. Runs each found binary's `--version`
-/// (with a timeout), so it only happens when the user opens the section or presses Detect.
+/// (with a timeout), so it only happens when the user presses Detect.
 #[tauri::command]
 #[specta::specta]
 async fn agent_cli_detect(hub: State<'_, Hub>, db: State<'_, Db>) -> Result<Vec<AgentCliInfo>, String> {
@@ -633,7 +637,7 @@ async fn agent_cli_detect(hub: State<'_, Hub>, db: State<'_, Db>) -> Result<Vec<
         agent_cli::VERSION_TIMEOUT,
     )
     .await;
-    agent_cli::annotate(&mut found, &settings.agent_cli_confirmed);
+    agent_cli::annotate(&mut found, &settings.agent_cli_confirmed).await;
     Ok(found)
 }
 

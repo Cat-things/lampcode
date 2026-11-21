@@ -2954,6 +2954,7 @@ dependencies = [
  "futures-util",
  "jsonwebtoken",
  "keyring",
+ "libc",
  "regex",
  "reqwest",
  "serde",

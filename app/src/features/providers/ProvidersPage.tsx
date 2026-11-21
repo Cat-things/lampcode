@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { commands, type FreeTier, type ProviderView_Serialize as ProviderView } from "../../ipc/bindings";
 import { hasStoredKey, keyLabel } from "./keys";
 import { errorText } from "../../lib/format";
@@ -25,8 +25,23 @@ const FREE_LABEL: Record<FreeTier, string> = {
   unknown: "Free tier not stated",
 };
 
+/**
+ * Reload after something that may have written settings in the backend (adding a server, saving
+ * a wizard provider, importing or removing packs): settings first, so the next save from this
+ * window starts from what the backend stored.
+ */
+function useReloadProviders() {
+  const { reloadProviders } = useAppData();
+  const { reload } = useSettings();
+  return useCallback(async () => {
+    await reload();
+    await reloadProviders();
+  }, [reload, reloadProviders]);
+}
+
 export function ProvidersPage({ initial }: { initial?: string }) {
-  const { providers, providerWarnings, ageLocked, reloadProviders } = useAppData();
+  const { providers, providerWarnings, ageLocked } = useAppData();
+  const reloadProviders = useReloadProviders();
   const { settings } = useSettings();
   const ordered = orderProviders(providers, settings.providerOrder);
   const [selected, setSelected] = useState<string | undefined>(initial ?? ordered[0]?.id);
@@ -137,7 +152,7 @@ export function ProvidersPage({ initial }: { initial?: string }) {
 }
 
 function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; onRemoved: () => void }) {
-  const { reloadProviders } = useAppData();
+  const reloadProviders = useReloadProviders();
   const { settings, update } = useSettings();
   const [keyOpen, setKeyOpen] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -363,7 +378,7 @@ function OllamaModels({ busy, run }: { busy: boolean; run: (label: string, fn: (
 }
 
 function AgeUnlock() {
-  const { reloadProviders } = useAppData();
+  const reloadProviders = useReloadProviders();
   const [pass, setPass] = useState("");
   const [error, setError] = useState<string | null>(null);
   return (

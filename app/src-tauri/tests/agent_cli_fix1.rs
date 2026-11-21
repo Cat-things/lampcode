@@ -290,3 +290,55 @@ async fn a_refused_request_keeps_the_users_message() {
     assert_eq!(msgs[0].content, "please refactor this");
     assert!(matches!(events.lock().unwrap()[0], SessionEvent::UserSaved { .. }));
 }
+
+#[tokio::test]
+async fn a_failed_job_assignment_fails_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = make(dir.path(), "claude").with_job_fault();
+    let started = std::time::Instant::now();
+    let err = match cli.chat_stream(one("MODE:hang"), CancellationToken::new()).await {
+        Ok(_) => panic!("the turn must not run without a way to kill its process tree"),
+        Err(e) => e,
+    };
+    assert!(err.display_redacted().contains("process tree"), "{err}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "no 120 s wait on a hung child"
+    );
+}
+
+#[tokio::test]
+async fn hashes_are_cached_by_file_identity_and_rehashed_on_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("bin");
+    std::fs::write(&f, b"aaaaaaaa").unwrap();
+    let cache = agent_cli::HashCache::new();
+    let a = cache.file_id(&f).await.unwrap();
+    let b = cache.file_id(&f).await.unwrap();
+    assert_eq!(a, b);
+    assert_eq!(cache.runs(), 1, "the second lookup is a cache hit");
+    // Same size, different bytes, later mtime: must be hashed again.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    std::fs::write(&f, b"bbbbbbbb").unwrap();
+    let c = cache.file_id(&f).await.unwrap();
+    assert_ne!(a.sha256, c.sha256);
+    assert_eq!(cache.runs(), 2);
+    // A cached value is still compared against the stored hash.
+    let stale = Confirmation {
+        version: "1".into(),
+        sha256: a.sha256.clone(),
+        size: a.size,
+        env_allow: vec![],
+    };
+    let map = BTreeMap::from([("p".to_string(), stale)]);
+    assert!(!agent_cli::is_confirmed(&map, "p", "1", &c));
+}
+
+#[test]
+fn batch_targets_are_capped_below_the_cmd_limit() {
+    let cmd = Path::new("C:/npm/opencode.cmd");
+    let long = "x".repeat(8100);
+    assert!(agent_cli::arg_prompt_problem(cmd, &long, true).is_some());
+    assert!(agent_cli::arg_prompt_problem(Path::new("C:/bin/opencode.exe"), &long, true).is_none());
+    assert!(agent_cli::arg_prompt_problem(cmd, &"x".repeat(7000), true).is_none());
+}

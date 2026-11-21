@@ -4,6 +4,8 @@ import { commands, type Settings_Serialize as Settings, type Theme } from "../ip
 type Ctx = {
   settings: Settings;
   update: (patch: Partial<Settings>) => Promise<void>;
+  /** Re-read settings from the backend. Call after a command that writes settings itself. */
+  reload: () => Promise<void>;
 };
 
 const SettingsContext = createContext<Ctx | null>(null);
@@ -42,21 +44,44 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const latest = useRef<Settings | null>(null);
   latest.current = settings;
 
-  const update = useCallback(async (patch: Partial<Settings>) => {
-    const prev = latest.current;
-    if (!prev) return;
-    const next = { ...prev, ...patch };
-    latest.current = next;
-    setSettings(next);
+  // Saves run one at a time. Each one re-reads the stored settings first and applies only its
+  // own patch on top, so values written by backend commands (a new provider's consent, an agent
+  // CLI confirmation) are never overwritten by this window's older copy.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+
+  const reload = useCallback(async () => {
     try {
-      await commands.settingsSet(next);
+      const fresh = (await commands.settingsGet()) as Settings;
+      latest.current = fresh;
+      setSettings(fresh);
     } catch (e) {
-      // Roll back only this patch's keys, keeping later changes.
-      const rolled = { ...latest.current, ...Object.fromEntries(Object.keys(patch).map((k) => [k, prev[k as keyof Settings]])) } as Settings;
-      latest.current = rolled;
-      setSettings(rolled);
       setError(String(e));
     }
+  }, []);
+
+  const update = useCallback((patch: Partial<Settings>) => {
+    const run = async () => {
+      const prev = latest.current;
+      if (!prev) return;
+      latest.current = { ...prev, ...patch };
+      setSettings(latest.current);
+      try {
+        const fresh = (await commands.settingsGet()) as Settings;
+        const next = { ...fresh, ...patch };
+        await commands.settingsSet(next);
+        latest.current = next;
+        setSettings(next);
+      } catch (e) {
+        // Roll back only this patch's keys, keeping later changes.
+        const rolled = { ...latest.current, ...Object.fromEntries(Object.keys(patch).map((k) => [k, prev[k as keyof Settings]])) } as Settings;
+        latest.current = rolled;
+        setSettings(rolled);
+        setError(String(e));
+      }
+    };
+    const p = queue.current.then(run, run);
+    queue.current = p.catch(() => {});
+    return p;
   }, []);
 
   if (error && !settings) {
@@ -67,7 +92,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     );
   }
   if (!settings) return null;
-  return <SettingsContext.Provider value={{ settings, update }}>{children}</SettingsContext.Provider>;
+  return <SettingsContext.Provider value={{ settings, update, reload }}>{children}</SettingsContext.Provider>;
 }
 
 export function useSettings(): Ctx {
