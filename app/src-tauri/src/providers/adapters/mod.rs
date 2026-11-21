@@ -120,6 +120,7 @@ fn net_err(e: NetError) -> ProviderError {
     match e {
         NetError::Blocked(h) => ProviderError::Blocked(h),
         NetError::BadUrl => ProviderError::Other("invalid provider URL".into()),
+        e @ NetError::Downgrade(_) => ProviderError::Other(e.to_string()),
     }
 }
 

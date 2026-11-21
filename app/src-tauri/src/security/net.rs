@@ -96,6 +96,29 @@ pub enum NetError {
     Blocked(String),
     #[error("invalid URL")]
     BadUrl,
+    #[error("refused a redirect from https to plain http ({0})")]
+    Downgrade(String),
+}
+
+/// Decide whether a redirect to `next` may be followed after `previous` (oldest first). It must
+/// stay on the same host or go to an allowed one, and never go from https to plain http, even on
+/// the same host: the request (with its auth headers) would then travel unencrypted.
+fn check_redirect(previous: &[reqwest::Url], next: &reqwest::Url, list: &Allowlist) -> Result<(), NetError> {
+    let host = next.host_str().map(normalize_host).unwrap_or_default();
+    if next.scheme() != "https" && previous.iter().any(|u| u.scheme() == "https") {
+        list.record_block(&host, "redirect from https to http refused");
+        return Err(NetError::Downgrade(host));
+    }
+    let same_host = previous
+        .last()
+        .and_then(|u| u.host_str())
+        .is_some_and(|h| normalize_host(h) == host);
+    if same_host || list.is_allowed(&host) {
+        Ok(())
+    } else {
+        list.record_block(&host, "redirect target not allowed");
+        Err(NetError::Blocked(host))
+    }
 }
 
 #[derive(Clone)]
@@ -115,17 +138,9 @@ impl GuardedClient {
             if attempt.previous().len() >= 5 {
                 return attempt.error("too many redirects");
             }
-            let host = attempt.url().host_str().map(normalize_host).unwrap_or_default();
-            let same_host = attempt
-                .previous()
-                .last()
-                .and_then(|u| u.host_str())
-                .is_some_and(|h| normalize_host(h) == host);
-            if same_host || for_redirects.is_allowed(&host) {
-                attempt.follow()
-            } else {
-                for_redirects.record_block(&host, "redirect target not allowed");
-                attempt.error(NetError::Blocked(host))
+            match check_redirect(attempt.previous(), attempt.url(), &for_redirects) {
+                Ok(()) => attempt.follow(),
+                Err(e) => attempt.error(e),
             }
         });
         let client = reqwest::Client::builder()
@@ -280,6 +295,31 @@ mod tests {
             list.record_block(&format!("h{i}.com"), "x");
         }
         assert_eq!(list.blocked().len(), BLOCKED_KEEP);
+    }
+
+    #[test]
+    fn redirect_rules_refuse_https_to_http_even_on_the_same_host() {
+        let list = Allowlist::new();
+        list.allow("api.example.com", "p");
+        let u = |s: &str| reqwest::Url::parse(s).unwrap();
+        let https = [u("https://api.example.com/v1/models")];
+        assert_eq!(
+            check_redirect(&https, &u("http://api.example.com/v1/models"), &list),
+            Err(NetError::Downgrade("api.example.com".into()))
+        );
+        // A downgrade later in the chain is refused too.
+        let chain = [u("https://api.example.com/a"), u("https://api.example.com/b")];
+        assert!(check_redirect(&chain, &u("http://api.example.com/c"), &list).is_err());
+        assert!(list.blocked().iter().any(|b| b.reason.contains("https to http")));
+        // Same host https to https, http to https, and plain http on the same host are fine.
+        assert_eq!(check_redirect(&https, &u("https://api.example.com/v2"), &list), Ok(()));
+        let http = [u("http://127.0.0.1:1234/v1")];
+        assert_eq!(check_redirect(&http, &u("http://127.0.0.1:1234/v2"), &list), Ok(()));
+        assert_eq!(check_redirect(&http, &u("https://api.example.com/v1"), &list), Ok(()));
+        assert_eq!(
+            check_redirect(&https, &u("https://evil.example.com/"), &list),
+            Err(NetError::Blocked("evil.example.com".into()))
+        );
     }
 
     #[tokio::test]
