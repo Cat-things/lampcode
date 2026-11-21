@@ -331,3 +331,39 @@ fn built_in_presets_cannot_be_removed() {
     assert!(w.keys.get("groq").unwrap().is_some(), "the key is untouched");
     assert!(packs::remove(&w.hub, &w.keys, &source_builtin_dir(), &w.user, "nope", &mut w.settings).is_err());
 }
+
+#[test]
+fn a_commit_that_hits_a_built_in_id_clears_nothing() {
+    let mut w = world();
+    let parsed = packs::parse_import(&w.hub, &pack_json("friend", "https://llm.example.com/v1")).unwrap();
+    let mut presets = parsed.presets;
+    // The registry changed after the preview: one id now belongs to a built-in provider.
+    let mut clash = presets[0].clone();
+    clash.id = "groq".into();
+    presets.push(clash);
+    w.keys.set("groq", SecretString::from(KEY)).unwrap();
+    w.keys.set("friend", SecretString::from(KEY)).unwrap();
+    w.settings.provider_variant.insert("groq".into(), "x".into());
+    let err = packs::commit_import(
+        &w.hub,
+        &w.keys,
+        &source_builtin_dir(),
+        &w.user,
+        presets,
+        &mut w.settings,
+    )
+    .unwrap_err();
+    assert!(err.contains("built-in"), "{err}");
+    assert_eq!(
+        w.keys.get("groq").unwrap().unwrap().expose_secret(),
+        KEY,
+        "built-in key kept"
+    );
+    assert_eq!(
+        w.keys.get("friend").unwrap().unwrap().expose_secret(),
+        KEY,
+        "nothing wiped"
+    );
+    assert!(w.settings.provider_variant.contains_key("groq"));
+    assert!(!w.user.join("friend.json").exists(), "nothing written");
+}

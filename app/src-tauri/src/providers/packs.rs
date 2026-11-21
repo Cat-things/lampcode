@@ -197,7 +197,7 @@ pub fn parse_import(hub: &Hub, text: &str) -> Result<ParsedImport, String> {
         let replaces = hub.origin(&preset.id) == Some(Origin::User);
         if replaces {
             notes.push(
-                "This replaces the provider you already have with this id. Its saved key, allowed host and                  settings will be cleared."
+                "This replaces the provider you already have with this id. Its saved key, allowed host and settings will be cleared."
                     .into(),
             );
         }
@@ -288,7 +288,12 @@ pub fn commit_import(
     // An id that already has state (a saved key, consent, an endpoint choice, params, an env var
     // mapping) never carries it into the imported pack, whether or not the old pack is still in the
     // registry: a pack must not inherit a secret or a grant that was made for something else.
-    // Done first, so a key store that refuses (locked) stops the import with nothing written.
+    // Done before anything is written, so a key store that refuses (locked) stops the import
+    // with nothing written. The built-in check runs before it: the registry may have changed
+    // since the preview, and a built-in provider's key must never be cleared by an import.
+    if let Some(p) = presets.iter().find(|p| hub.origin(&p.id) == Some(Origin::Builtin)) {
+        return Err(format!("{:?} belongs to a built-in provider.", p.id));
+    }
     for preset in &presets {
         keys.delete(&preset.id)
             .map_err(|e| redact(&format!("Could not clear the saved key for {:?}: {e}", preset.id)).into_owned())?;
@@ -298,11 +303,6 @@ pub fn commit_import(
         settings.provider_params.remove(&preset.id);
     }
     for preset in &presets {
-        // Re-check at commit time: the registry may have changed since the preview.
-        if hub.origin(&preset.id) == Some(Origin::Builtin) {
-            restore(&backups);
-            return Err(format!("{:?} belongs to a built-in provider.", preset.id));
-        }
         let target = user_dir.join(format!("{}.json", preset.id));
         let elsewhere = find_pack_file(user_dir, &preset.id).filter(|p| p != &target);
         for path in std::iter::once(target.clone()).chain(elsewhere.clone()) {

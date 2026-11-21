@@ -6,6 +6,10 @@ import { mockSettings } from "../../test/ipc";
 import { provider } from "../../test/fixtures";
 import { ExportAllButton, ImportPackButton, UserPackActions } from "./Packs";
 
+
+/** The note `packs::parse_import` adds when a pack replaces an existing one. */
+const REPLACE_NOTE =
+  "This replaces the provider you already have with this id. Its saved key, allowed host and settings will be cleared.";
 afterEach(() => {
   cleanup();
   clearMocks();
@@ -78,7 +82,7 @@ describe("import pack", () => {
   it("lists rejected entries and notes, and warns when a pack replaces one or uses plain http", async () => {
     setup({
       packs_import_pick: () => ({
-        packs: [{ ...pack, replaces: true, plainHttp: true, notes: ["Ignored its env var setting."] }],
+        packs: [{ ...pack, replaces: true, plainHttp: true, notes: ["Ignored its env var setting.", REPLACE_NOTE] }],
         rejected: ['"groq": the id "groq" belongs to a built-in provider, which a pack cannot replace.'],
       }),
     });
@@ -94,7 +98,14 @@ describe("import pack", () => {
   it("says a replace clears the key and settings, and shows variants, docs and key need", async () => {
     setup({
       packs_import_pick: () => ({
-        packs: [{ ...pack, replaces: true, variants: [{ name: "EU", baseUrl: "https://eu.friend.example.com/v1", host: "eu.friend.example.com" }] }],
+        packs: [
+          {
+            ...pack,
+            replaces: true,
+            notes: [REPLACE_NOTE],
+            variants: [{ name: "EU", baseUrl: "https://eu.friend.example.com/v1", host: "eu.friend.example.com" }],
+          },
+        ],
         rejected: [],
       }),
     });
@@ -102,6 +113,8 @@ describe("import pack", () => {
     await userEvent.click(screen.getByRole("button", { name: "Import pack" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toMatch(/saved key, allowed host and settings will be cleared/i);
+    // The backend's note is the only place the warning comes from: it is shown once.
+    expect(dialog.textContent?.split("will be cleared").length).toBe(2);
     expect(dialog.textContent).toContain("eu.friend.example.com");
     expect(dialog.textContent).toContain("https://friend.example.com/docs");
     expect(dialog.textContent).toMatch(/needs a key/);

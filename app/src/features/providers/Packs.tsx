@@ -102,12 +102,6 @@ export function ImportPackButton({ onChanged }: { onChanged: (ids: string[]) => 
                     </ul>
                   </div>
                 )}
-                {p.replaces && (
-                  <p className="mt-1 text-ink">
-                    This replaces the provider you already have with this id. Its saved key, allowed host and settings will be
-                    cleared.
-                  </p>
-                )}
                 {p.plainHttp && (
                   <p className="mt-1 text-danger">Plain http: prompts and keys would cross the network unencrypted.</p>
                 )}
