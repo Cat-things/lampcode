@@ -129,7 +129,49 @@ pub fn parse(style: RateLimitHeaders, h: &HeaderMap) -> RateLimitInfo {
             reset_secs: reset("x-ratelimit-reset"),
             ..Default::default()
         },
+        RateLimitHeaders::Scoutcode => scoutcode(h),
         RateLimitHeaders::None => RateLimitInfo::default(),
+    }
+}
+
+/// ScoutCode reports two free-model windows: requests left today
+/// (`x-scoutcode-free-{left,limit}-today`, resetting at the ISO time in
+/// `x-scoutcode-free-resets`) and requests left this minute
+/// (`x-scoutcode-free-{left,limit}-minute`). The window with the smaller share
+/// left is reported, since that is the one that blocks the next request.
+fn scoutcode(h: &HeaderMap) -> RateLimitInfo {
+    let day = (
+        num(h, "x-scoutcode-free-limit-today"),
+        num(h, "x-scoutcode-free-left-today"),
+    );
+    let minute = (
+        num(h, "x-scoutcode-free-limit-minute"),
+        num(h, "x-scoutcode-free-left-minute"),
+    );
+    let frac = |(lim, left): (Option<u64>, Option<u64>)| match (lim, left) {
+        (Some(l), Some(r)) if l > 0 => (r as f64 / l as f64).clamp(0.0, 1.0),
+        _ => f64::INFINITY,
+    };
+    let day_resets = h
+        .get("x-scoutcode-free-resets")
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_duration_secs);
+    let use_minute = minute.1.is_some() && (day.1.is_none() || frac(minute) < frac(day));
+    if use_minute {
+        // The minute window has no reset header: it rolls over within 60 seconds.
+        RateLimitInfo {
+            requests_limit: minute.0,
+            requests_remaining: minute.1,
+            reset_secs: Some(60.0),
+            ..Default::default()
+        }
+    } else {
+        RateLimitInfo {
+            requests_limit: day.0,
+            requests_remaining: day.1,
+            reset_secs: day_resets,
+            ..Default::default()
+        }
     }
 }
 
@@ -173,6 +215,33 @@ mod tests {
         let info = parse(RateLimitHeaders::Anthropic, &h);
         assert_eq!(info.requests_limit, Some(50));
         assert_eq!(info.headroom(), Some(0.98));
+    }
+
+    #[test]
+    fn scoutcode_style_reports_the_tighter_window() {
+        let h = headers(&[
+            ("x-scoutcode-free-tier", "starter"),
+            ("x-scoutcode-free-left-today", "30"),
+            ("x-scoutcode-free-limit-today", "100"),
+            ("x-scoutcode-free-left-minute", "9"),
+            ("x-scoutcode-free-limit-minute", "10"),
+            ("x-scoutcode-free-resets", "2099-01-01T00:00:00Z"),
+        ]);
+        let info = parse(RateLimitHeaders::Scoutcode, &h);
+        assert_eq!((info.requests_limit, info.requests_remaining), (Some(100), Some(30)));
+        assert!(info.reset_secs.unwrap() > 3600.0);
+        // The minute window is the tighter one now.
+        let h = headers(&[
+            ("x-scoutcode-free-left-today", "90"),
+            ("x-scoutcode-free-limit-today", "100"),
+            ("x-scoutcode-free-left-minute", "1"),
+            ("x-scoutcode-free-limit-minute", "10"),
+        ]);
+        let info = parse(RateLimitHeaders::Scoutcode, &h);
+        assert_eq!(info.headroom(), Some(0.1));
+        assert_eq!(info.reset_secs, Some(60.0));
+        // Paid answers carry no free headers.
+        assert!(parse(RateLimitHeaders::Scoutcode, &HeaderMap::new()).is_empty());
     }
 
     #[test]

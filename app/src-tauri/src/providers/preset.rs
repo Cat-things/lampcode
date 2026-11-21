@@ -603,6 +603,27 @@ mod tests {
         assert!(!p.tags.contains(&Tag::Free));
     }
 
+    #[test]
+    fn scoutcode_preset_parses_and_carries_its_terms_warning() {
+        let reg = PresetRegistry::load(&source_builtin_dir(), None).expect("bundled presets load");
+        let p = reg.get("scoutcode").expect("preset exists");
+        assert_eq!(p.base_url, "https://scoutcode.dev/v1");
+        assert_eq!(
+            p.quirks.ratelimit_headers,
+            crate::providers::quirks::RateLimitHeaders::Scoutcode
+        );
+        let w = p.warning.as_deref().expect("warning set");
+        assert!(w.contains("log prompts"), "logging caveat");
+        assert!(w.contains("different model"), "re-routing caveat");
+        assert!(w.contains("https://scoutcode.dev/terms"));
+        assert!(
+            !p.quirks
+                .extra_headers
+                .keys()
+                .any(|k| k.to_lowercase().contains("guest"))
+        );
+    }
+
     fn resources_dir() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources")
     }

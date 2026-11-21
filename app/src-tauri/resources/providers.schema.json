@@ -71,7 +71,7 @@
         "user_agent": { "type": ["string", "null"] },
         "auth_header": { "type": ["string", "null"], "description": "Header that carries the key instead of Authorization. Must be a valid header name; host and similar are rejected." },
         "auth_prefix": { "type": ["string", "null"], "description": "Text placed before the key in auth_header, for example 'Bearer '." },
-        "ratelimit_headers": { "enum": ["openai", "anthropic", "simple", "none"] },
+        "ratelimit_headers": { "enum": ["openai", "anthropic", "simple", "scoutcode", "none"] },
         "images": { "enum": ["none", "native"] },
         "model_id": {
           "type": "object",

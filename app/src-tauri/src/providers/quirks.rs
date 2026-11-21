@@ -107,6 +107,8 @@ pub enum RateLimitHeaders {
     Anthropic,
     /// `x-ratelimit-{limit,remaining,reset}` (single bucket)
     Simple,
+    /// ScoutCode's `x-scoutcode-free-*` quota headers (day and minute windows).
+    Scoutcode,
     None,
 }
 
