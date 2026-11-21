@@ -27,4 +27,14 @@ describe("ParamFields", () => {
     const { container } = render(<ParamFields specs={[]} values={{}} onSave={() => {}} />);
     expect(container.firstChild).toBeNull();
   });
+
+  it("shows why the saved values do not make a usable endpoint", () => {
+    render(<ParamFields specs={specs} values={{ account_id: "a/b" }} error={'"Account ID" may only contain letters'} onSave={() => {}} />);
+    expect(screen.getByRole("alert").textContent).toContain("may only contain letters");
+  });
+
+  it("shows no error when the values are fine", () => {
+    render(<ParamFields specs={specs} values={{ account_id: "abc" }} error={null} onSave={() => {}} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

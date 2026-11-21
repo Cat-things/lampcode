@@ -245,6 +245,7 @@ function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; on
       <ParamFields
         specs={p.params}
         values={settings.providerParams[p.id] ?? {}}
+        error={p.paramError}
         onSave={(id, value) => {
           void edit({ kind: "param", providerId: p.id, paramId: id, value }).then(reloadProviders);
         }}

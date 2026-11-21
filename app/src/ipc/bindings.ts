@@ -520,6 +520,11 @@ export type ProviderView_Deserialize = {
 	configured: boolean,
 	/**  Non-secret settings this provider needs (values live in app settings). */
 	params: ParamSpec_Deserialize[],
+	/**
+	 *  Why the saved settings do not make a usable endpoint (a missing or invalid value), shown
+	 *  next to the fields. `None` when they do.
+	 */
+	paramError?: string | null,
 	disabled: boolean,
 	/**  Needs no key but is hosted remotely: off until the user enables it. */
 	keylessRemote: boolean,
@@ -558,6 +563,11 @@ export type ProviderView_Serialize = {
 	configured: boolean,
 	/**  Non-secret settings this provider needs (values live in app settings). */
 	params: ParamSpec_Serialize[],
+	/**
+	 *  Why the saved settings do not make a usable endpoint (a missing or invalid value), shown
+	 *  next to the fields. `None` when they do.
+	 */
+	paramError: string | null,
 	disabled: boolean,
 	/**  Needs no key but is hosted remotely: off until the user enables it. */
 	keylessRemote: boolean,

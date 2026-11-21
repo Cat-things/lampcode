@@ -9,10 +9,13 @@ type Spec = { id: string; label: string; required: boolean };
 export function ParamFields({
   specs,
   values,
+  error = null,
   onSave,
 }: {
   specs: Spec[];
   values: Record<string, string>;
+  /** Why the saved values do not make a usable endpoint, from the backend. */
+  error?: string | null;
   onSave: (id: string, value: string) => void;
 }) {
   if (specs.length === 0) return null;
@@ -21,6 +24,11 @@ export function ParamFields({
       {specs.map((s) => (
         <ParamField key={s.id} spec={s} saved={values[s.id] ?? ""} onSave={onSave} />
       ))}
+      {error && (
+        <p role="alert" className="text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

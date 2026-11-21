@@ -56,6 +56,9 @@ pub struct ProviderView {
     pub configured: bool,
     /// Non-secret settings this provider needs (values live in app settings).
     pub params: Vec<ParamSpec>,
+    /// Why the saved settings do not make a usable endpoint (a missing or invalid value), shown
+    /// next to the fields. `None` when they do.
+    pub param_error: Option<String>,
     pub disabled: bool,
     /// Needs no key but is hosted remotely: off until the user enables it.
     pub keyless_remote: bool,
@@ -337,7 +340,8 @@ impl Hub {
                 let key = self.key_state(p, keys);
                 let sel = self.selected(p);
                 let values = self.params_for(&p.id);
-                let params_ok = sel.resolve_base_url(&values).is_ok();
+                let param_error = sel.resolve_base_url(&values).err();
+                let params_ok = param_error.is_none();
                 let keyless_remote = sel.is_keyless_remote(&values);
                 let host = sel.resolved_host(&values);
                 // Consent is per host: it does not follow a variant or preset change.
@@ -377,6 +381,7 @@ impl Hub {
                     key,
                     configured,
                     params: p.params.clone(),
+                    param_error,
                     disabled: disabled.contains(&p.id),
                     keyless_remote,
                     keyless_enabled,
@@ -1036,6 +1041,31 @@ mod tests {
         assert!(!v.configured, "required param missing");
         h.set_params(account("acc42"));
         assert!(h.views(&keys, &[]).remove(0).configured);
+    }
+
+    #[test]
+    fn a_missing_or_invalid_param_is_explained_in_the_view() {
+        let h = templated_hub();
+        let keys = memory_store();
+        keys.set("tpl", SecretString::from("tok_test_value_123456")).unwrap();
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(!v.configured);
+        assert!(
+            v.param_error
+                .as_deref()
+                .is_some_and(|e| e.contains("needs the setting")),
+            "{v:?}"
+        );
+        h.set_params(account("bad/value"));
+        let v = h.views(&keys, &[]).remove(0);
+        assert!(
+            v.param_error.as_deref().is_some_and(|e| e.contains("may only contain")),
+            "{v:?}"
+        );
+        h.set_params(account("acc42"));
+        let v = h.views(&keys, &[]).remove(0);
+        assert_eq!(v.param_error, None);
+        assert!(v.configured);
     }
 
     #[test]

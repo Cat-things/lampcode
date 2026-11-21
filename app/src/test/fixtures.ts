@@ -27,6 +27,7 @@ export function provider(id: string, over: Partial<ProviderView> = {}): Provider
     euHosted: false,
     variant: null,
     userPack: false,
+    paramError: null,
     ...over,
   };
 }
