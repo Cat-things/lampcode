@@ -26,6 +26,11 @@ for (const [pid, p] of Object.entries(raw).sort(([a], [b]) => a.localeCompare(b)
       vision: (m.modalities?.input ?? []).includes("image"),
       reasoning: Boolean(m.reasoning),
       released: m.release_date ?? null,
+      // What the model produces (text, image, video, audio). Image and video only models are
+      // labelled in the picker and never offered for text chat.
+      output: Array.isArray(m.modalities?.output)
+        ? m.modalities.output.filter((x) => typeof x === "string").map((x) => x.toLowerCase())
+        : null,
     };
   }
   providers[pid] = { name: p.name ?? pid, models };

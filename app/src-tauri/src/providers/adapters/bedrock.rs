@@ -218,8 +218,14 @@ pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
                     let input: Value = serde_json::from_str(&c.arguments).unwrap_or_else(|_| json!({}));
                     blocks.push(json!({ "toolUse": { "toolUseId": c.id, "name": c.name, "input": input } }));
                 }
-                if !blocks.is_empty() {
-                    messages.push(json!({ "role": "assistant", "content": blocks }));
+                if blocks.is_empty() {
+                    continue;
+                }
+                // Converse requires alternating roles: two assistant turns in a row (a failed
+                // turn, then a retry) become one.
+                match messages.last_mut() {
+                    Some(last) if last["role"] == "assistant" => last["content"].as_array_mut().unwrap().extend(blocks),
+                    _ => messages.push(json!({ "role": "assistant", "content": blocks })),
                 }
             }
             Role::Tool => {
@@ -388,7 +394,7 @@ impl Provider for Bedrock {
         Ok(events.map(move |r| r.map_err(|e| scrub(&creds, e))).boxed())
     }
 
-    /// Lists text models that support streaming, from the control plane
+    /// Lists text models that support streaming on demand, from the control plane
     /// (`bedrock.{region}.amazonaws.com`, a different host from inference).
     /// Cross-region inference profile ids are not part of this list; a model
     /// id typed by hand works as well.
@@ -407,6 +413,12 @@ impl Provider for Bedrock {
             .map(|all| {
                 all.iter()
                     .filter(|m| m["responseStreamingSupported"].as_bool() == Some(true))
+                    // Models that only run on provisioned throughput can not be called by id.
+                    .filter(|m| {
+                        m["inferenceTypesSupported"]
+                            .as_array()
+                            .is_some_and(|t| t.iter().any(|x| x == "ON_DEMAND"))
+                    })
                     .filter(|m| {
                         m["outputModalities"]
                             .as_array()
@@ -416,6 +428,12 @@ impl Provider for Bedrock {
                         Some(ModelInfo {
                             id: m["modelId"].as_str()?.to_string(),
                             name: m["modelName"].as_str().map(String::from),
+                            output_modalities: m["outputModalities"].as_array().map(|o| {
+                                o.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::to_ascii_lowercase)
+                                    .collect()
+                            }),
                             ..Default::default()
                         })
                     })
@@ -506,6 +524,29 @@ mod tests {
         assert_eq!(last[1]["toolResult"]["content"][0]["text"], EMPTY_RESULT);
         assert_eq!(last[2]["text"], "thanks");
         assert!(body.get("inferenceConfig").is_none() && body.get("toolConfig").is_none());
+    }
+
+    #[test]
+    fn consecutive_assistant_turns_are_merged_into_one() {
+        // A failed turn followed by a retry leaves two assistant messages in a row; Converse
+        // requires the roles to alternate.
+        let req = ChatRequest {
+            messages: vec![
+                ChatMessage::user("go"),
+                ChatMessage::assistant("partial"),
+                ChatMessage::assistant("second"),
+                ChatMessage::user("more"),
+            ],
+            ..Default::default()
+        };
+        let body = build_body(&req, &Quirks::default());
+        let m = body["messages"].as_array().unwrap();
+        assert_eq!(m.len(), 3, "{body}");
+        assert_eq!(m[1]["role"], "assistant");
+        let blocks = m[1]["content"].as_array().unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["text"], "partial");
+        assert_eq!(blocks[1]["text"], "second");
     }
 
     fn msg(kind: &str, payload: Value) -> Message {

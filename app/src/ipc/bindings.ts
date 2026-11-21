@@ -373,6 +373,11 @@ export type ModelEntry_Deserialize = {
 	released?: string | null,
 	/**  The provider's live model list included it. */
 	live: boolean,
+	/**
+	 *  What the model produces, lowercase (`text`, `image`, `video`, `audio`). From the live
+	 *  list when the provider reports it (Bedrock), else the snapshot; `None` when unknown.
+	 */
+	outputModalities?: string[] | null,
 };
 
 export type ModelEntry_Serialize = {
@@ -392,6 +397,11 @@ export type ModelEntry_Serialize = {
 	released: string | null,
 	/**  The provider's live model list included it. */
 	live: boolean,
+	/**
+	 *  What the model produces, lowercase (`text`, `image`, `video`, `audio`). From the live
+	 *  list when the provider reports it (Bedrock), else the snapshot; `None` when unknown.
+	 */
+	outputModalities: string[] | null,
 };
 
 export type ModelInfo = ModelInfo_Serialize | ModelInfo_Deserialize;
@@ -403,6 +413,8 @@ export type ModelInfo_Deserialize = {
 	/**  USD per 1M tokens, when the provider's model list includes it. */
 	priceIn?: number | null,
 	priceOut?: number | null,
+	/**  Lowercase output modalities, when the provider's model list states them. */
+	outputModalities?: string[] | null,
 };
 
 export type ModelInfo_Serialize = {
@@ -412,6 +424,8 @@ export type ModelInfo_Serialize = {
 	/**  USD per 1M tokens, when the provider's model list includes it. */
 	priceIn: number | null,
 	priceOut: number | null,
+	/**  Lowercase output modalities, when the provider's model list states them. */
+	outputModalities: string[] | null,
 };
 
 export type ModelRef = {

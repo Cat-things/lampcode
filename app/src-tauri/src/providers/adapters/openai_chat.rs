@@ -245,6 +245,7 @@ pub fn parse_models(v: &Value) -> Vec<ModelInfo> {
                             .map(|c| c as u32),
                         price_in: per_million(m.pointer("/pricing/prompt")),
                         price_out: per_million(m.pointer("/pricing/completion")),
+                        output_modalities: None,
                     })
                 })
                 .collect()

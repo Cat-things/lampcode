@@ -54,10 +54,12 @@ pub struct HealthResult {
 /// The model the 1-token request may go to. Only a model known to cost nothing: its listed price
 /// is zero. On this machine a model with no listed price is fine too (it runs locally), but one
 /// with a known price is not. A `:free` suffix, a tier label or a catalog flag is never enough on
-/// its own, because a provider pack can claim those.
+/// its own, because a provider pack can claim those. Models whose known output has no text (image
+/// or video generators) are never picked: the check is a text chat.
 pub(crate) fn pick_chat_model(models: &[ModelEntry], loopback: bool) -> Option<String> {
     models
         .iter()
+        .filter(|m| m.text_output())
         .find(|m| {
             let zero = m.pricing_known && m.price_in == Some(0.0) && m.price_out == Some(0.0);
             let priced = m.pricing_known && !zero;
@@ -227,7 +229,20 @@ mod tests {
             reasoning: None,
             released: None,
             live: true,
+            output_modalities: None,
         }
+    }
+
+    #[test]
+    fn an_image_or_video_model_is_never_picked() {
+        let mut img = entry("img", Some((0.0, 0.0)), true);
+        img.output_modalities = Some(vec!["image".into()]);
+        let mut vid = entry("vid", None, false);
+        vid.output_modalities = Some(vec!["video".into()]);
+        let mut both = entry("both", Some((0.0, 0.0)), false);
+        both.output_modalities = Some(vec!["text".into(), "image".into()]);
+        assert_eq!(pick_chat_model(&[img.clone(), vid.clone()], true), None);
+        assert_eq!(pick_chat_model(&[img, vid, both], false).as_deref(), Some("both"));
     }
 
     #[test]

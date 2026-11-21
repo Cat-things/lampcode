@@ -347,18 +347,24 @@ async fn bedrock_rejected_credentials_surface_as_auth_errors_without_the_secret(
 }
 
 #[tokio::test]
-async fn bedrock_lists_text_models_that_can_stream() {
+async fn bedrock_lists_on_demand_text_models_that_can_stream() {
     let server = MockServer::start().await;
     server.push(Reply::json(json!({"modelSummaries":[
         {"modelId":"anthropic.claude-a","modelName":"Claude A","providerName":"Anthropic",
-         "outputModalities":["TEXT"],"responseStreamingSupported":true},
-        {"modelId":"amazon.embed","modelName":"Embed","outputModalities":["EMBEDDING"],"responseStreamingSupported":false},
-        {"modelId":"amazon.nostream","modelName":"NoStream","outputModalities":["TEXT"],"responseStreamingSupported":false}
+         "outputModalities":["TEXT"],"responseStreamingSupported":true,"inferenceTypesSupported":["ON_DEMAND"]},
+        {"modelId":"amazon.embed","modelName":"Embed","outputModalities":["EMBEDDING"],"responseStreamingSupported":false,
+         "inferenceTypesSupported":["ON_DEMAND"]},
+        {"modelId":"amazon.nostream","modelName":"NoStream","outputModalities":["TEXT"],"responseStreamingSupported":false,
+         "inferenceTypesSupported":["ON_DEMAND"]},
+        {"modelId":"meta.provisioned","modelName":"Provisioned","outputModalities":["TEXT"],
+         "responseStreamingSupported":true,"inferenceTypesSupported":["PROVISIONED"]},
+        {"modelId":"meta.untyped","modelName":"Untyped","outputModalities":["TEXT"],"responseStreamingSupported":true}
     ]})));
     let models = bedrock(&server, false).list_models().await.unwrap();
-    assert_eq!(models.len(), 1);
+    assert_eq!(models.len(), 1, "{models:?}");
     assert_eq!(models[0].id, "anthropic.claude-a");
     assert_eq!(models[0].name.as_deref(), Some("Claude A"));
+    assert_eq!(models[0].output_modalities, Some(vec!["text".to_string()]));
     let seen = &server.seen()[0];
     assert!(
         seen.path.starts_with("/foundation-models?byOutputModality=TEXT"),

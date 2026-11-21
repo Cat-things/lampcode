@@ -17,7 +17,23 @@ export type PickerFilter = {
   freeOnly: boolean;
   /** Only these providers; empty = all. */
   providers: string[];
+  /**
+   * Show only models that generate images or video. Off by default, and then models that can not
+   * write text (image, video or audio only) are hidden, since chat needs text.
+   */
+  media?: boolean;
 };
+
+/** A model can answer a chat unless its known output has no text in it. Unknown counts as text. */
+export function isTextModel(m: ModelEntry): boolean {
+  return m.outputModalities == null || m.outputModalities.some((o) => o.toLowerCase() === "text");
+}
+
+/** The image and video outputs of a model, for its badges. */
+export function mediaOutputs(m: ModelEntry): ("image" | "video")[] {
+  const out = (m.outputModalities ?? []).map((o) => o.toLowerCase());
+  return (["image", "video"] as const).filter((k) => out.includes(k));
+}
 
 export type PickerContext = {
   favorites: Set<string>;
@@ -35,6 +51,7 @@ function price(m: ModelEntry): number {
 export function filterModels(list: ModelEntry[], f: PickerFilter): ModelEntry[] {
   const words = f.query.toLowerCase().split(/\s+/).filter(Boolean);
   return list.filter((m) => {
+    if (f.media ? mediaOutputs(m).length === 0 : !isTextModel(m)) return false;
     if (f.freeOnly && !m.free) return false;
     if (f.providers.length > 0 && !f.providers.includes(m.providerId)) return false;
     const hay = `${m.id} ${m.name} ${m.providerId}`.toLowerCase();

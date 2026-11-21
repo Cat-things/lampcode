@@ -22,6 +22,10 @@ pub struct SnapModel {
     #[serde(default)]
     pub reasoning: bool,
     pub released: Option<String>,
+    /// models.dev `modalities.output` (for example `["text"]` or `["image"]`). `None` when the
+    /// snapshot predates the field or models.dev does not list it.
+    #[serde(default)]
+    pub output: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -48,6 +52,12 @@ impl Snapshot {
             if let Some(ms) = p.get("models").and_then(Value::as_object) {
                 for (mid, m) in ms {
                     let inputs = m.pointer("/modalities/input").and_then(Value::as_array);
+                    let output = m.pointer("/modalities/output").and_then(Value::as_array).map(|a| {
+                        a.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_ascii_lowercase)
+                            .collect::<Vec<_>>()
+                    });
                     models.insert(
                         mid.clone(),
                         SnapModel {
@@ -59,6 +69,7 @@ impl Snapshot {
                             vision: inputs.is_some_and(|a| a.iter().any(|x| x == "image")),
                             reasoning: m.get("reasoning").and_then(Value::as_bool).unwrap_or(false),
                             released: m.get("release_date").and_then(Value::as_str).map(String::from),
+                            output,
                         },
                     );
                 }
@@ -96,6 +107,19 @@ pub struct ModelEntry {
     pub released: Option<String>,
     /// The provider's live model list included it.
     pub live: bool,
+    /// What the model produces, lowercase (`text`, `image`, `video`, `audio`). From the live
+    /// list when the provider reports it (Bedrock), else the snapshot; `None` when unknown.
+    pub output_modalities: Option<Vec<String>>,
+}
+
+impl ModelEntry {
+    /// A model can answer a text chat unless its output is known and has no `text` in it (image,
+    /// video or audio only models). Unknown output counts as text.
+    pub fn text_output(&self) -> bool {
+        self.output_modalities
+            .as_ref()
+            .is_none_or(|o| o.iter().any(|m| m.eq_ignore_ascii_case("text")))
+    }
 }
 
 pub struct Catalog {
@@ -176,6 +200,9 @@ impl Catalog {
                 reasoning: s.map(|s| s.reasoning),
                 released: s.and_then(|s| s.released.clone()),
                 live: info.is_some(),
+                output_modalities: info
+                    .and_then(|i| i.output_modalities.clone())
+                    .or(s.and_then(|s| s.output.clone())),
             }
         };
         match self.live.read().unwrap().get(&preset.id) {
@@ -342,10 +369,77 @@ mod tests {
         assert_eq!(m.context, Some(4096));
         assert!(Snapshot::from_models_dev(&serde_json::json!({}), "x").is_err());
 
+        assert_eq!(m.output, None, "no output modalities listed");
+
         let bundled = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("resources")
             .join(SNAPSHOT_FILE);
         let c = Catalog::load(&bundled, Path::new("does-not-exist"));
         assert!(!c.snapshot_date().is_empty(), "bundled snapshot loads");
+    }
+
+    #[test]
+    fn output_modalities_come_from_models_dev_and_live_lists_win() {
+        let raw = serde_json::json!({"or":{"name":"OR","models":{
+            "chat":{"name":"Chat","modalities":{"input":["text"],"output":["text"]}},
+            "img":{"name":"Img","modalities":{"input":["text"],"output":["image"]}},
+            "both":{"name":"Both","modalities":{"input":["text"],"output":["text","image"]}},
+            "vid":{"name":"Vid","modalities":{"input":["text"],"output":["Video"]}}
+        }}});
+        let s = Snapshot::from_models_dev(&raw, "2026-11-21").unwrap();
+        assert_eq!(s.providers["or"].models["img"].output, Some(vec!["image".to_string()]));
+        assert_eq!(
+            s.providers["or"].models["vid"].output,
+            Some(vec!["video".to_string()]),
+            "lowercased"
+        );
+        let c = Catalog::new(s);
+        let m = c.models(&preset(""));
+        let get = |id: &str| m.iter().find(|e| e.id == id).unwrap().clone();
+        assert!(get("chat").text_output());
+        assert!(get("both").text_output());
+        assert!(!get("img").text_output());
+        assert!(!get("vid").text_output());
+        assert_eq!(get("img").output_modalities, Some(vec!["image".to_string()]));
+
+        // A live list that states the output wins over the snapshot; one that does not keeps it.
+        c.set_live(
+            "or",
+            vec![
+                ModelInfo {
+                    id: "img".into(),
+                    output_modalities: Some(vec!["text".into()]),
+                    ..Default::default()
+                },
+                ModelInfo {
+                    id: "vid".into(),
+                    ..Default::default()
+                },
+                ModelInfo {
+                    id: "unknown".into(),
+                    ..Default::default()
+                },
+            ],
+        );
+        let m = c.models(&preset(""));
+        let get = |id: &str| m.iter().find(|e| e.id == id).unwrap().clone();
+        assert!(get("img").text_output());
+        assert!(!get("vid").text_output());
+        assert_eq!(get("unknown").output_modalities, None);
+        assert!(get("unknown").text_output(), "unknown output counts as text");
+    }
+
+    #[test]
+    fn bundled_snapshot_carries_output_modalities() {
+        let bundled = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join(SNAPSHOT_FILE);
+        let snap: Snapshot = serde_json::from_str(&std::fs::read_to_string(bundled).unwrap()).unwrap();
+        let all: Vec<&SnapModel> = snap.providers.values().flat_map(|p| p.models.values()).collect();
+        assert!(
+            all.iter()
+                .any(|m| m.output.as_deref() == Some(&["image".to_string()][..]))
+        );
+        assert!(all.iter().filter(|m| m.output.is_some()).count() > all.len() / 2);
     }
 }

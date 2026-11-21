@@ -140,6 +140,9 @@ pub struct ModelInfo {
     /// USD per 1M tokens, when the provider's model list includes it.
     pub price_in: Option<f64>,
     pub price_out: Option<f64>,
+    /// Lowercase output modalities, when the provider's model list states them.
+    #[serde(default)]
+    pub output_modalities: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

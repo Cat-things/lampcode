@@ -46,6 +46,7 @@ export function model(providerId: string, id: string, over: Partial<ModelEntry> 
     reasoning: false,
     released: "2026-01-01",
     live: true,
+    outputModalities: null,
     ...over,
   };
 }
