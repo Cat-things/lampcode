@@ -17,7 +17,6 @@ use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
 use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage};
-use crate::storage::settings::merge_backend_owned;
 use crate::storage::{Db, ModelRef, Settings};
 use age::secrecy::SecretString;
 use serde::Serialize;
@@ -72,10 +71,21 @@ fn app_info<R: Runtime>(app: AppHandle<R>) -> Result<AppInfo, String> {
     })
 }
 
-async fn refresh_allowlist(hub: &Hub, keys: &KeyStore, db: &Db) {
-    let settings = db.settings().await.unwrap_or_default();
+/// Recompute the allowlist from stored settings. A failed read is an error: falling back to
+/// defaults would re-enable providers the user disabled.
+async fn refresh_allowlist(hub: &Hub, keys: &KeyStore, db: &Db) -> Result<(), String> {
+    let settings = db.settings().await.map_err(ui_err)?;
     hub.set_enabled_keyless(settings.remote_optin);
     hub.set_variants(settings.provider_variant);
+    hub.refresh_allowlist(keys, &settings.disabled_providers);
+    Ok(())
+}
+
+/// Push saved settings into the hub (params, consent, variants, allowlist).
+fn apply_to_hub(hub: &Hub, keys: &KeyStore, settings: &Settings) {
+    hub.set_params(settings.provider_params.clone());
+    hub.set_enabled_keyless(settings.remote_optin.clone());
+    hub.set_variants(settings.provider_variant.clone());
     hub.refresh_allowlist(keys, &settings.disabled_providers);
 }
 
@@ -96,7 +106,7 @@ async fn key_set(
         return Err("The key is empty.".into());
     }
     keys.set(&provider_id, SecretString::from(key)).map_err(ui_err)?;
-    refresh_allowlist(&hub, &keys, &db).await;
+    refresh_allowlist(&hub, &keys, &db).await?;
     Ok(())
 }
 
@@ -109,7 +119,7 @@ async fn key_delete(
     provider_id: String,
 ) -> Result<(), String> {
     keys.delete(&provider_id).map_err(ui_err)?;
-    refresh_allowlist(&hub, &keys, &db).await;
+    refresh_allowlist(&hub, &keys, &db).await?;
     Ok(())
 }
 
@@ -137,7 +147,7 @@ async fn age_unlock(
         // Fail fast on a wrong passphrase instead of on the next key lookup.
         keys.age().get("__probe__").map_err(ui_err)?;
     }
-    refresh_allowlist(&hub, &keys, &db).await;
+    refresh_allowlist(&hub, &keys, &db).await?;
     Ok(())
 }
 
@@ -164,14 +174,25 @@ async fn settings_set(
     settings: Settings,
 ) -> Result<(), String> {
     // Fields only backend commands write keep their stored value, whatever the webview sends.
-    let current = db.settings().await.map_err(ui_err)?;
-    let settings = merge_backend_owned(settings, &current);
-    db.set_settings(&settings).await.map_err(ui_err)?;
-    hub.set_params(settings.provider_params.clone());
-    hub.set_enabled_keyless(settings.remote_optin.clone());
-    hub.set_variants(settings.provider_variant.clone());
-    hub.refresh_allowlist(&keys, &settings.disabled_providers);
+    let settings = db.save_frontend_settings(settings).await?;
+    apply_to_hub(&hub, &keys, &settings);
     Ok(())
+}
+
+/// Change some settings: `patch` is a JSON object with only the keys to change (camelCase, as in
+/// `Settings`). Applied under the settings lock to what is stored now, so a window holding an
+/// older copy cannot overwrite what backend commands wrote. Returns the settings now in force.
+#[tauri::command]
+#[specta::specta]
+async fn settings_patch(
+    db: State<'_, Db>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    patch: String,
+) -> Result<Settings, String> {
+    let settings = db.patch_settings(&patch).await?;
+    apply_to_hub(&hub, &keys, &settings);
+    Ok(settings)
 }
 
 // ---- providers and models ----
@@ -340,14 +361,6 @@ fn provider_dirs<R: Runtime>(app: &AppHandle<R>) -> Result<(std::path::PathBuf, 
     Ok((builtin, user))
 }
 
-/// Save settings and push every provider related value into the hub, then recompute the allowlist.
-async fn apply_settings(hub: &Hub, keys: &KeyStore, db: &Db, settings: &Settings) -> Result<(), String> {
-    db.set_settings(settings).await.map_err(ui_err)?;
-    hub.set_params(settings.provider_params.clone());
-    refresh_allowlist(hub, keys, db).await;
-    Ok(())
-}
-
 /// Save a self-hosted server as a user provider pack. Typing the address is
 /// the consent for that one host. The token goes to the key store.
 #[tauri::command]
@@ -360,11 +373,15 @@ async fn server_add<R: Runtime>(
     input: AddServerInput,
 ) -> Result<AddedServer, String> {
     let (builtin, user) = provider_dirs(&app)?;
-    let mut settings = db.settings().await.map_err(ui_err)?;
-    let mut optin = settings.remote_optin.clone();
-    let added = add_server::add(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
-    settings.remote_optin = optin;
-    apply_settings(&hub, &keys, &db, &settings).await?;
+    let (added, settings) = db
+        .update_settings(|settings| {
+            let mut optin = settings.remote_optin.clone();
+            let added = add_server::add(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
+            settings.remote_optin = optin;
+            Ok((added, settings.clone()))
+        })
+        .await?;
+    apply_to_hub(&hub, &keys, &settings);
     Ok(added)
 }
 
@@ -399,11 +416,15 @@ async fn wizard_save<R: Runtime>(
     input: WizardSaveInput,
 ) -> Result<AddedServer, String> {
     let (builtin, user) = provider_dirs(&app)?;
-    let mut settings = db.settings().await.map_err(ui_err)?;
-    let mut optin = settings.remote_optin.clone();
-    let added = wizard::save(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
-    settings.remote_optin = optin;
-    apply_settings(&hub, &keys, &db, &settings).await?;
+    let (added, settings) = db
+        .update_settings(|settings| {
+            let mut optin = settings.remote_optin.clone();
+            let added = wizard::save(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
+            settings.remote_optin = optin;
+            Ok((added, settings.clone()))
+        })
+        .await?;
+    apply_to_hub(&hub, &keys, &settings);
     Ok(added)
 }
 
@@ -495,9 +516,13 @@ async fn packs_import_confirm<R: Runtime>(
     }
     let imported: Vec<String> = presets.iter().map(|p| p.id.clone()).collect();
     let (builtin, user) = provider_dirs(&app)?;
-    let mut settings = db.settings().await.map_err(ui_err)?;
-    packs::commit_import(&hub, &keys, &builtin, &user, presets, &mut settings)?;
-    apply_settings(&hub, &keys, &db, &settings).await?;
+    let settings = db
+        .update_settings(|settings| {
+            packs::commit_import(&hub, &keys, &builtin, &user, presets, settings)?;
+            Ok(settings.clone())
+        })
+        .await?;
+    apply_to_hub(&hub, &keys, &settings);
     Ok(imported)
 }
 
@@ -519,9 +544,14 @@ async fn pack_remove<R: Runtime>(
     provider_id: String,
 ) -> Result<(), String> {
     let (builtin, user) = provider_dirs(&app)?;
-    let mut settings = db.settings().await.map_err(ui_err)?;
-    packs::remove(&hub, &keys, &builtin, &user, &provider_id, &mut settings)?;
-    apply_settings(&hub, &keys, &db, &settings).await
+    let settings = db
+        .update_settings(|settings| {
+            packs::remove(&hub, &keys, &builtin, &user, &provider_id, settings)?;
+            Ok(settings.clone())
+        })
+        .await?;
+    apply_to_hub(&hub, &keys, &settings);
+    Ok(())
 }
 
 // ---- health check ----
@@ -656,9 +686,22 @@ async fn agent_cli_confirm(
 ) -> Result<(), String> {
     let (key, record) =
         agent_cli::build_confirmation(&id, &path, &version, &env_allow, &hub.secret_env_names()).await?;
-    let mut settings = db.settings().await.map_err(ui_err)?;
-    settings.agent_cli_confirmed.insert(key, record);
-    db.set_settings(&settings).await.map_err(ui_err)
+    db.update_settings(|settings| {
+        settings.agent_cli_confirmed.insert(key, record);
+        Ok(())
+    })
+    .await
+}
+
+/// Forget a confirmation: the CLI must be confirmed again before it runs.
+#[tauri::command]
+#[specta::specta]
+async fn agent_cli_revoke(db: State<'_, Db>, path: String) -> Result<(), String> {
+    db.update_settings(|settings| {
+        agent_cli::revoke(&mut settings.agent_cli_confirmed, &path);
+        Ok(())
+    })
+    .await
 }
 
 /// Check a fallback chain before it is saved: it must not route back into itself.
@@ -704,7 +747,7 @@ async fn chat_send(
         return Err("The message is empty.".into());
     }
     let provider: Box<dyn Provider> = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
-        let settings = db.settings().await.unwrap_or_default();
+        let settings = db.settings().await.map_err(ui_err)?;
         let cwd = session_dir(&db, &session_id).await;
         match agent_cli::prepare(
             &model.provider_id,
@@ -747,11 +790,13 @@ async fn chat_send(
         }
         map.insert(session_id.clone(), cancel.clone());
     }
-    let mut settings = db.settings().await.unwrap_or_default();
-    if settings.last_model.as_ref() != Some(&model) {
-        settings.last_model = Some(model.clone());
-        let _ = db.set_settings(&settings).await;
-    }
+    db.update_settings(|settings| {
+        if settings.last_model.as_ref() != Some(&model) {
+            settings.last_model = Some(model.clone());
+        }
+        Ok(())
+    })
+    .await?;
     let hub_ref: &Hub = &hub;
     let emit = |ev: SessionEvent| {
         if let SessionEvent::RateLimit { provider_id, info } = &ev {
@@ -792,6 +837,7 @@ pub fn builder() -> Builder<Wry> {
         keychain_self_test,
         settings_get,
         settings_set,
+        settings_patch,
         providers_list,
         models_list,
         models_refresh,
@@ -815,6 +861,7 @@ pub fn builder() -> Builder<Wry> {
         health_check,
         agent_cli_detect,
         agent_cli_confirm,
+        agent_cli_revoke,
         chain_validate,
         projects_list,
         project_pick::<Wry>,

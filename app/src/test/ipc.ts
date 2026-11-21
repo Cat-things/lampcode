@@ -35,6 +35,11 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
       saved.push(current);
       return null;
     }
+    if (cmd === "settings_patch") {
+      current = { ...current, ...JSON.parse((a as { patch: string }).patch) };
+      saved.push(current);
+      return current;
+    }
     if (cmd === "app_info") return { name: "LampCode", version: "0.1.0", dataDir: "/tmp/lc" };
     if (cmd === "keychain_self_test") return { ok: true, message: "ok" };
     if (cmd === "providers_list") return { providers: [], warnings: [], ageLocked: false };

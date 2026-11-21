@@ -16,6 +16,8 @@ pub enum StorageError {
 #[derive(Clone)]
 pub struct Db {
     pool: SqlitePool,
+    /// Serializes every settings read-modify-write, so concurrent writers never lose an update.
+    settings_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Db {
@@ -54,7 +56,10 @@ impl Db {
             .run(&pool)
             .await
             .map_err(|e| StorageError::Db(e.to_string()))?;
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            settings_lock: Default::default(),
+        })
     }
 
     pub(crate) fn pool(&self) -> &SqlitePool {
@@ -102,6 +107,59 @@ impl Db {
 
     pub async fn set_settings(&self, settings: &Settings) -> Result<(), StorageError> {
         self.put_json(SETTINGS_KEY, settings).await
+    }
+
+    /// Read, change and write settings as one step. All writers go through here (or through
+    /// [`save_frontend_settings`](Self::save_frontend_settings) and
+    /// [`patch_settings`](Self::patch_settings)), so two of them can never interleave and drop
+    /// each other's change. A failed read is returned: stored settings are never replaced by
+    /// defaults because the database hiccuped. (Content that exists but cannot be decoded still
+    /// reads as defaults, see [`settings`](Self::settings); there is nothing to merge into.)
+    /// If `f` returns an error nothing is written.
+    pub async fn update_settings<R>(&self, f: impl FnOnce(&mut Settings) -> Result<R, String>) -> Result<R, String> {
+        let _guard = self.settings_lock.lock().await;
+        let ui = |e: StorageError| redact(&e.to_string()).into_owned();
+        let mut s = self.settings().await.map_err(ui)?;
+        let out = f(&mut s)?;
+        self.set_settings(&s).await.map_err(ui)?;
+        Ok(out)
+    }
+
+    /// Whole-object save from the webview. Fields only backend commands write keep their stored value.
+    pub async fn save_frontend_settings(&self, incoming: Settings) -> Result<Settings, String> {
+        self.update_settings(|s| {
+            *s = super::settings::merge_backend_owned(incoming, s);
+            Ok(s.clone())
+        })
+        .await
+    }
+
+    /// Apply a partial update from the webview (a JSON object of camelCase settings keys). Only
+    /// the keys present change; backend-owned keys are ignored.
+    pub async fn patch_settings(&self, patch_json: &str) -> Result<Settings, String> {
+        let patch: serde_json::Value =
+            serde_json::from_str(patch_json).map_err(|_| "The settings change is not valid.")?;
+        let serde_json::Value::Object(patch) = patch else {
+            return Err("The settings change is not valid.".into());
+        };
+        self.update_settings(|s| {
+            let mut value = serde_json::to_value(&*s).map_err(|e| e.to_string())?;
+            let obj = value.as_object_mut().ok_or("settings are not an object")?;
+            for (k, v) in patch {
+                if k != "agentCliConfirmed" {
+                    obj.insert(k, v);
+                }
+            }
+            *s = serde_json::from_value(value).map_err(|_| "The settings change is not valid.".to_string())?;
+            Ok(s.clone())
+        })
+        .await
+    }
+
+    /// Test hook: close the connection pool so every later query fails.
+    #[doc(hidden)]
+    pub async fn close_for_test(&self) {
+        self.pool.close().await;
     }
 }
 

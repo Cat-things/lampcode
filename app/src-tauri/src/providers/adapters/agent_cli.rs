@@ -517,6 +517,11 @@ pub fn is_confirmed(confirmed: &BTreeMap<String, Confirmation>, path: &str, vers
         .is_some_and(|c| c.version == version && c.sha256 == id.sha256 && c.size == id.size)
 }
 
+/// Forget a confirmation. The CLI must be confirmed again before it can run.
+pub fn revoke(confirmed: &mut BTreeMap<String, Confirmation>, path: &str) -> bool {
+    confirmed.remove(path).is_some()
+}
+
 /// Mark which detected CLIs are confirmed right now (hashes the found files).
 pub async fn annotate(found: &mut [AgentCliInfo], confirmed: &BTreeMap<String, Confirmation>) {
     for c in found {

@@ -43,6 +43,11 @@ function backend() {
       stored = a.settings as Settings_Serialize;
       return null;
     }
+    if (cmd === "settings_patch") {
+      // Like the backend: the patch is applied to what is stored now.
+      stored = { ...stored, ...JSON.parse(a.patch as string) };
+      return stored;
+    }
     if (cmd === "server_add") {
       stored = { ...stored, remoteOptin: { ...stored.remoteOptin, "new-server": "10.0.0.5" } };
       return { id: "new-server" };

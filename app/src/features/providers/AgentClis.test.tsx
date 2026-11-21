@@ -112,6 +112,26 @@ describe("agent CLIs dialog", () => {
     expect(confirms[0].envAllow).toEqual(["ANTHROPIC_API_KEY"]);
   });
 
+  it("Forget revokes the confirmation of a confirmed CLI", async () => {
+    const revokes: unknown[] = [];
+    let confirmed = true;
+    open((cmd, args) => {
+      if (cmd === "agent_cli_detect") return [cli({ confirmed })];
+      if (cmd === "agent_cli_revoke") {
+        revokes.push(args);
+        confirmed = false;
+        return null;
+      }
+      return undefined;
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Detect" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Forget" }));
+    expect(revokes).toEqual([{ path: "/usr/bin/claude" }]);
+    // The list refreshes and the CLI must be confirmed again.
+    expect(await screen.findByRole("button", { name: "Confirm" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Forget" })).toBeNull();
+  });
+
   it("lists a CLI without a one-shot mode as unsupported and offers no confirmation", async () => {
     open((cmd) =>
       cmd === "agent_cli_detect" ? [cli({ unsupported: "unsupported: no documented non-interactive mode" })] : undefined,

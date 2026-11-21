@@ -21,6 +21,12 @@ export const commands = {
 	keychainSelfTest: (options?: InvokeOptions) => __TAURI_INVOKE<KeychainSelfTest>("keychain_self_test", undefined, options),
 	settingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings_get", undefined, options),
 	settingsSet: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set", { settings }, options),
+	/**
+	 *  Change some settings: `patch` is a JSON object with only the keys to change (camelCase, as in
+	 *  `Settings`). Applied under the settings lock to what is stored now, so a window holding an
+	 *  older copy cannot overwrite what backend commands wrote. Returns the settings now in force.
+	 */
+	settingsPatch: (patch: string, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings_patch", { patch }, options),
 	providersList: (options?: InvokeOptions) => __TAURI_INVOKE<ProvidersState_Serialize>("providers_list", undefined, options),
 	/**  Models for one provider: the live list if it was fetched, else the snapshot. */
 	modelsList: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ModelEntry_Serialize[]>("models_list", { providerId }, options),
@@ -90,6 +96,8 @@ export const commands = {
 	 *  the path and version. `env_allow` lists the CLI's own auth variables the user opted in to.
 	 */
 	agentCliConfirm: (id: string, path: string, version: string, envAllow: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_cli_confirm", { id, path, version, envAllow }, options),
+	/**  Forget a confirmation: the CLI must be confirmed again before it runs. */
+	agentCliRevoke: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_cli_revoke", { path }, options),
 	/**  Check a fallback chain before it is saved: it must not route back into itself. */
 	chainValidate: (chain: Chain, options?: InvokeOptions) => __TAURI_INVOKE<null>("chain_validate", { chain }, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),

@@ -49,6 +49,16 @@ export function AgentClisDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
+  async function forget(c: AgentCliInfo) {
+    if (!c.path) return;
+    try {
+      await commands.agentCliRevoke(c.path);
+      await detect();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
   async function useInChat(c: AgentCliInfo) {
     await update({ lastModel: { providerId: `agent:${c.id}`, modelId: c.id } });
     setUsed(c.id);
@@ -110,6 +120,15 @@ export function AgentClisDialog({ onClose }: { onClose: () => void }) {
                       className="h-8 rounded-md border border-line-strong px-3 hover:bg-surface-3"
                     >
                       Confirm
+                    </button>
+                  )}
+                  {c.confirmed && (
+                    <button
+                      type="button"
+                      onClick={() => void forget(c)}
+                      className="h-8 rounded-md px-3 text-ink-muted hover:bg-surface-3"
+                    >
+                      Forget
                     </button>
                   )}
                   {c.confirmed && (

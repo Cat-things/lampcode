@@ -44,9 +44,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const latest = useRef<Settings | null>(null);
   latest.current = settings;
 
-  // Saves run one at a time. Each one re-reads the stored settings first and applies only its
-  // own patch on top, so values written by backend commands (a new provider's consent, an agent
-  // CLI confirmation) are never overwritten by this window's older copy.
+  // Saves run one at a time, and each sends only its own patch: the backend applies it to what
+  // is stored now, under its settings lock. This window never sends a whole (possibly stale)
+  // copy, so values written by backend commands (a new provider's consent, an agent CLI
+  // confirmation) can not be overwritten.
   const queue = useRef<Promise<void>>(Promise.resolve());
 
   const reload = useCallback(async () => {
@@ -66,9 +67,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       latest.current = { ...prev, ...patch };
       setSettings(latest.current);
       try {
-        const fresh = (await commands.settingsGet()) as Settings;
-        const next = { ...fresh, ...patch };
-        await commands.settingsSet(next);
+        const next = (await commands.settingsPatch(JSON.stringify(patch))) as Settings;
+        // Keep what later queued edits already showed; take everything else from the backend.
         latest.current = next;
         setSettings(next);
       } catch (e) {
