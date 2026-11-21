@@ -27,11 +27,30 @@ pub fn mock_binary() -> PathBuf {
     bin
 }
 
-/// A temp directory holding a copy of the mock named like the real CLI (`claude`, `codex`, ...).
+/// A temp directory holding the mock named like the real CLI (`claude`, `codex`, ...).
+///
+/// A hard link is used when the temp directory is on the same filesystem as the build output.
+/// A fresh copy can fail to execute on Linux with ETXTBSY ("text file busy") when another test
+/// thread forks while the copy's write handle is still open; a link never opens the file for
+/// writing. Tests that change the installed file must replace it (remove, then write) rather than
+/// write through the link, which would change the shared mock binary.
 pub fn install_as(dir: &Path, name: &str) -> PathBuf {
     let dest = dir.join(exe_name(name));
-    std::fs::copy(mock_binary(), &dest).expect("copy mock agent");
+    if std::fs::hard_link(mock_binary(), &dest).is_err() {
+        std::fs::copy(mock_binary(), &dest).expect("copy mock agent");
+    }
     dest
+}
+
+/// Replace an installed file with `bytes` without touching the file it may be linked to.
+pub fn replace_installed(path: &Path, bytes: &[u8]) {
+    std::fs::remove_file(path).expect("remove the installed file");
+    std::fs::write(path, bytes).expect("write the replacement");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("make it executable");
+    }
 }
 
 pub fn process_alive(pid: u32) -> bool {

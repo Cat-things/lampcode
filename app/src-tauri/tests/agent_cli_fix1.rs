@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
-use support::agent_fixture::{install_as, process_alive};
+use support::agent_fixture::{install_as, process_alive, replace_installed};
 use tokio_util::sync::CancellationToken;
 
 fn hop() -> Hop {
@@ -173,7 +173,7 @@ async fn a_swapped_binary_is_not_executed_before_it_is_confirmed_again() {
     // Swap the file: same path, different bytes.
     let mut bytes = std::fs::read(&installed).unwrap();
     bytes.extend_from_slice(b"swapped");
-    std::fs::write(&installed, bytes).unwrap();
+    replace_installed(&installed, &bytes);
     let err = agent_cli::prepare_in("agent:claude", &dirs, &confirmed, None, &scrub, &guard, vec![])
         .await
         .err()

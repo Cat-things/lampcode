@@ -1,9 +1,12 @@
 //! Recursion guard for agent backends.
 //!
-//! Every request LampCode makes through an agent backend carries a hop marker,
-//! `X-LampCode-Hop: <session id>:<n>` over HTTP and `LAMPCODE_HOP=<session id>:<n>` in the
-//! environment of subprocesses. LampCode refuses anything that already went through itself
+//! Every agent backend LampCode starts gets a hop marker, `LAMPCODE_HOP=<session id>:<n>`, in
+//! the environment of its subprocess. LampCode refuses anything that already went through itself
 //! (a hop carrying a session id this process created) and anything past [`MAX_HOPS`] hops.
+//!
+//! All agent backends today are subprocesses (`adapters::agent_cli`). The HTTP form of the marker,
+//! [`HEADER`], is reserved for an HTTP agent backend and is not sent: provider requests (including
+//! ScoutCode's model API) are provider hops, not agent-backend hops.
 //!
 //! What this can and cannot see: the marker only survives through software that forwards it.
 //! ScoutCode, for one, scrubs foreign environment variables for its child agents and has no
@@ -11,13 +14,13 @@
 //! LampCode's side: it counts the agent backends LampCode starts itself and refuses to start
 //! more once the inherited marker says the chain is deep enough.
 
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::Serialize;
 use specta::Type;
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::{Mutex, OnceLock};
 
+/// Reserved name of the hop marker over HTTP. Not sent yet: there is no HTTP agent backend.
 pub const HEADER: &str = "X-LampCode-Hop";
 pub const ENV: &str = "LAMPCODE_HOP";
 /// At most this many hops through agent backends. A hop carrying `n == MAX_HOPS` is the fourth.
@@ -47,13 +50,6 @@ impl Hop {
         Hop {
             session_id: self.session_id.clone(),
             n: self.n.saturating_add(1),
-        }
-    }
-
-    /// Add the header to an outgoing request to an agent backend.
-    pub fn apply(&self, headers: &mut HeaderMap) {
-        if let Ok(v) = HeaderValue::from_str(&self.to_string()) {
-            headers.insert(HeaderName::from_static("x-lampcode-hop"), v);
         }
     }
 }
@@ -183,17 +179,6 @@ mod tests {
         for bad in ["", "x", ":1", "a b:1", "a:-1", "a:x", "a:1:z"] {
             assert!(Hop::parse(bad).is_none(), "{bad:?}");
         }
-    }
-
-    #[test]
-    fn header_is_applied() {
-        let mut h = HeaderMap::new();
-        Hop {
-            session_id: "s".into(),
-            n: 1,
-        }
-        .apply(&mut h);
-        assert_eq!(h.get(HEADER).unwrap(), "s:1");
     }
 
     #[test]

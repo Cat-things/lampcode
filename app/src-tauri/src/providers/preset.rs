@@ -106,7 +106,6 @@ pub struct Preset {
     pub params: Vec<ParamSpec>,
 }
 
-/// Names of the `{placeholder}`s in a URL template, in order.
 /// A valid header name that a pack may set: not one that controls framing, routing or cookies.
 fn allowed_header_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
@@ -129,6 +128,7 @@ fn allowed_header_name(name: &str) -> bool {
     valid && !forbidden
 }
 
+/// Names of the `{placeholder}`s in a URL template, in order.
 fn placeholders(template: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = template;
