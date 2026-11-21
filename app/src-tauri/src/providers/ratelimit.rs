@@ -27,7 +27,9 @@ impl RateLimitInfo {
 
     /// Fraction of the tightest known budget that is left, 0.0 to 1.0.
     pub fn headroom(&self) -> Option<f64> {
+        // Nothing left is no headroom, even when the limit itself is not reported.
         let frac = |rem: Option<u64>, lim: Option<u64>| match (rem, lim) {
+            (Some(0), _) => Some(0.0),
             (Some(r), Some(l)) if l > 0 => Some((r as f64 / l as f64).clamp(0.0, 1.0)),
             _ => None,
         };
@@ -148,7 +150,9 @@ fn scoutcode(h: &HeaderMap) -> RateLimitInfo {
         num(h, "x-scoutcode-free-limit-minute"),
         num(h, "x-scoutcode-free-left-minute"),
     );
+    // A window with nothing left is exhausted whether or not its limit is reported.
     let frac = |(lim, left): (Option<u64>, Option<u64>)| match (lim, left) {
+        (_, Some(0)) => 0.0,
         (Some(l), Some(r)) if l > 0 => (r as f64 / l as f64).clamp(0.0, 1.0),
         _ => f64::INFINITY,
     };
@@ -240,6 +244,17 @@ mod tests {
         let info = parse(RateLimitHeaders::Scoutcode, &h);
         assert_eq!(info.headroom(), Some(0.1));
         assert_eq!(info.reset_secs, Some(60.0));
+        // The day is used up but its limit is not reported: the day still wins.
+        let h = headers(&[
+            ("x-scoutcode-free-left-today", "0"),
+            ("x-scoutcode-free-left-minute", "9"),
+            ("x-scoutcode-free-limit-minute", "10"),
+            ("x-scoutcode-free-resets", "2099-01-01T00:00:00Z"),
+        ]);
+        let info = parse(RateLimitHeaders::Scoutcode, &h);
+        assert_eq!((info.requests_limit, info.requests_remaining), (None, Some(0)));
+        assert_eq!(info.headroom(), Some(0.0));
+        assert!(info.reset_secs.unwrap() > 3600.0);
         // Paid answers carry no free headers.
         assert!(parse(RateLimitHeaders::Scoutcode, &HeaderMap::new()).is_empty());
     }

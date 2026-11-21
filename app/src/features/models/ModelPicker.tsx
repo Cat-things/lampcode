@@ -18,6 +18,8 @@ const fetchedLive = new Set<string>();
 export function headroom(info: RateLimitInfo | undefined): number | null {
   if (!info) return null;
   const parts: number[] = [];
+  // Nothing left means no headroom, even when the limit itself is not reported.
+  if (info.requestsRemaining === 0 || info.tokensRemaining === 0) parts.push(0);
   if (info.requestsLimit && info.requestsRemaining != null) parts.push(info.requestsRemaining / info.requestsLimit);
   if (info.tokensLimit && info.tokensRemaining != null) parts.push(info.tokensRemaining / info.tokensLimit);
   return parts.length ? Math.max(0, Math.min(1, Math.min(...parts))) : null;
@@ -153,6 +155,13 @@ export function PickerPanel({
     [models, query, freeOnly, euOnly, euIds, filter, sort, favorites, mediaOnly],
   );
   const noEuProvider = euOnly && !ready.some(isEuHosted);
+  // Azure chat requests name one of the user's deployments, which no API lists: the search text
+  // is offered as a deployment name instead.
+  const deploymentHosts = ready.filter(
+    (p) =>
+      p.protocol === "azure" && (filter.length === 0 || filter.includes(p.id)) && (!euOnly || isEuHosted(p)) && !mediaOnly,
+  );
+  const typed = query.trim();
 
   function toggleFavorite(key: string) {
     void edit({ kind: "favorite", model: key, favorite: !settings.favoriteModels.includes(key) });
@@ -342,12 +351,36 @@ export function PickerPanel({
                 </li>
               );
             })}
-            {shown.length === 0 && (
+            {typed &&
+              deploymentHosts.map((p) => (
+                <li
+                  key={`deployment-${p.id}`}
+                  role="option"
+                  aria-selected={false}
+                  tabIndex={-1}
+                  onClick={() => onPick({ providerId: p.id, modelId: typed })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onPick({ providerId: p.id, modelId: typed });
+                    }
+                  }}
+                  className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-surface-3 focus:bg-surface-3"
+                >
+                  {`Use deployment ${typed} on ${p.name}`}
+                </li>
+              ))}
+            {shown.length === 0 && !(typed && deploymentHosts.length > 0) && (
               <li className="p-4 text-ink-muted">
                 {noEuProvider ? "No EU hosted provider is set up. Turn off EU hosted to see every model." : "No models match."}
               </li>
             )}
           </ul>
+        )}
+        {deploymentHosts.length > 0 && !typed && (
+          <p className="border-t border-line px-3 py-1.5 text-xs text-ink-faint">
+            {deploymentHosts.map((p) => p.name).join(", ")}: type your deployment name in the search box to use it.
+          </p>
         )}
         {loadErrors.length > 0 && (
           <p className="border-t border-line px-3 py-1.5 text-xs text-ink-faint">

@@ -6,7 +6,7 @@ import { SettingsProvider } from "../../settings/SettingsProvider";
 import { AppDataProvider } from "../../state/AppData";
 import { mockSettings } from "../../test/ipc";
 import { model, provider } from "../../test/fixtures";
-import { ModelPicker } from "./ModelPicker";
+import { ModelPicker, headroom } from "./ModelPicker";
 
 afterEach(() => {
   cleanup();
@@ -29,6 +29,7 @@ function setup(
       listCalls.push(args.providerId as string);
       return models[args.providerId as string] ?? [];
     }
+    if (cmd === "models_refresh") return models[args.providerId as string] ?? [];
     if (cmd === "ratelimits") return { groq: { requestsLimit: 100, requestsRemaining: 50, tokensLimit: null, tokensRemaining: null, resetSecs: null } };
     return undefined;
   });
@@ -105,6 +106,17 @@ describe("ModelPicker", () => {
     expect(screen.getByText(/No EU hosted provider is set up/)).toBeTruthy();
   });
 
+  it("asks for an Azure deployment name and lets the user pick what they type", async () => {
+    const { onChange } = setup([provider("groq"), provider("azure", { name: "Azure", protocol: "azure" })], { azure: [] });
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a model" }));
+    await screen.findByText("big-paid");
+    expect(screen.getByText(/type your deployment name/i)).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Use deployment/ })).toBeNull();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search models" }), "my-gpt");
+    await userEvent.click(screen.getByRole("option", { name: /Use deployment my-gpt on Azure/ }));
+    expect(onChange).toHaveBeenCalledWith({ providerId: "azure", modelId: "my-gpt" });
+  });
+
   it("EU hosted hides models from providers that are not tagged eu", async () => {
     setup([provider("groq"), provider("scaleway", { tags: ["eu"], euHosted: true, region: "EU" })], {
       scaleway: [model("scaleway", "eu-model")],
@@ -138,3 +150,12 @@ describe("ModelPicker", () => {
     expect(await screen.findByText(/No provider is set up yet/)).toBeTruthy();
   });
 });
+
+describe("headroom", () => {
+  it("is zero when nothing is left, even without a reported limit", () => {
+    expect(headroom({ requestsLimit: null, requestsRemaining: 0, tokensLimit: null, tokensRemaining: null, resetSecs: 60 })).toBe(0);
+    expect(headroom({ requestsLimit: 10, requestsRemaining: 5, tokensLimit: null, tokensRemaining: null, resetSecs: null })).toBe(0.5);
+    expect(headroom({ requestsLimit: null, requestsRemaining: 3, tokensLimit: null, tokensRemaining: null, resetSecs: null })).toBeNull();
+  });
+});
+

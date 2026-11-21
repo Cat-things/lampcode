@@ -51,7 +51,12 @@ impl Provider for Azure {
         self.0.chat_stream(req, cancel).await
     }
 
+    /// `GET /models` lists the resource's base models, but a chat request needs the name of one of
+    /// the user's deployments, which that list does not give. The request is still made, so a bad
+    /// key or resource name shows up (in the health check too), and nothing is listed: the model
+    /// picker asks for the deployment name instead.
     async fn list_models(&self) -> Result<Vec<ModelInfo>, ProviderError> {
-        self.0.list_models().await
+        self.0.list_models().await?;
+        Ok(vec![])
     }
 }

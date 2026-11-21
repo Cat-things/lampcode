@@ -487,13 +487,14 @@ async fn azure_streams_a_tool_call() {
 }
 
 #[tokio::test]
-async fn azure_lists_deployments_with_the_same_header() {
+async fn azure_model_list_checks_the_key_but_lists_nothing_since_chat_needs_deployment_names() {
     let server = MockServer::start().await;
     let ep = endpoint(&server, "azure", "/openai/v1", fake_token());
     server.push(Reply::json(json!({"data":[{"id":"gpt-4.1-nano"}]})));
     let p = adapters::build(ep).unwrap();
     let models = p.list_models().await.unwrap();
-    assert_eq!(models[0].id, "gpt-4.1-nano");
+    // `/models` lists base models, but the v1 chat body needs the user's deployment name.
+    assert!(models.is_empty(), "{models:?}");
     let seen = &server.seen()[0];
     assert_eq!(seen.path, "/openai/v1/models");
     assert_eq!(seen.headers["api-key"].to_str().unwrap(), fake_token());
