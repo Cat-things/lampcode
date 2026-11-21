@@ -11,6 +11,8 @@ export const DEFAULT_SETTINGS: Settings_Serialize = {
   favoriteModels: [],
   lastModel: null,
   providerParams: {},
+  agentCliConfirmed: {},
+  achievements: [],
 };
 
 type Handler = (cmd: string, args: Record<string, unknown>) => unknown;

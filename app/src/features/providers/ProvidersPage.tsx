@@ -4,6 +4,7 @@ import { hasStoredKey, keyLabel } from "./keys";
 import { errorText } from "../../lib/format";
 import { useSettings } from "../../settings/SettingsProvider";
 import { orderProviders, useAppData } from "../../state/AppData";
+import { AgentClisDialog } from "./AgentClis";
 import { AddServer } from "./AddServer";
 import { DetectedSection } from "./Detected";
 import { HealthDialog } from "./Health";
@@ -39,6 +40,7 @@ export function ProvidersPage({ initial }: { initial?: string }) {
   const [addOpen, setAddOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const current = providers.find((p) => p.id === selected);
 
   return (
@@ -89,6 +91,13 @@ export function ProvidersPage({ initial }: { initial?: string }) {
           >
             Health check
           </button>
+          <button
+            type="button"
+            onClick={() => setAgentsOpen(true)}
+            className="h-8 rounded-md border border-line-strong px-3 whitespace-nowrap hover:bg-surface-3"
+          >
+            Agent CLIs
+          </button>
         </div>
         {ageLocked && <AgeUnlock />}
         {providerWarnings.length > 0 && (
@@ -114,6 +123,7 @@ export function ProvidersPage({ initial }: { initial?: string }) {
         />
       )}
       {healthOpen && <HealthDialog onClose={() => setHealthOpen(false)} />}
+      {agentsOpen && <AgentClisDialog onClose={() => setAgentsOpen(false)} />}
       {addOpen && (
         <AddServer
           onClose={() => setAddOpen(false)}

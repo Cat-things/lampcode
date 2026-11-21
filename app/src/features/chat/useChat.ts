@@ -2,6 +2,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commands,
+  type CeptionKind,
   type ModelRef,
   type SessionEvent_Deserialize,
   type SessionEvent_Serialize as SessionEvent,
@@ -18,11 +19,14 @@ export type Streaming = {
   usage: Usage | null;
 };
 
+export type Ception = { kind: CeptionKind; hops: number };
+
 export function useChat(sessionId: string | null) {
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [streaming, setStreaming] = useState<Streaming | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ception, setCeption] = useState<Ception | null>(null);
   const activeSession = useRef<string | null>(sessionId);
   /** Set while send() creates a session, so loading it doesn't wipe the turn. */
   const creating = useRef<string | null>(null);
@@ -32,6 +36,7 @@ export function useChat(sessionId: string | null) {
     if (creating.current && creating.current === sessionId) return;
     setStreaming(null);
     setError(null);
+    setCeption(null);
     if (!sessionId) {
       setMessages([]);
       return;
@@ -49,6 +54,7 @@ export function useChat(sessionId: string | null) {
   const send = useCallback(
     async (text: string, model: ModelRef, ensureSession: () => Promise<string>) => {
       setError(null);
+      setCeption(null);
       setBusy(true);
       let sid = activeSession.current;
       try {
@@ -97,6 +103,10 @@ export function useChat(sessionId: string | null) {
               }
               setError(ev.message);
               break;
+            case "providerCeption":
+              setStreaming(null);
+              setCeption({ kind: ev.kind, hops: ev.hops });
+              break;
             default:
               break;
           }
@@ -119,5 +129,5 @@ export function useChat(sessionId: string | null) {
     if (activeSession.current) void commands.chatCancel(activeSession.current);
   }, []);
 
-  return { messages, streaming, busy, error, send, cancel };
+  return { messages, streaming, busy, error, ception, send, cancel };
 }
