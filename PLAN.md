@@ -192,31 +192,35 @@ lampcode/
 ## Milestone 2.5: Providers (everything else)
 
 ### Task 2.6: Verify and add all §2.2 presets
-- [ ] For each provider in §2.2: open official docs, record base URL, protocol, env var, signup URL, free-tier note, region, quirks, `docs_url`, `checked`. Mainland Chinese endpoints as `variants`. EU hosts tagged `EU`.
-- [ ] Anything unconfirmable → "Unverified providers" section below, not shipped.
-- [ ] Build step `scripts/build-providers.ts` merges into `providers.json` (consumed by app UI and website).
-- [ ] Test `every_preset_has_docs_url_and_checked_date` (already from 2.1) covers new files.
+- [x] For each provider in §2.2: open official docs, record base URL, protocol, env var, signup URL, free-tier note, region, quirks, `docs_url`, `checked`. Mainland Chinese endpoints as `variants`. EU hosts tagged `EU`. Done in six batches (81 presets including ScoutCode).
+- [x] Anything unconfirmable → "Unverified providers" section below, not shipped.
+- [x] Build step `scripts/build-providers.ts` merges into `providers.json` (consumed by app UI and website).
+- [x] Test `every_preset_has_docs_url_and_checked_date` (already from 2.1) covers new files.
 
 ### Task 2.7: Remaining adapters
 **Files:** `adapters/{openai_responses,vertex,bedrock,azure,cohere,cloudflare}.rs`.
-- [ ] Responses API (streamed events → `ChatEvent`). Vertex: service-account JSON in keychain, JWT → OAuth token minted in Rust, cached until expiry. Bedrock: Converse stream, SigV4 (`aws-sigv4` crate), creds from keychain or profile/env chain. Azure: deployment URLs, `api-version`, key or Entra (device-code via `azure_identity` only if it passes the telemetry audit, else key-only + note). Cohere v2. Cloudflare: account id templated into URL.
-- [ ] Mock-based test per adapter for one text stream + one tool call; SigV4 against AWS's published test vectors.
+- [x] Responses API (streamed events → `ChatEvent`). Vertex: service-account JSON in keychain, JWT → OAuth token minted in Rust, cached until expiry. Bedrock: Converse stream, SigV4 (`aws-sigv4` crate), creds from keychain or profile/env chain. Azure: deployment URLs, `api-version`, key or Entra (device-code via `azure_identity` only if it passes the telemetry audit, else key-only + note). Cohere v2. Cloudflare: account id templated into URL.
+- [x] Mock-based test per adapter for one text stream + one tool call; SigV4 against AWS's published test vectors.
+- Deviations: there is no `adapters/cloudflare.rs`. Cloudflare Workers AI documents an OpenAI-compatible endpoint, so `Protocol::Cloudflare` uses the `openai_chat` adapter with the account id templated into the base URL. Bedrock signs requests with an in-tree SigV4 signer (no `aws-sigv4` crate, see the dependency audit) and does not support Bedrock API keys (bearer tokens), see "Out of scope". Azure is key only, and its model list stays empty because chat requests need the user's deployment name (the picker asks for it). Gemini runs on the native protocol (`adapters/gemini.rs`), replacing the Milestone 2 OpenAI-compatible preset.
 
 ### Task 2.8: Local auto-detect, custom wizard, packs, health check
 **Files:** `providers/{detect,wizard,health}.rs`, `features/providers/{Wizard,Health,AddServer}.tsx`.
-- [ ] Detect: probe 127.0.0.1 default ports for every local server in §2.2 (timeouts 300ms, parallel, startup only). Never LAN. "Add server" for host + optional bearer.
-- [ ] Wizard: probe `/v1/models` → OpenAI; else Anthropic-format test call → Anthropic; list models; one-line test chat; save as user pack JSON.
-- [ ] Packs: import/export JSON files; never auto-download.
-- [ ] Health: list models + 1-token request on a free model; latency, OK/auth/rate-limited, remaining limit.
-- [ ] Tests: `wizard_detects_openai_mock`, `wizard_detects_anthropic_mock`, `detect_never_probes_non_loopback`.
+- [x] Detect: probe 127.0.0.1 default ports for every local server in §2.2 (timeouts 300ms, parallel, startup only). Never LAN. "Add server" for host + optional bearer.
+- [x] Wizard: probe `/v1/models` → OpenAI; else Anthropic-format test call → Anthropic; list models; one-line test chat; save as user pack JSON.
+- [x] Packs: import/export JSON files; never auto-download.
+- [x] Health: list models + 1-token request on a free model; latency, OK/auth/rate-limited, remaining limit.
+- [x] Tests: `wizard_detects_openai_mock`, `wizard_detects_anthropic_mock`, `detect_never_probes_non_loopback`.
 
 ### Task 2.9: External agent CLIs + ScoutCode provider + recursion guard
 **Files:** `adapters/agent_cli.rs`, `adapters/scoutcode.rs`, `agent/hop.rs`, `docs/scoutcode-provider.md`, maybe `contrib/scoutcode-pr/`.
 **Produces:** `Hop { session_id, n }`, header `X-LampCode-Hop`, env `LAMPCODE_HOP`; `hop::check(incoming: Option<Hop>) -> Result<(), ProviderCeption>`; max 3 agent-backend hops; `chain::validate(chain) -> Result<(), ChainError::SelfRouting>`.
-- [ ] Research step first: read ScoutCode's source (clone to a temp dir, read code only, never its config). Pick integration option 1/2/3 per §2.9 and record the reasoning here. **This choice I'll report back before building it.**
-- [ ] CLI backends: detect `claude codex gemini opencode kilo qwen crush aider` on PATH, show resolved path + `--version`, confirm before first use, run as subprocess with hop env var.
-- [ ] Provider-ception card (exact copy from §2.9) with animated loop diagram (static under reduced motion) + one-time "🏆 Turtles all the way down" toast.
-- [ ] Tests: `mock_loop_lampcode_scout_lampcode_is_blocked`, `fourth_hop_refused`, `self_routing_chain_fails_validation`, `no_code_references_scoutcode_config` (greps `app/` for `.scoutcode`, allows only this test file and docs). **Milestone 2.5 done.**
+- [x] Research step first: read ScoutCode's source (clone to a temp dir, read code only, never its config). Pick integration option 1/2/3 per §2.9 and record the reasoning here. **This choice I'll report back before building it.**
+  - Research (2026-11-20, shallow clone of github.com/gentraxyz/scoutcode, code only, no config or keys touched): ScoutCode is a GUI-only Rust + Tauri app (MIT, (c) 2026 Gentra). Option 1 does not exist: no headless mode, no print flag, no local model server (its `mcp` subcommand exposes Scout's tools to another model, not Scout's agent). Option 2 exists: an OpenAI-compatible API at `https://scoutcode.dev/v1` (`/models`, streamed `/chat/completions`, Bearer key from scoutcode.dev/account, `SCOUTCODE_API_KEY`), with free-tier quota headers (`x-scoutcode-free-*`). Guest access works by sending `x-scoutcode-desktop-guest: 1`, which marks a request as coming from ScoutCode's own desktop app, so a third-party client sending it would impersonate that app. The OAuth client id `scoutcode-cli` belongs to ScoutCode. The terms allow guest use with lower limits, forbid pooling and circumventing limits, and say nothing about third-party clients. ScoutCode neither sets nor honours a hop marker and scrubs foreign env vars for its child agents, so the recursion guard can only count on LampCode's side.
+  - User decisions (2026-11-21): **option 2**, a normal preset on `https://scoutcode.dev/v1`, **API key only**. **Never send the guest header** (`x-scoutcode-desktop-guest`) and never claim to be the desktop app; `docs/scoutcode-provider.md` carries a note asking Gentra about third-party guest use. **Logo**: bundle ScoutCode's SVG with MIT attribution (THIRD_PARTY_NOTICES.md). **Contrib**: doc only, no `contrib/scoutcode-pr/` (the optional `scout serve` idea is described in the doc).
+  - Deviations from the file list: there is no `adapters/scoutcode.rs`. The preset uses the `openai_chat` adapter plus a `scoutcode` rate-limit style for the quota headers; `/v1/free` is not polled. `X-LampCode-Hop` is not sent over HTTP: every agent backend LampCode starts is a subprocess (marker in `LAMPCODE_HOP`), and provider requests, including ScoutCode's API, are provider hops. The header name stays reserved in `agent/hop.rs` for a future HTTP agent backend.
+- [x] CLI backends: detect `claude codex gemini opencode kilo qwen crush aider` on PATH, show resolved path + `--version`, confirm before first use, run as subprocess with hop env var.
+- [x] Provider-ception card (exact copy from §2.9) with animated loop diagram (static under reduced motion) + one-time "🏆 Turtles all the way down" toast.
+- [x] Tests: `mock_loop_lampcode_scout_lampcode_is_blocked`, `fourth_hop_refused`, `self_routing_chain_fails_validation`, `no_code_references_scoutcode_config` (greps `app/` for `.scoutcode`, allows only this test file and docs). **Milestone 2.5 done.**
 
 ## Milestone 3: Agent core
 
@@ -242,6 +246,23 @@ lampcode/
 - [ ] Loop: parallel tool calls, cancel token everywhere, tool output wrapped `<untrusted_tool_output tool=…>` + system prompt rule; Approval card shows exact command/full diff, cwd, Allow once / Always allow (prefix-scoped) / Deny / Deny with feedback. Yolo enable dialog + red banner.
 - [ ] Integration: `agent_edits_file_after_approval_against_mock`, `plan_mode_rejects_write`.
 - [ ] Settings > Privacy > Network shows live allowlist + blocked log; "Export all data", "Delete all sessions", "Delete everything (keys included)", per-session delete. **Milestone 3 done.**
+
+## Milestone 3.5: Image and video generation (agent tool)
+
+User decision (2026-11-20): image and video models "both, staged". Milestone 2.5 labels them (output modality badges and an Image/Video filter in the model picker, never offered for text chat or the health check); generation itself is an agent tool built here, after the agent core. Nothing about these APIs has been checked yet: **verify every endpoint, auth scheme, parameter and price from the official docs when the milestone starts.**
+
+### Task 3.5.1: Generation adapters
+- [ ] A `MediaProvider` trait (generate image, generate video with polling or a job id, cancel) beside `Provider`. Candidate backends: OpenAI Images, Google Gemini image models / Imagen / Veo, fal, Replicate. Verify endpoints when the milestone starts.
+- [ ] Every request through `GuardedClient`, keys from the key store, errors through redaction. Mock-server tests per adapter.
+
+### Task 3.5.2: Agent tool + consent
+- [ ] `generate_image` / `generate_video` tools for the agent loop, behind the approval card from Task 3.4. The card shows the model, the prompt and the estimated cost before anything is sent.
+- [ ] Media models come from the catalog's output modalities (models.dev `modalities.output`, Bedrock `outputModalities`).
+
+### Task 3.5.3: Media viewer, save into project, cost tracking
+- [ ] Viewer in the chat for generated images and videos (no remote loading: bytes are fetched by the backend through the guarded client).
+- [ ] Save into the project folder (inside the project root only, through the file guard from Task 3.1).
+- [ ] Cost per generation recorded in the spend table; per-image and per-second prices from the catalog when known, otherwise marked unknown. **Milestone 3.5 done.**
 
 ## Milestone 4: Workspace panel + checkpoints
 
@@ -365,7 +386,7 @@ Task 2.6 batch 3 (checked 2026-11-20): shipped Cerebras, SambaNova Cloud, Togeth
 - **Nebius (EU regions)**: the former AI Studio docs redirect to Token Factory (`docs.tokenfactory.nebius.com`). Checked Public Serverless Endpoints, Capacity and availability, and the Legal Quick Guide: public endpoints show Region "Global" and the processing location "is decided dynamically and can change at any time, without notice"; EU residency is only committed for Dedicated endpoints, whose region is chosen per deployment (no fixed shared base URL). No EU-pinned public endpoint is documented, so no `eu` tag or variant; region is Global.
 - **Baseten**: also documents an Anthropic-compatible `https://inference.baseten.co/v1/messages`, but the page checked does not document prompt caching (`cache_control`) or a thinking parameter there, so `openai_chat` is used.
 - **Chutes**: key page not confirmed from official docs (only a third-party mention of `chutes.ai/settings/api-keys`), so `signup_url` is the site root.
-- **Free tiers**: Together, Fireworks, DeepInfra, Novita, Nebius, Parasail, Baseten, Friendli, Chutes and SambaNova docs checked are silent on free credits or tiers; marked unknown. Region is Unknown for all batch 3 presets because no page pins processing location.
+- **Free tiers**: Together, Fireworks, DeepInfra, Novita, Nebius, Parasail, Baseten, Friendli, Chutes and SambaNova docs checked are silent on free credits or tiers; marked unknown. Region is Unknown for the other batch 3 presets because no page pins processing location; Nebius is Global (see above).
 
 Task 2.6 batch 4 (checked 2026-11-20): shipped Hugging Face Inference Providers, Cloudflare Workers AI, Ollama Cloud, Nous Portal, Venice, Perplexity (Orchestrator), Upstage, Scaleway, OVHcloud AI Endpoints, IONOS AI Model Hub, Regolo, Berget AI, Infomaniak. Not shipped or partial:
 - **GitHub Models**: the official REST docs page (`docs.github.com/en/rest/models/inference`) states "GitHub Models has been retired" and that the playground, model catalog, inference API and BYOK are no longer available. No preset shipped.
@@ -391,15 +412,31 @@ Task 2.6 batch 5 (checked 2026-11-20): shipped Kilo Gateway, OpenCode Zen, Reque
 - **Env var names not documented by the provider** (we use `<ID>_API_KEY` or the docs examples): AI/ML API, Eden AI, Cloudflare AI Gateway, LiteLLM. Signup URL not documented: Helicone.
 - **Free tiers**: Helicone, LiteLLM backends, AI/ML API, Eden AI, ZenMux, Pollinations and Cloudflare AI Gateway docs state no free model usage, so `unknown` (LiteLLM is `local`).
 
+Task 2.6 batch 6 (checked 2026-11-20): shipped local and self-hosted servers LM Studio, llama.cpp server, vLLM, SGLang, KoboldCpp, Jan, LocalAI, text-generation-webui, TabbyAPI, Lemonade, MLX LM server, GPT4All, llamafile and Docker Model Runner (LiteLLM and Ollama reused). Unverified or partial:
+- **LM Studio auth**: the preset note says authentication is off by default and can be turned on under Developers > Server Settings. The OpenAI-compatibility page checked does not document that setting, so the claim is unverified. The docs also show port 1234 only in examples and never call it the default.
+- **KoboldCpp `--password` and SGLang `--api-key`**: read from each project's README / server-arguments page, not from a test against a running server. Low risk (an unset key just means no auth header).
+- **MLX LM server**: macOS only and untested here; no detection signature is documented, and port 8080 is shared with LocalAI and llamafile.
+- **TabbyAPI**: auth is on by default (401 until the `api_tokens.yml` key is saved) although the preset is `key_required: false`, because the preset schema has no "key recommended" state.
+- **Lemonade**: the docs site redirects, so the GitHub README was used; it shows both `/api/v1` and `/v1`.
+- **LocalAI and SGLang**: their docs sites failed to fetch; the official GitHub docs sources were used.
+- **Env vars on keyless presets** (`LLAMA_API_KEY`, `VLLM_API_KEY`, `LOCALAI_API_KEY`, `LEMONADE_API_KEY`): the servers' own variables, reused as a convenience; the servers document them for the server, not for clients.
+
+Final fix wave (checked 2026-11-21):
+- **Mistral**: `api.mistral.ai` is global; only `api.eu.mistral.ai` (the EU variant) is EU-pinned, so the main preset is region Global without the `eu` tag.
+- **IONOS**: `docs_url` now points at the AI Model Hub data-handling page, which states processing in Germany (EU).
+- **Z.ai Coding Plan and ScoutCode warnings** quote the policy and terms text verbatim instead of paraphrasing.
+
 ## Out of scope / deferred
 
 - macOS builds: nice-to-have; code stays portable, but no signing/notarization or CI for it.
 - **Bedrock credential sources beyond env, saved key and the shared credentials file**: SSO, IMDS / container credentials, `credential_process` and assume-role profiles are out of scope. They need extra HTTP calls (outside the host allowlist) or external programs. Users on SSO can export short-lived keys into `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`.
 - **Azure Microsoft Entra ID sign-in** (device code via `azure_identity`): not shipped, key only (`api-key` header). `azure_identity` depends on `azure_core`, which brings its own HTTP client that would bypass `GuardedClient`, plus an optional OpenSSL dependency. Revisit with a hand-written device-code flow through the guarded client.
 - **Bedrock model list**: `ListFoundationModels` does not return cross-region inference profile ids (for example `us.anthropic...`). Those can be typed by hand; `ListInferenceProfiles` is a possible follow-up.
-- **Health check and free-tier providers**: the health check only sends its 1-token request to a model the catalog marks free (price 0 or a `:free` id). Providers with a free tier but priced models (for example Groq) are listed and reported as "Skipped", because the check never spends money without being asked. A per-provider "test with this model" button is a possible follow-up.
+- **Health check and free-tier providers**: the health check only sends its 1-token request to a model whose listed price is zero (both input and output), or, on a loopback host, a model with no listed price. A `:free` suffix, a tier label or a catalog flag is never enough on its own, because a provider pack can claim those, and image or video models are never used. Providers with a free tier but priced models (for example Groq) are listed and reported as "Skipped", because the check never spends money without being asked. A per-provider "test with this model" button is a possible follow-up.
+- **Bedrock API keys (bearer tokens)**: not supported. Bedrock requests are SigV4-signed with access keys only (env, saved key, or the shared credentials file).
+- **Key store reads under the settings lock**: hub state (params, consent, variants, allowlist) is applied inside the settings lock so applies happen in write order, and the allowlist refresh reads key state there. The age file is now decrypted once and cached, which removes the hang; OS keychain lookups still happen under the lock. Moving them out needs the allowlist to be recomputed from hub mirrors after the lock is released, a possible follow-up.
+- **Azure deployments**: no API lists a resource's deployment names with the key alone, so the Azure model list is empty and the picker asks the user to type the deployment name.
 - **Imported packs**: an imported pack ignores its `key_env` (so a shared pack cannot read a key from the user's environment) and loses credential-looking static headers. Packs are exported without keys. Moving a pack between machines means adding the key again.
-- Lepton AI: likely discontinued after the NVIDIA acquisition; will confirm in 2.6 and drop if dead.
 
 ## Dependency audit
 
@@ -436,7 +473,7 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | azure_identity (NOT added) | 1.0.0 | metadata only | pulls azure_core with its own HTTP client (bypasses the guarded client) and an optional openssl feature; Azure is key only |
 | axum (dev) | 0.8.9 | n/a | mock provider server in tests |
 | react-markdown, remark-gfm, rehype-highlight (+ highlight.js, lowlight) | 10.1.0 / 4.0.1 / 7.0.2 | yes, clean | |
-| models.dev data snapshot | 2026-11-20 | n/a | MIT, see THIRD_PARTY_NOTICES.md |
+| models.dev data snapshot | 2026-11-21 | n/a | MIT, see THIRD_PARTY_NOTICES.md; now includes `modalities.output` |
 
 ## Skills
 
