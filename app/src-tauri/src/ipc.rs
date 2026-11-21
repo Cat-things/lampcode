@@ -16,8 +16,9 @@ use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, 
 use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
+use crate::storage::db::set_remote_optin;
 use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage};
-use crate::storage::{Db, ModelRef, Settings};
+use crate::storage::{Db, ModelRef, Settings, SettingsEdit};
 use age::secrecy::SecretString;
 use serde::Serialize;
 use specta::Type;
@@ -34,9 +35,59 @@ pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
 pub const KEYCHAIN_SERVICE: &str = "LampCode";
 const KEYCHAIN_SELFTEST_SERVICE: &str = "LampCode-selftest";
 
-/// Running turns, so they can be cancelled.
+/// Running turns, so they can be cancelled. Each entry carries a registration number so a turn's
+/// guard only ever removes its own entry.
 #[derive(Default)]
-pub struct Turns(Mutex<HashMap<String, CancellationToken>>);
+pub struct Turns(Mutex<HashMap<String, (u64, CancellationToken)>>);
+
+/// Removes a turn's registration when dropped, so every way out of `chat_send` (an error, an
+/// early return, a panic) unblocks the chat.
+struct TurnGuard<'a> {
+    turns: &'a Turns,
+    session_id: String,
+    id: u64,
+}
+
+impl Drop for TurnGuard<'_> {
+    fn drop(&mut self) {
+        let mut map = self.turns.0.lock().unwrap_or_else(|e| e.into_inner());
+        if map.get(&self.session_id).is_some_and(|(id, _)| *id == self.id) {
+            map.remove(&self.session_id);
+        }
+    }
+}
+
+/// Register a turn for `session_id` (one per chat) and remember the model as the last used.
+/// The registration is undone when the returned guard drops, including when this fails.
+async fn begin_turn<'a>(
+    turns: &'a Turns,
+    db: &Db,
+    session_id: &str,
+    model: &ModelRef,
+) -> Result<(TurnGuard<'a>, CancellationToken), String> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let cancel = CancellationToken::new();
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    {
+        let mut map = turns.0.lock().unwrap();
+        if map.contains_key(session_id) {
+            return Err("A reply is still running in this chat.".into());
+        }
+        map.insert(session_id.to_string(), (id, cancel.clone()));
+    }
+    let guard = TurnGuard {
+        turns,
+        session_id: session_id.to_string(),
+        id,
+    };
+    // An unchanged model writes nothing: update_settings skips no-op writes.
+    db.update_settings(|settings| {
+        settings.last_model = Some(model.clone());
+        Ok(())
+    })
+    .await?;
+    Ok((guard, cancel))
+}
 
 /// Packs from a file the user picked, validated and waiting for their confirmation. Held here so
 /// the frontend confirms by id and never hands the backend pack contents to write.
@@ -71,17 +122,15 @@ fn app_info<R: Runtime>(app: AppHandle<R>) -> Result<AppInfo, String> {
     })
 }
 
-/// Recompute the allowlist from stored settings. A failed read is an error: falling back to
-/// defaults would re-enable providers the user disabled.
+/// Recompute the allowlist from stored settings (after a key change). Read under the settings
+/// lock, so it can not replace a newer writer's hub state with an older snapshot. A failed read
+/// is an error: falling back to defaults would re-enable providers the user disabled.
 async fn refresh_allowlist(hub: &Hub, keys: &KeyStore, db: &Db) -> Result<(), String> {
-    let settings = db.settings().await.map_err(ui_err)?;
-    hub.set_enabled_keyless(settings.remote_optin);
-    hub.set_variants(settings.provider_variant);
-    hub.refresh_allowlist(keys, &settings.disabled_providers);
-    Ok(())
+    db.with_settings(|s| apply_to_hub(hub, keys, s)).await.map_err(ui_err)
 }
 
-/// Push saved settings into the hub (params, consent, variants, allowlist).
+/// Push saved settings into the hub (params, consent, variants, allowlist). Call it only under
+/// the settings lock (`update_settings_then`, `with_settings`), so applies happen in write order.
 fn apply_to_hub(hub: &Hub, keys: &KeyStore, settings: &Settings) {
     hub.set_params(settings.provider_params.clone());
     hub.set_enabled_keyless(settings.remote_optin.clone());
@@ -165,23 +214,10 @@ async fn settings_get(db: State<'_, Db>) -> Result<Settings, String> {
     db.settings().await.map_err(ui_err)
 }
 
-#[tauri::command]
-#[specta::specta]
-async fn settings_set(
-    db: State<'_, Db>,
-    hub: State<'_, Hub>,
-    keys: State<'_, KeyStore>,
-    settings: Settings,
-) -> Result<(), String> {
-    // Fields only backend commands write keep their stored value, whatever the webview sends.
-    let settings = db.save_frontend_settings(settings).await?;
-    apply_to_hub(&hub, &keys, &settings);
-    Ok(())
-}
-
 /// Change some settings: `patch` is a JSON object with only the keys to change (camelCase, as in
 /// `Settings`). Applied under the settings lock to what is stored now, so a window holding an
-/// older copy cannot overwrite what backend commands wrote. Returns the settings now in force.
+/// older copy cannot overwrite what backend commands wrote. Backend-owned and per-entry keys are
+/// ignored here (see `settings_edit` and `remote_optin_set`). Returns the settings now in force.
 #[tauri::command]
 #[specta::specta]
 async fn settings_patch(
@@ -190,9 +226,63 @@ async fn settings_patch(
     keys: State<'_, KeyStore>,
     patch: String,
 ) -> Result<Settings, String> {
-    let settings = db.patch_settings(&patch).await?;
-    apply_to_hub(&hub, &keys, &settings);
-    Ok(settings)
+    db.patch_settings_then(&patch, |s| apply_to_hub(&hub, &keys, s)).await
+}
+
+/// Change one entry of a per-provider or per-model setting (variant, param, disabled, favorite),
+/// leaving every other entry as stored. Returns the settings now in force.
+#[tauri::command]
+#[specta::specta]
+async fn settings_edit(
+    db: State<'_, Db>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    edit: SettingsEdit,
+) -> Result<Settings, String> {
+    db.update_settings_then(
+        |s| {
+            edit.apply(s);
+            Ok(s.clone())
+        },
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await
+}
+
+/// Allow (`host` set) or block (`None`) one keyless remote provider. Only that provider's consent
+/// entry changes, so consent another command stored meanwhile is kept. Returns the settings now
+/// in force.
+#[tauri::command]
+#[specta::specta]
+async fn remote_optin_set(
+    db: State<'_, Db>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    provider_id: String,
+    host: Option<String>,
+) -> Result<Settings, String> {
+    if hub.preset(&provider_id).is_none() {
+        return Err("unknown provider".into());
+    }
+    if host.as_deref().is_some_and(|h| h.trim().is_empty()) {
+        return Err("The host is empty.".into());
+    }
+    db.update_settings_then(
+        |s| {
+            set_remote_optin(s, &provider_id, host);
+            Ok(s.clone())
+        },
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await
+}
+
+/// True once after stored settings could not be read and were reset to defaults (a copy of the
+/// original is kept in the database).
+#[tauri::command]
+#[specta::specta]
+async fn settings_reset_notice(db: State<'_, Db>) -> Result<bool, String> {
+    db.take_settings_reset_notice().await.map_err(ui_err)
 }
 
 // ---- providers and models ----
@@ -213,10 +303,15 @@ async fn providers_list(
     keys: State<'_, KeyStore>,
     db: State<'_, Db>,
 ) -> Result<ProvidersState, String> {
-    let settings = db.settings().await.map_err(ui_err)?;
-    hub.set_enabled_keyless(settings.remote_optin);
-    hub.set_variants(settings.provider_variant);
-    let providers = hub.views(&keys, &settings.disabled_providers);
+    let disabled = db
+        .with_settings(|s| {
+            hub.set_enabled_keyless(s.remote_optin.clone());
+            hub.set_variants(s.provider_variant.clone());
+            s.disabled_providers.clone()
+        })
+        .await
+        .map_err(ui_err)?;
+    let providers = hub.views(&keys, &disabled);
     let age_locked = providers.iter().any(|p| matches!(p.key, KeyState::Locked));
     Ok(ProvidersState {
         providers,
@@ -373,16 +468,16 @@ async fn server_add<R: Runtime>(
     input: AddServerInput,
 ) -> Result<AddedServer, String> {
     let (builtin, user) = provider_dirs(&app)?;
-    let (added, settings) = db
-        .update_settings(|settings| {
+    db.update_settings_then(
+        |settings| {
             let mut optin = settings.remote_optin.clone();
             let added = add_server::add(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
             settings.remote_optin = optin;
-            Ok((added, settings.clone()))
-        })
-        .await?;
-    apply_to_hub(&hub, &keys, &settings);
-    Ok(added)
+            Ok(added)
+        },
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await
 }
 
 // ---- custom provider wizard ----
@@ -416,16 +511,16 @@ async fn wizard_save<R: Runtime>(
     input: WizardSaveInput,
 ) -> Result<AddedServer, String> {
     let (builtin, user) = provider_dirs(&app)?;
-    let (added, settings) = db
-        .update_settings(|settings| {
+    db.update_settings_then(
+        |settings| {
             let mut optin = settings.remote_optin.clone();
             let added = wizard::save(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
             settings.remote_optin = optin;
-            Ok((added, settings.clone()))
-        })
-        .await?;
-    apply_to_hub(&hub, &keys, &settings);
-    Ok(added)
+            Ok(added)
+        },
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await
 }
 
 // ---- provider packs ----
@@ -516,13 +611,11 @@ async fn packs_import_confirm<R: Runtime>(
     }
     let imported: Vec<String> = presets.iter().map(|p| p.id.clone()).collect();
     let (builtin, user) = provider_dirs(&app)?;
-    let settings = db
-        .update_settings(|settings| {
-            packs::commit_import(&hub, &keys, &builtin, &user, presets, settings)?;
-            Ok(settings.clone())
-        })
-        .await?;
-    apply_to_hub(&hub, &keys, &settings);
+    db.update_settings_then(
+        |settings| packs::commit_import(&hub, &keys, &builtin, &user, presets, settings),
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await?;
     Ok(imported)
 }
 
@@ -544,13 +637,11 @@ async fn pack_remove<R: Runtime>(
     provider_id: String,
 ) -> Result<(), String> {
     let (builtin, user) = provider_dirs(&app)?;
-    let settings = db
-        .update_settings(|settings| {
-            packs::remove(&hub, &keys, &builtin, &user, &provider_id, settings)?;
-            Ok(settings.clone())
-        })
-        .await?;
-    apply_to_hub(&hub, &keys, &settings);
+    db.update_settings_then(
+        |settings| packs::remove(&hub, &keys, &builtin, &user, &provider_id, settings),
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await?;
     Ok(())
 }
 
@@ -565,10 +656,15 @@ async fn health_check(
     keys: State<'_, KeyStore>,
     db: State<'_, Db>,
 ) -> Result<Vec<HealthResult>, String> {
-    let settings = db.settings().await.map_err(ui_err)?;
-    hub.set_enabled_keyless(settings.remote_optin);
-    hub.set_variants(settings.provider_variant);
-    Ok(health::check_all(&hub, &keys, &settings.disabled_providers, health::DEFAULT_TIMEOUT).await)
+    let disabled = db
+        .with_settings(|s| {
+            hub.set_enabled_keyless(s.remote_optin.clone());
+            hub.set_variants(s.provider_variant.clone());
+            s.disabled_providers.clone()
+        })
+        .await
+        .map_err(ui_err)?;
+    Ok(health::check_all(&hub, &keys, &disabled, health::DEFAULT_TIMEOUT).await)
 }
 
 // ---- projects and sessions ----
@@ -635,7 +731,7 @@ async fn session_rename(db: State<'_, Db>, session_id: String, title: String) ->
 #[specta::specta]
 async fn session_delete(db: State<'_, Db>, turns: State<'_, Turns>, session_id: String) -> Result<(), String> {
     let running = turns.0.lock().unwrap().remove(&session_id);
-    if let Some(t) = running {
+    if let Some((_, t)) = running {
         t.cancel();
     }
     db.delete_session(&session_id).await.map_err(ui_err)
@@ -782,21 +878,8 @@ async fn chat_send(
             .find(|m| m.id == model.model_id)
             .and_then(|m| m.price_in.zip(m.price_out))
     });
-    let cancel = CancellationToken::new();
-    {
-        let mut map = turns.0.lock().unwrap();
-        if map.contains_key(&session_id) {
-            return Err("A reply is still running in this chat.".into());
-        }
-        map.insert(session_id.clone(), cancel.clone());
-    }
-    db.update_settings(|settings| {
-        if settings.last_model.as_ref() != Some(&model) {
-            settings.last_model = Some(model.clone());
-        }
-        Ok(())
-    })
-    .await?;
+    // Unregistered when `_turn` drops, on every path out of here.
+    let (_turn, cancel) = begin_turn(&turns, &db, &session_id, &model).await?;
     let hub_ref: &Hub = &hub;
     let emit = |ev: SessionEvent| {
         if let SessionEvent::RateLimit { provider_id, info } = &ev {
@@ -815,14 +898,13 @@ async fn chat_send(
     };
     // Failures were already sent as an `Error` event.
     let _ = run_turn(input, &emit).await;
-    turns.0.lock().unwrap().remove(&session_id);
     Ok(())
 }
 
 #[tauri::command]
 #[specta::specta]
 fn chat_cancel(turns: State<'_, Turns>, session_id: String) {
-    if let Some(t) = turns.0.lock().unwrap().get(&session_id) {
+    if let Some((_, t)) = turns.0.lock().unwrap().get(&session_id) {
         t.cancel();
     }
 }
@@ -836,8 +918,10 @@ pub fn builder() -> Builder<Wry> {
         age_unlock,
         keychain_self_test,
         settings_get,
-        settings_set,
         settings_patch,
+        settings_edit,
+        remote_optin_set,
+        settings_reset_notice,
         providers_list,
         models_list,
         models_refresh,
@@ -899,6 +983,40 @@ mod tests {
 
     fn normalize(s: &str) -> String {
         s.replace("\r\n", "\n")
+    }
+
+    fn model() -> ModelRef {
+        ModelRef {
+            provider_id: "groq".into(),
+            model_id: "m".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_settings_write_leaves_no_turn_registered() {
+        let db = Db::open_in_memory().await.unwrap();
+        let turns = Turns::default();
+        db.close_for_test().await;
+        assert!(begin_turn(&turns, &db, "s1", &model()).await.is_err());
+        assert!(turns.0.lock().unwrap().is_empty(), "the chat is not left blocked");
+    }
+
+    #[tokio::test]
+    async fn a_turn_is_registered_until_its_guard_drops() {
+        let db = Db::open_in_memory().await.unwrap();
+        let turns = Turns::default();
+        let (guard, _cancel) = begin_turn(&turns, &db, "s1", &model()).await.unwrap();
+        let again = begin_turn(&turns, &db, "s1", &model()).await;
+        assert!(again.is_err(), "one reply per chat");
+        assert_eq!(db.settings().await.unwrap().last_model, Some(model()));
+        // The chat was deleted and a new turn started under the same id: the old guard must not
+        // remove the new turn.
+        turns.0.lock().unwrap().remove("s1");
+        let (newer, _c) = begin_turn(&turns, &db, "s1", &model()).await.unwrap();
+        drop(guard);
+        assert!(turns.0.lock().unwrap().contains_key("s1"));
+        drop(newer);
+        assert!(turns.0.lock().unwrap().is_empty());
     }
 
     /// Writes the real bindings file. Run via `pnpm gen:ipc`.

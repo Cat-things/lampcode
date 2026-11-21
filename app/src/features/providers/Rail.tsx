@@ -35,7 +35,7 @@ export function ProviderRail({
   euOnly?: boolean;
 }) {
   const { providers, reloadProviders, setView } = useAppData();
-  const { settings, update } = useSettings();
+  const { settings, update, edit } = useSettings();
   const ordered = orderProviders(providers, settings.providerOrder);
   const visible = euOnly ? ordered.filter(isEuHosted) : ordered;
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -61,10 +61,7 @@ export function ProviderRail({
   }
 
   function toggleDisabled(p: ProviderView) {
-    const set = new Set(settings.disabledProviders);
-    if (set.has(p.id)) set.delete(p.id);
-    else set.add(p.id);
-    return update({ disabledProviders: [...set] });
+    return edit({ kind: "disabled", providerId: p.id, disabled: !settings.disabledProviders.includes(p.id) });
   }
 
   return (

@@ -153,7 +153,7 @@ export function ProvidersPage({ initial }: { initial?: string }) {
 
 function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; onRemoved: () => void }) {
   const reloadProviders = useReloadProviders();
-  const { settings, update } = useSettings();
+  const { settings, edit, setRemoteOptin } = useSettings();
   const [keyOpen, setKeyOpen] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -225,10 +225,8 @@ function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; on
             aria-label="Endpoint"
             value={p.variant ?? ""}
             onChange={(e) => {
-              const next = { ...settings.providerVariant };
-              if (e.target.value === "") delete next[p.id];
-              else next[p.id] = e.target.value;
-              void update({ providerVariant: next }).then(reloadProviders);
+              const variant = e.target.value === "" ? null : e.target.value;
+              void edit({ kind: "variant", providerId: p.id, variant }).then(reloadProviders);
             }}
             className="h-8 rounded-md border border-line-strong bg-surface-1 px-2"
           >
@@ -243,8 +241,7 @@ function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; on
         specs={p.params}
         values={settings.providerParams[p.id] ?? {}}
         onSave={(id, value) => {
-          const all = { ...settings.providerParams, [p.id]: { ...settings.providerParams[p.id], [id]: value } };
-          void update({ providerParams: all }).then(reloadProviders);
+          void edit({ kind: "param", providerId: p.id, paramId: id, value }).then(reloadProviders);
         }}
       />
       <div className="mt-5 flex flex-wrap gap-2">
@@ -279,10 +276,7 @@ function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; on
           role="switch"
           aria-checked={!disabled}
           onClick={() => {
-            const set = new Set(settings.disabledProviders);
-            if (disabled) set.delete(p.id);
-            else set.add(p.id);
-            void update({ disabledProviders: [...set] }).then(reloadProviders);
+            void edit({ kind: "disabled", providerId: p.id, disabled: !disabled }).then(reloadProviders);
           }}
           className="h-8 rounded-md border border-line-strong px-3 hover:bg-surface-3"
         >
@@ -309,11 +303,10 @@ function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; on
             role="switch"
             aria-checked={p.keylessEnabled}
             onClick={() => {
-              // Consent is stored with the host it was given for.
-              const next = { ...settings.remoteOptin };
-              if (p.keylessEnabled || !p.host) delete next[p.id];
-              else next[p.id] = p.host;
-              void update({ remoteOptin: next }).then(reloadProviders);
+              // Consent is stored with the host it was given for. Only this provider's entry
+              // changes, so consent another command just stored is kept.
+              const host = p.keylessEnabled || !p.host ? null : p.host;
+              void setRemoteOptin(p.id, host).then(reloadProviders);
             }}
             className="mt-2 h-8 rounded-md border border-line-strong px-3 hover:bg-surface-3"
           >

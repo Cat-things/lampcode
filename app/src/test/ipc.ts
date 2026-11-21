@@ -1,5 +1,6 @@
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { Settings_Serialize } from "../ipc/bindings";
+import type { SettingsEdit_Deserialize as SettingsEdit, Settings_Serialize } from "../ipc/bindings";
+import { applyEdit, applyPatch, applyRemoteOptin } from "../settings/edits";
 
 export const DEFAULT_SETTINGS: Settings_Serialize = {
   theme: "dark",
@@ -30,16 +31,22 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
     const custom = extra?.(cmd, a);
     if (custom !== undefined) return custom;
     if (cmd === "settings_get") return current;
-    if (cmd === "settings_set") {
-      current = { ...current, ...(a as { settings: Settings_Serialize }).settings };
-      saved.push(current);
-      return null;
-    }
     if (cmd === "settings_patch") {
-      current = { ...current, ...JSON.parse((a as { patch: string }).patch) };
+      current = applyPatch(current, JSON.parse((a as { patch: string }).patch));
       saved.push(current);
       return current;
     }
+    if (cmd === "settings_edit") {
+      current = applyEdit(current, a.edit as SettingsEdit);
+      saved.push(current);
+      return current;
+    }
+    if (cmd === "remote_optin_set") {
+      current = applyRemoteOptin(current, a.providerId as string, (a.host as string | null) ?? null);
+      saved.push(current);
+      return current;
+    }
+    if (cmd === "settings_reset_notice") return false;
     if (cmd === "app_info") return { name: "LampCode", version: "0.1.0", dataDir: "/tmp/lc" };
     if (cmd === "keychain_self_test") return { ok: true, message: "ok" };
     if (cmd === "providers_list") return { providers: [], warnings: [], ageLocked: false };

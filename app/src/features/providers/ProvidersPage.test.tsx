@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { clearMocks } from "@tauri-apps/api/mocks";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import type { Settings_Serialize } from "../../ipc/bindings";
 import { SettingsProvider } from "../../settings/SettingsProvider";
 import { AppDataProvider } from "../../state/AppData";
-import { mockSettings } from "../../test/ipc";
+import { DEFAULT_SETTINGS, mockSettings } from "../../test/ipc";
+import { applyRemoteOptin } from "../../settings/edits";
 import { provider } from "../../test/fixtures";
 import { ProvidersPage } from "./ProvidersPage";
 
@@ -80,6 +82,43 @@ describe("ProvidersPage keyless remote consent", () => {
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     await userEvent.click(toggle);
     expect(saved.at(-1)?.remoteOptin).toEqual({ freehost: "api.freehost.example" });
+  });
+
+  it("allowing a host keeps consent a backend command stored meanwhile", async () => {
+    let stored: Settings_Serialize = { ...DEFAULT_SETTINGS };
+    mockIPC((cmd, args) => {
+      const a = (args ?? {}) as Record<string, unknown>;
+      if (cmd === "settings_get") return stored;
+      if (cmd === "remote_optin_set") {
+        // Like the backend: one entry changes, applied to what is stored now.
+        stored = applyRemoteOptin(stored, a.providerId as string, (a.host as string | null) ?? null);
+        return stored;
+      }
+      if (cmd === "settings_patch") throw "consent must not be sent as a whole map";
+      if (cmd === "providers_list") {
+        return {
+          providers: [provider("freehost", { key: "notNeeded", configured: false, keylessRemote: true })],
+          warnings: [],
+          ageLocked: false,
+        };
+      }
+      if (cmd === "detect_list") return { scanning: false, servers: [] };
+      if (cmd === "sessions_list" || cmd === "projects_list") return [];
+      return null;
+    });
+    render(
+      <SettingsProvider>
+        <AppDataProvider lastModel={null}>
+          <ProvidersPage />
+        </AppDataProvider>
+      </SettingsProvider>,
+    );
+    const toggle = await screen.findByRole("switch", { name: "Allow requests to this remote host" });
+    // Add server stores consent for its new host while this window still holds the old copy.
+    stored = { ...stored, remoteOptin: { ...stored.remoteOptin, "new-server": "10.0.0.5" } };
+    await userEvent.click(toggle);
+    await waitFor(() => expect(stored.remoteOptin.freehost).toBe("api.freehost.example"));
+    expect(stored.remoteOptin["new-server"]).toBe("10.0.0.5");
   });
 
   it("shows no allow toggle for an ordinary provider", async () => {

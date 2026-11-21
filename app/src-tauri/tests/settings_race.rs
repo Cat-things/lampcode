@@ -5,8 +5,10 @@ mod support;
 
 use lampcode_lib::agent::hop::HopGuard;
 use lampcode_lib::providers::adapters::agent_cli::{self, Confirmation};
-use lampcode_lib::storage::{Db, Theme};
+use lampcode_lib::storage::{Db, SettingsEdit, Theme};
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
 use support::agent_fixture::install_as;
 
 fn confirmation(n: usize) -> Confirmation {
@@ -57,35 +59,183 @@ async fn concurrent_writers_all_survive() {
 }
 
 #[tokio::test]
-async fn a_whole_object_save_keeps_stored_confirmations() {
+async fn a_patch_cannot_set_backend_owned_or_per_entry_fields() {
     let db = Db::open_in_memory().await.unwrap();
-    let stale = db.settings().await.unwrap(); // taken before the confirmation exists
     db.update_settings(|s| {
         s.agent_cli_confirmed.insert("/bin/a".into(), confirmation(1));
+        s.remote_optin.insert("srv".into(), "10.0.0.5".into());
+        s.provider_variant.insert("p".into(), "eu".into());
+        s.provider_params
+            .insert("p".into(), [("a".to_string(), "1".to_string())].into());
+        s.disabled_providers.push("d".into());
+        s.favorite_models.push("p/m".into());
         Ok(())
     })
     .await
     .unwrap();
-    let saved = db.save_frontend_settings(stale).await.unwrap();
-    assert_eq!(saved.agent_cli_confirmed.len(), 1);
-}
-
-#[tokio::test]
-async fn a_patch_cannot_set_backend_owned_fields() {
-    let db = Db::open_in_memory().await.unwrap();
-    db.update_settings(|s| {
-        s.agent_cli_confirmed.insert("/bin/a".into(), confirmation(1));
-        Ok(())
-    })
-    .await
-    .unwrap();
+    let before = db.settings().await.unwrap();
     let after = db
-        .patch_settings(r#"{"agentCliConfirmed":{},"theme":"light"}"#)
+        .patch_settings(
+            r#"{"agentCliConfirmed":{},"remoteOptin":{},"providerVariant":{},"providerParams":{},
+                "disabledProviders":[],"favoriteModels":[],"theme":"light"}"#,
+        )
         .await
         .unwrap();
     assert_eq!(after.theme, Theme::Light);
-    assert_eq!(after.agent_cli_confirmed.len(), 1);
+    assert_eq!(after.agent_cli_confirmed, before.agent_cli_confirmed);
+    assert_eq!(after.remote_optin, before.remote_optin);
+    assert_eq!(after.provider_variant, before.provider_variant);
+    assert_eq!(after.provider_params, before.provider_params);
+    assert_eq!(after.disabled_providers, before.disabled_providers);
+    assert_eq!(after.favorite_models, before.favorite_models);
     assert!(db.patch_settings("not json").await.is_err());
+}
+
+/// The consent toggle changes exactly one entry under the lock, so consent another writer
+/// (add server, wizard save) stored a moment earlier survives.
+#[tokio::test]
+async fn a_consent_toggle_keeps_consent_the_backend_just_wrote() {
+    let db = Db::open_in_memory().await.unwrap();
+    db.set_remote_optin("freehost", Some("api.freehost.example".into()))
+        .await
+        .unwrap();
+    // The window still shows only freehost when server_add stores consent for its new server.
+    db.update_settings(|s| {
+        s.remote_optin.insert("new-server".into(), "10.0.0.5".into());
+        Ok(())
+    })
+    .await
+    .unwrap();
+    // The user now blocks freehost.
+    let after = db.set_remote_optin("freehost", None).await.unwrap();
+    assert_eq!(
+        after.remote_optin.get("new-server").map(String::as_str),
+        Some("10.0.0.5")
+    );
+    assert!(!after.remote_optin.contains_key("freehost"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_per_entry_edits_all_survive() {
+    let db = Db::open_in_memory().await.unwrap();
+    let mut tasks = Vec::new();
+    for i in 0..20usize {
+        let edits = [
+            SettingsEdit::Variant {
+                provider_id: format!("p{i}"),
+                variant: Some("eu".into()),
+            },
+            SettingsEdit::Param {
+                provider_id: format!("p{i}"),
+                param_id: "account".into(),
+                value: Some(format!("a{i}")),
+            },
+            SettingsEdit::Disabled {
+                provider_id: format!("p{i}"),
+                disabled: true,
+            },
+            SettingsEdit::Favorite {
+                model: format!("p{i}/m"),
+                favorite: true,
+            },
+        ];
+        for e in edits {
+            let d = db.clone();
+            tasks.push(tokio::spawn(async move { d.edit_settings(e).await.unwrap() }));
+        }
+        let d = db.clone();
+        tasks.push(tokio::spawn(async move {
+            d.set_remote_optin(&format!("p{i}"), Some("h".into())).await.unwrap()
+        }));
+    }
+    for t in tasks {
+        t.await.unwrap();
+    }
+    let s = db.settings().await.unwrap();
+    assert_eq!(s.provider_variant.len(), 20);
+    assert_eq!(s.provider_params.len(), 20);
+    assert_eq!(s.disabled_providers.len(), 20);
+    assert_eq!(s.favorite_models.len(), 20);
+    assert_eq!(s.remote_optin.len(), 20);
+
+    // Clearing works per entry and repeats are idempotent.
+    db.edit_settings(SettingsEdit::Disabled {
+        provider_id: "p0".into(),
+        disabled: false,
+    })
+    .await
+    .unwrap();
+    db.edit_settings(SettingsEdit::Favorite {
+        model: "p1/m".into(),
+        favorite: true,
+    })
+    .await
+    .unwrap();
+    db.edit_settings(SettingsEdit::Param {
+        provider_id: "p2".into(),
+        param_id: "account".into(),
+        value: None,
+    })
+    .await
+    .unwrap();
+    let s = db.settings().await.unwrap();
+    assert_eq!(s.disabled_providers.len(), 19);
+    assert_eq!(s.favorite_models.len(), 20);
+    assert!(!s.provider_params.contains_key("p2"), "an empty param map is removed");
+}
+
+/// The step that pushes saved settings into the hub runs while the settings lock is held, so two
+/// writers can not apply their snapshots in the reverse of the order they saved them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn saved_settings_are_applied_in_write_order() {
+    // A file database: its pool has spare connections, so the second writer is held back by the
+    // settings lock alone (the in-memory pool has one connection, which would serialize it anyway).
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("lampcode.db")).await.unwrap();
+    let applied = Arc::new(StdMutex::new(Vec::<String>::new()));
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel::<()>();
+
+    let (d, log) = (db.clone(), applied.clone());
+    let first = tokio::spawn(async move {
+        d.update_settings_then(
+            |s| {
+                s.theme = Theme::Light;
+                Ok(())
+            },
+            move |s| {
+                let _ = started_tx.send(());
+                // A slow apply: the second writer must wait for it.
+                std::thread::sleep(Duration::from_millis(300));
+                log.lock().unwrap().push(format!("{:?}", s.theme));
+            },
+        )
+        .await
+        .unwrap();
+    });
+    started_rx.await.unwrap();
+    let (d, log) = (db.clone(), applied.clone());
+    let second = tokio::spawn(async move {
+        d.update_settings_then(
+            |s| {
+                s.theme = Theme::Dark;
+                Ok(())
+            },
+            move |s| log.lock().unwrap().push(format!("{:?}", s.theme)),
+        )
+        .await
+        .unwrap();
+    });
+    first.await.unwrap();
+    second.await.unwrap();
+    assert_eq!(
+        *applied.lock().unwrap(),
+        ["Light", "Dark"],
+        "the newest save is applied last"
+    );
+
+    // Reads that feed the hub take the same lock.
+    let seen = db.with_settings(|s| s.theme).await.unwrap();
+    assert_eq!(seen, Theme::Dark);
 }
 
 #[tokio::test]

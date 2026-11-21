@@ -51,11 +51,84 @@ fn agent_cli_confirmed_compat<'de, D: serde::Deserializer<'de>>(
         .collect())
 }
 
-/// What the webview may not set: fields only backend commands write. A save from the frontend
-/// keeps the stored value for these, so a stale copy can never erase or forge a confirmation.
-pub fn merge_backend_owned(mut incoming: Settings, current: &Settings) -> Settings {
-    incoming.agent_cli_confirmed = current.agent_cli_confirmed.clone();
-    incoming
+/// Settings keys (camelCase) a whole-value patch from the webview may not set. Agent CLI
+/// confirmations are written by backend commands only; the per-entry maps and lists below are
+/// changed one entry at a time through [`SettingsEdit`] and `remote_optin_set`, so a window's
+/// stale copy can never drop an entry another writer just stored.
+pub const NOT_PATCHABLE: &[&str] = &[
+    "agentCliConfirmed",
+    "remoteOptin",
+    "providerVariant",
+    "providerParams",
+    "disabledProviders",
+    "favoriteModels",
+];
+
+/// One change to one entry of a per-provider or per-model setting. Applied under the settings
+/// lock to what is stored now, so concurrent edits of different entries all survive.
+#[derive(Debug, Clone, PartialEq, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum SettingsEdit {
+    /// Select an endpoint variant for a provider (`None` means the preset's main base URL).
+    Variant {
+        provider_id: String,
+        variant: Option<String>,
+    },
+    /// Set or clear one URL placeholder value for a provider.
+    Param {
+        provider_id: String,
+        param_id: String,
+        value: Option<String>,
+    },
+    /// Turn a provider off or back on.
+    Disabled { provider_id: String, disabled: bool },
+    /// Star or unstar a model (`provider_id/model_id`).
+    Favorite { model: String, favorite: bool },
+}
+
+impl SettingsEdit {
+    pub fn apply(self, s: &mut Settings) {
+        match self {
+            SettingsEdit::Variant { provider_id, variant } => match variant {
+                Some(v) => {
+                    s.provider_variant.insert(provider_id, v);
+                }
+                None => {
+                    s.provider_variant.remove(&provider_id);
+                }
+            },
+            SettingsEdit::Param {
+                provider_id,
+                param_id,
+                value,
+            } => match value {
+                Some(v) => {
+                    s.provider_params.entry(provider_id).or_default().insert(param_id, v);
+                }
+                None => {
+                    if let Some(m) = s.provider_params.get_mut(&provider_id) {
+                        m.remove(&param_id);
+                        if m.is_empty() {
+                            s.provider_params.remove(&provider_id);
+                        }
+                    }
+                }
+            },
+            SettingsEdit::Disabled { provider_id, disabled } => {
+                set_member(&mut s.disabled_providers, provider_id, disabled)
+            }
+            SettingsEdit::Favorite { model, favorite } => set_member(&mut s.favorite_models, model, favorite),
+        }
+    }
+}
+
+fn set_member(list: &mut Vec<String>, item: String, present: bool) {
+    let has = list.contains(&item);
+    if present && !has {
+        list.push(item);
+    } else if !present {
+        list.retain(|x| x != &item);
+    }
 }
 
 /// App settings. Never holds secrets: keys live in the key store.
@@ -118,27 +191,6 @@ mod tests {
         assert_eq!(s.theme, Theme::Light);
         assert_eq!(s.agent_cli_confirmed.len(), 1);
         assert!(s.agent_cli_confirmed.contains_key("/bin/ok"));
-    }
-
-    #[test]
-    fn a_stale_frontend_copy_cannot_overwrite_backend_owned_fields() {
-        let mut current = Settings::default();
-        current.agent_cli_confirmed.insert(
-            "/bin/claude".into(),
-            crate::providers::adapters::agent_cli::Confirmation {
-                version: "1".into(),
-                sha256: "aa".into(),
-                size: 1,
-                env_allow: vec![],
-            },
-        );
-        let incoming = Settings {
-            theme: Theme::Light,
-            ..Settings::default()
-        };
-        let merged = merge_backend_owned(incoming, &current);
-        assert_eq!(merged.theme, Theme::Light);
-        assert_eq!(merged.agent_cli_confirmed, current.agent_cli_confirmed);
     }
 
     #[test]

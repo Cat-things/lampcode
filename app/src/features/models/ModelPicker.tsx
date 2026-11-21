@@ -89,7 +89,7 @@ export function PickerPanel({
   onClose: () => void;
 }) {
   const { providers } = useAppData();
-  const { settings, update } = useSettings();
+  const { settings, edit } = useSettings();
   const ready = providers.filter(usable);
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [limits, setLimits] = useState<Record<string, RateLimitInfo>>({});
@@ -148,10 +148,7 @@ export function PickerPanel({
   );
 
   function toggleFavorite(key: string) {
-    const next = new Set(settings.favoriteModels);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    void update({ favoriteModels: [...next] });
+    void edit({ kind: "favorite", model: key, favorite: !settings.favoriteModels.includes(key) });
   }
 
   const listId = "model-list";

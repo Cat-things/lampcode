@@ -20,13 +20,29 @@ export const commands = {
 	ageUnlock: (passphrase: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("age_unlock", { passphrase }, options),
 	keychainSelfTest: (options?: InvokeOptions) => __TAURI_INVOKE<KeychainSelfTest>("keychain_self_test", undefined, options),
 	settingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings_get", undefined, options),
-	settingsSet: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set", { settings }, options),
 	/**
 	 *  Change some settings: `patch` is a JSON object with only the keys to change (camelCase, as in
 	 *  `Settings`). Applied under the settings lock to what is stored now, so a window holding an
-	 *  older copy cannot overwrite what backend commands wrote. Returns the settings now in force.
+	 *  older copy cannot overwrite what backend commands wrote. Backend-owned and per-entry keys are
+	 *  ignored here (see `settings_edit` and `remote_optin_set`). Returns the settings now in force.
 	 */
 	settingsPatch: (patch: string, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings_patch", { patch }, options),
+	/**
+	 *  Change one entry of a per-provider or per-model setting (variant, param, disabled, favorite),
+	 *  leaving every other entry as stored. Returns the settings now in force.
+	 */
+	settingsEdit: (edit: SettingsEdit_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings_edit", { edit }, options),
+	/**
+	 *  Allow (`host` set) or block (`None`) one keyless remote provider. Only that provider's consent
+	 *  entry changes, so consent another command stored meanwhile is kept. Returns the settings now
+	 *  in force.
+	 */
+	remoteOptinSet: (providerId: string, host: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("remote_optin_set", { providerId, host }, options),
+	/**
+	 *  True once after stored settings could not be read and were reset to defaults (a copy of the
+	 *  original is kept in the database).
+	 */
+	settingsResetNotice: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("settings_reset_notice", undefined, options),
 	providersList: (options?: InvokeOptions) => __TAURI_INVOKE<ProvidersState_Serialize>("providers_list", undefined, options),
 	/**  Models for one provider: the live list if it was fetched, else the snapshot. */
 	modelsList: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ModelEntry_Serialize[]>("models_list", { providerId }, options),
@@ -628,6 +644,40 @@ export type SessionSummary_Serialize = {
 
 /**  App settings. Never holds secrets: keys live in the key store. */
 export type Settings = Settings_Serialize | Settings_Deserialize;
+
+/**
+ *  One change to one entry of a per-provider or per-model setting. Applied under the settings
+ *  lock to what is stored now, so concurrent edits of different entries all survive.
+ */
+export type SettingsEdit = SettingsEdit_Serialize | SettingsEdit_Deserialize;
+
+/**
+ *  One change to one entry of a per-provider or per-model setting. Applied under the settings
+ *  lock to what is stored now, so concurrent edits of different entries all survive.
+ */
+export type SettingsEdit_Deserialize = 
+/**  Select an endpoint variant for a provider (`None` means the preset's main base URL). */
+{ kind: "variant"; providerId: string; variant?: string | null } | 
+/**  Set or clear one URL placeholder value for a provider. */
+{ kind: "param"; providerId: string; paramId: string; value?: string | null } | 
+/**  Turn a provider off or back on. */
+{ kind: "disabled"; providerId: string; disabled: boolean } | 
+/**  Star or unstar a model (`provider_id/model_id`). */
+{ kind: "favorite"; model: string; favorite: boolean };
+
+/**
+ *  One change to one entry of a per-provider or per-model setting. Applied under the settings
+ *  lock to what is stored now, so concurrent edits of different entries all survive.
+ */
+export type SettingsEdit_Serialize = 
+/**  Select an endpoint variant for a provider (`None` means the preset's main base URL). */
+{ kind: "variant"; providerId: string; variant: string | null } | 
+/**  Set or clear one URL placeholder value for a provider. */
+{ kind: "param"; providerId: string; paramId: string; value: string | null } | 
+/**  Turn a provider off or back on. */
+{ kind: "disabled"; providerId: string; disabled: boolean } | 
+/**  Star or unstar a model (`provider_id/model_id`). */
+{ kind: "favorite"; model: string; favorite: boolean };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
 export type Settings_Deserialize = {

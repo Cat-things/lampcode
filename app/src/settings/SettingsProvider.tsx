@@ -1,9 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { commands, type Settings_Serialize as Settings, type Theme } from "../ipc/bindings";
+import { commands, type SettingsEdit_Deserialize as SettingsEdit, type Settings_Serialize as Settings, type Theme } from "../ipc/bindings";
+import { applyEdit, applyPatch, applyRemoteOptin } from "./edits";
 
 type Ctx = {
   settings: Settings;
+  /** Whole-value change of patchable keys (theme, provider order, ...). */
   update: (patch: Partial<Settings>) => Promise<void>;
+  /** Change one entry of a per-provider or per-model setting. */
+  edit: (e: SettingsEdit) => Promise<void>;
+  /** Allow (`host`) or block (`null`) one keyless remote provider. */
+  setRemoteOptin: (providerId: string, host: string | null) => Promise<void>;
   /** Re-read settings from the backend. Call after a command that writes settings itself. */
   reload: () => Promise<void>;
 };
@@ -26,8 +32,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [resetNotice, setResetNotice] = useState(false);
+
   useEffect(() => {
     commands.settingsGet().then(setSettings, (e: unknown) => setError(String(e)));
+    // Told once: the backend clears the flag when it is read.
+    commands.settingsResetNotice().then(
+      (shown) => setResetNotice(shown === true),
+      () => {},
+    );
   }, []);
 
   useEffect(() => {
@@ -60,29 +73,61 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const update = useCallback((patch: Partial<Settings>) => {
+  // Run one save after the ones before it: show `optimistic` at once, then whatever the backend
+  // says is now in force. On failure, re-read what is stored.
+  const enqueue = useCallback((optimistic: (s: Settings) => Settings, save: () => Promise<Settings>) => {
     const run = async () => {
       const prev = latest.current;
       if (!prev) return;
-      latest.current = { ...prev, ...patch };
+      latest.current = optimistic(prev);
       setSettings(latest.current);
       try {
-        const next = (await commands.settingsPatch(JSON.stringify(patch))) as Settings;
-        // Keep what later queued edits already showed; take everything else from the backend.
+        const next = await save();
         latest.current = next;
         setSettings(next);
       } catch (e) {
-        // Roll back only this patch's keys, keeping later changes.
-        const rolled = { ...latest.current, ...Object.fromEntries(Object.keys(patch).map((k) => [k, prev[k as keyof Settings]])) } as Settings;
-        latest.current = rolled;
-        setSettings(rolled);
         setError(String(e));
+        try {
+          const fresh = (await commands.settingsGet()) as Settings;
+          latest.current = fresh;
+          setSettings(fresh);
+        } catch {
+          latest.current = prev;
+          setSettings(prev);
+        }
       }
     };
     const p = queue.current.then(run, run);
     queue.current = p.catch(() => {});
     return p;
   }, []);
+
+  const update = useCallback(
+    (patch: Partial<Settings>) =>
+      enqueue(
+        (s) => applyPatch(s, patch),
+        async () => (await commands.settingsPatch(JSON.stringify(patch))) as Settings,
+      ),
+    [enqueue],
+  );
+
+  const edit = useCallback(
+    (e: SettingsEdit) =>
+      enqueue(
+        (s) => applyEdit(s, e),
+        async () => (await commands.settingsEdit(e)) as Settings,
+      ),
+    [enqueue],
+  );
+
+  const setRemoteOptin = useCallback(
+    (providerId: string, host: string | null) =>
+      enqueue(
+        (s) => applyRemoteOptin(s, providerId, host),
+        async () => (await commands.remoteOptinSet(providerId, host)) as Settings,
+      ),
+    [enqueue],
+  );
 
   if (error && !settings) {
     return (
@@ -92,7 +137,22 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     );
   }
   if (!settings) return null;
-  return <SettingsContext.Provider value={{ settings, update, reload }}>{children}</SettingsContext.Provider>;
+  return (
+    <SettingsContext.Provider value={{ settings, update, edit, setRemoteOptin, reload }}>
+      {resetNotice && (
+        <div role="status" className="fixed bottom-4 left-1/2 z-50 flex max-w-lg -translate-x-1/2 items-start gap-3 rounded-md border border-line-strong bg-surface-2 p-3 text-sm shadow-lg">
+          <p>
+            Your saved settings could not be read, so LampCode started with default settings. A copy of the unreadable
+            settings was kept in the LampCode database.
+          </p>
+          <button type="button" onClick={() => setResetNotice(false)} className="h-7 shrink-0 rounded-md border border-line-strong px-2 hover:bg-surface-3">
+            Dismiss
+          </button>
+        </div>
+      )}
+      {children}
+    </SettingsContext.Provider>
+  );
 }
 
 export function useSettings(): Ctx {

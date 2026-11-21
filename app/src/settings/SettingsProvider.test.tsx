@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { commands, type Settings_Serialize } from "../ipc/bindings";
 import { DEFAULT_SETTINGS } from "../test/ipc";
+import { applyPatch } from "./edits";
 import { SettingsProvider, useSettings } from "./SettingsProvider";
 
 afterEach(() => {
@@ -34,20 +35,17 @@ function Probe() {
 }
 
 /** A backend that owns the stored settings, like the real one. */
-function backend() {
+function backend(notice = false) {
   let stored: Settings_Serialize = { ...DEFAULT_SETTINGS };
   mockIPC((cmd, args) => {
     const a = (args ?? {}) as Record<string, unknown>;
     if (cmd === "settings_get") return stored;
-    if (cmd === "settings_set") {
-      stored = a.settings as Settings_Serialize;
-      return null;
-    }
     if (cmd === "settings_patch") {
       // Like the backend: the patch is applied to what is stored now.
-      stored = { ...stored, ...JSON.parse(a.patch as string) };
+      stored = applyPatch(stored, JSON.parse(a.patch as string));
       return stored;
     }
+    if (cmd === "settings_reset_notice") return notice;
     if (cmd === "server_add") {
       stored = { ...stored, remoteOptin: { ...stored.remoteOptin, "new-server": "10.0.0.5" } };
       return { id: "new-server" };
@@ -86,5 +84,36 @@ describe("settings saves", () => {
     await screen.findByTestId("theme");
     await userEvent.click(screen.getByRole("button", { name: "add server" }));
     await waitFor(() => expect(screen.getByTestId("optin").textContent).toBe("new-server"));
+  });
+
+  it("a patch can not replace per-entry or backend-owned maps", async () => {
+    const stored = backend();
+    function Patcher() {
+      const { update } = useSettings();
+      return (
+        <button onClick={() => void update({ theme: "light", remoteOptin: {}, disabledProviders: ["x"] })}>patch</button>
+      );
+    }
+    render(
+      <SettingsProvider>
+        <Patcher />
+      </SettingsProvider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "patch" }));
+    await waitFor(() => expect(stored().theme).toBe("light"));
+    expect(stored().disabledProviders).toEqual([]);
+  });
+
+  it("says once that unreadable settings were reset", async () => {
+    backend(true);
+    render(
+      <SettingsProvider>
+        <Probe />
+      </SettingsProvider>,
+    );
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toMatch(/could not be read/);
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
