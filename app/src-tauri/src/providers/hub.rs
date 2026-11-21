@@ -156,6 +156,18 @@ impl Hub {
         self.params.read().unwrap().get(id).cloned().unwrap_or_default()
     }
 
+    /// The host that consent for a keyless remote provider is stored for: the host of the
+    /// endpoint the user has selected now. `None` for unknown providers and for providers that
+    /// need no consent (a key is required, or the endpoint is on this machine).
+    pub fn consent_host(&self, id: &str) -> Option<String> {
+        let p = self.preset(id)?;
+        let sel = self.selected(&p);
+        let values = self.params_for(id);
+        sel.is_keyless_remote(&values)
+            .then(|| sel.resolved_host(&values))
+            .flatten()
+    }
+
     pub fn client(&self) -> &GuardedClient {
         &self.client
     }
@@ -882,6 +894,39 @@ mod tests {
         h.set_enabled_keyless([("vp".to_string(), "eu.example.com".to_string())].into());
         h.refresh_allowlist(&keys, &[]);
         assert!(list.is_allowed("eu.example.com"));
+    }
+
+    #[test]
+    fn listing_providers_repeatedly_decrypts_the_age_file_at_most_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let keys = crate::security::keys::tests_support::age_only_store(dir.path().join("keys.age"), "pw");
+        keys.set("groq", SecretString::from("k_test_value_1234567890")).unwrap();
+        let reg = PresetRegistry::load(&crate::providers::preset::source_builtin_dir(), None).unwrap();
+        let h = Hub::new(reg, Catalog::new(Snapshot::default()), Allowlist::new());
+        let before = keys.age().decrypt_count();
+        for _ in 0..5 {
+            let views = h.views(&keys, &[]);
+            assert!(views.len() > 50);
+            h.refresh_allowlist(&keys, &[]);
+        }
+        assert!(
+            keys.age().decrypt_count() - before <= 1,
+            "{}",
+            keys.age().decrypt_count() - before
+        );
+    }
+
+    #[test]
+    fn consent_host_is_the_selected_remote_endpoint_host() {
+        let h = variant_hub(false, "https://us.example.com/v1");
+        assert_eq!(h.consent_host("vp").as_deref(), Some("us.example.com"));
+        h.set_variants([("vp".to_string(), "eu".to_string())].into());
+        assert_eq!(h.consent_host("vp").as_deref(), Some("eu.example.com"));
+        h.set_variants([("vp".to_string(), "local".to_string())].into());
+        assert_eq!(h.consent_host("vp"), None, "loopback needs no consent");
+        assert_eq!(h.consent_host("nope"), None);
+        let keyed = variant_hub(true, "https://us.example.com/v1");
+        assert_eq!(keyed.consent_host("vp"), None, "a keyed provider needs no consent");
     }
 
     #[test]

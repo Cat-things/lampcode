@@ -102,6 +102,17 @@ fn provider_err(e: ProviderError) -> String {
     e.display_redacted()
 }
 
+/// The provider's stored key, used only to scrub it from error text: a server that echoes the
+/// key back in a shape the redactor does not know is still cleaned.
+fn provider_secret(keys: &KeyStore, provider_id: &str) -> Option<SecretString> {
+    keys.get(provider_id).ok().flatten()
+}
+
+fn scrubbed_err(e: ProviderError, secret: Option<&SecretString>) -> String {
+    use age::secrecy::ExposeSecret;
+    e.display_scrubbed(secret.map(|k| k.expose_secret()))
+}
+
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
@@ -264,17 +275,33 @@ async fn remote_optin_set(
     if hub.preset(&provider_id).is_none() {
         return Err("unknown provider".into());
     }
-    if host.as_deref().is_some_and(|h| h.trim().is_empty()) {
-        return Err("The host is empty.".into());
-    }
     db.update_settings_then(
         |s| {
+            // Consent is stored for the host the hub resolves now, never for a host the caller
+            // names: the argument only has to agree with it, so a stale window cannot consent
+            // for an endpoint the user is no longer looking at.
+            let host = consent_host_for(&hub, &provider_id, host.as_deref())?;
             set_remote_optin(s, &provider_id, host);
             Ok(s.clone())
         },
         |s| apply_to_hub(&hub, &keys, s),
     )
     .await
+}
+
+/// The host to store consent for: `None` when the caller blocks, else the hub's resolved host
+/// for the provider, which the caller's host must match.
+fn consent_host_for(hub: &Hub, provider_id: &str, asked: Option<&str>) -> Result<Option<String>, String> {
+    let Some(asked) = asked else {
+        return Ok(None);
+    };
+    let actual = hub
+        .consent_host(provider_id)
+        .ok_or("This provider does not need permission to contact a remote host.")?;
+    if !asked.trim().eq_ignore_ascii_case(&actual) {
+        return Err("This provider's endpoint changed. Reload the page and try again.".into());
+    }
+    Ok(Some(actual))
 }
 
 /// True once after stored settings could not be read and were reset to defaults (a copy of the
@@ -336,8 +363,10 @@ async fn models_refresh(
     keys: State<'_, KeyStore>,
     provider_id: String,
 ) -> Result<Vec<ModelEntry>, String> {
-    let provider = hub.provider(&provider_id, &keys).map_err(provider_err)?;
-    let live = provider.list_models().await.map_err(provider_err)?;
+    let secret = provider_secret(&keys, &provider_id);
+    let scrub = |e: ProviderError| scrubbed_err(e, secret.as_ref());
+    let provider = hub.provider(&provider_id, &keys).map_err(scrub)?;
+    let live = provider.list_models().await.map_err(scrub)?;
     hub.catalog.set_live(&provider_id, live);
     let preset = hub.preset(&provider_id).ok_or("unknown provider")?;
     Ok(hub.catalog.models(&preset))
@@ -869,15 +898,25 @@ async fn chat_send(
             Err(e) => return Err(provider_err(e)),
         }
     } else {
-        hub.provider(&model.provider_id, &keys).map_err(provider_err)?
+        hub.provider(&model.provider_id, &keys)
+            .map_err(|e| scrubbed_err(e, provider_secret(&keys, &model.provider_id).as_ref()))?
     };
-    let prices = hub.preset(&model.provider_id).and_then(|p| {
-        hub.catalog
-            .models(&p)
-            .into_iter()
-            .find(|m| m.id == model.model_id)
-            .and_then(|m| m.price_in.zip(m.price_out))
-    });
+    let entry = hub
+        .preset(&model.provider_id)
+        .and_then(|p| hub.catalog.models(&p).into_iter().find(|m| m.id == model.model_id));
+    if let Some(m) = entry.as_ref().filter(|m| !m.text_output()) {
+        return Err(format!(
+            "{} generates {}, not text, so it can not answer a chat.",
+            m.name,
+            m.output_modalities.as_deref().unwrap_or_default().join(" and ")
+        ));
+    }
+    let prices = entry.and_then(|m| m.price_in.zip(m.price_out));
+    let secret = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
+        None
+    } else {
+        provider_secret(&keys, &model.provider_id)
+    };
     // Unregistered when `_turn` drops, on every path out of here.
     let (_turn, cancel) = begin_turn(&turns, &db, &session_id, &model).await?;
     let hub_ref: &Hub = &hub;
@@ -895,6 +934,7 @@ async fn chat_send(
         user_text: text,
         prices,
         cancel,
+        secret,
     };
     // Failures were already sent as an `Error` event.
     let _ = run_turn(input, &emit).await;
@@ -1017,6 +1057,32 @@ mod tests {
         assert!(turns.0.lock().unwrap().contains_key("s1"));
         drop(newer);
         assert!(turns.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn consent_is_stored_for_the_hub_host_not_the_callers() {
+        use crate::providers::catalog::Catalog;
+        use crate::providers::preset::{PresetRegistry, parse_preset};
+        use crate::security::net::Allowlist;
+        let preset = parse_preset(
+            "kr.json",
+            r#"{"id":"kr","name":"K","icon":"x","protocol":"openai_chat","base_url":"https://Remote.Example.com/v1",
+            "key_required":false,"docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US"}"#,
+        )
+        .unwrap();
+        let hub = Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        );
+        assert_eq!(consent_host_for(&hub, "kr", None), Ok(None), "blocking needs no host");
+        assert_eq!(
+            consent_host_for(&hub, "kr", Some("REMOTE.example.com")),
+            Ok(Some("remote.example.com".into()))
+        );
+        assert!(consent_host_for(&hub, "kr", Some("evil.example.com")).is_err());
+        assert!(consent_host_for(&hub, "kr", Some("")).is_err());
+        assert!(consent_host_for(&hub, "nope", Some("remote.example.com")).is_err());
     }
 
     /// Writes the real bindings file. Run via `pnpm gen:ipc`.

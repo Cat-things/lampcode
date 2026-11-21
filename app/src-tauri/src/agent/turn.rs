@@ -65,6 +65,9 @@ pub struct TurnInput<'a> {
     /// doesn't report it.
     pub prices: Option<(f64, f64)>,
     pub cancel: CancellationToken,
+    /// The provider key, so an error that echoes it back is scrubbed even when the key has no
+    /// recognisable shape (see `ProviderError::display_scrubbed`).
+    pub secret: Option<age::secrecy::SecretString>,
 }
 
 fn history(stored: &[StoredMessage]) -> Vec<ChatMessage> {
@@ -286,7 +289,10 @@ pub async fn run_turn(
             Err(ProviderError::Ception(c).display_redacted())
         }
         Err(e) => {
-            let msg = e.display_redacted();
+            let msg = {
+                use age::secrecy::ExposeSecret;
+                e.display_scrubbed(input.secret.as_ref().map(|k| k.expose_secret()))
+            };
             stored.error = Some(msg.clone());
             // Keep what arrived so the transcript matches what the user saw.
             let saved = if stored.content.is_empty() && stored.reasoning.is_none() {

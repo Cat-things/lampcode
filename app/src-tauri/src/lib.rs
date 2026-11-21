@@ -11,6 +11,27 @@ use security::keys::{AgeFile, KeyStore, OsKeychain};
 use security::net::Allowlist;
 use tauri::Manager;
 
+/// Settings to start with. An undecodable row already comes back as defaults (with a backup kept),
+/// but a read error leaves nothing to go on: defaults would allowlist providers the user disabled,
+/// so every provider counts as disabled until settings can be read again.
+fn startup_settings(read: Result<storage::Settings, storage::StorageError>, hub: &Hub) -> storage::Settings {
+    match read {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::warn!(
+                "settings could not be read at startup, all providers stay off: {}",
+                security::redact(&e.to_string())
+            );
+            let mut disabled: Vec<String> = hub.base_urls().into_keys().collect();
+            disabled.sort();
+            storage::Settings {
+                disabled_providers: disabled,
+                ..Default::default()
+            }
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = ipc::builder();
@@ -36,7 +57,7 @@ pub fn run() {
             let catalog = Catalog::load(&resources.join(providers::catalog::SNAPSHOT_FILE), &data_dir);
             let hub = Hub::new(registry, catalog, Allowlist::new());
             hub.register_env_vars(&keys);
-            let settings = tauri::async_runtime::block_on(db.settings()).unwrap_or_default();
+            let settings = startup_settings(tauri::async_runtime::block_on(db.settings()), &hub);
             hub.set_params(settings.provider_params);
             hub.set_enabled_keyless(settings.remote_optin);
             hub.set_variants(settings.provider_variant);
@@ -55,4 +76,50 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use providers::catalog::Snapshot;
+    use security::keys::tests_support::memory_store;
+
+    fn hub() -> Hub {
+        let p = |id: &str| {
+            providers::preset::parse_preset(
+                "p.json",
+                &format!(
+                    r#"{{"id":"{id}","name":"P","icon":"x","protocol":"openai_chat","base_url":"https://{id}.example.com/v1",
+                    "key_required":false,"docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US"}}"#
+                ),
+            )
+            .unwrap()
+        };
+        Hub::new(
+            PresetRegistry::from_presets(vec![p("a"), p("b")]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        )
+    }
+
+    #[test]
+    fn a_settings_read_error_at_startup_disables_every_provider() {
+        let hub = hub();
+        let s = startup_settings(Err(storage::StorageError::Db("disk I/O error".into())), &hub);
+        assert_eq!(s.disabled_providers, ["a", "b"]);
+        // Consent stored for a host must not be applied either: there is none to apply.
+        assert!(s.remote_optin.is_empty());
+        hub.set_enabled_keyless([("a".to_string(), "a.example.com".to_string())].into());
+        hub.refresh_allowlist(&memory_store(), &s.disabled_providers);
+        assert!(!hub.client().allowlist().is_allowed("a.example.com"));
+    }
+
+    #[test]
+    fn readable_settings_are_used_as_they_are() {
+        let stored = storage::Settings {
+            disabled_providers: vec!["b".into()],
+            ..Default::default()
+        };
+        assert_eq!(startup_settings(Ok(stored.clone()), &hub()), stored);
+    }
 }
