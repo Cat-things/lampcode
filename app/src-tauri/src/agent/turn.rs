@@ -82,6 +82,43 @@ fn history(stored: &[StoredMessage]) -> Vec<ChatMessage> {
         .collect()
 }
 
+/// The guard (or another check) refused to start this turn. The user's message is still saved,
+/// so the transcript and the composer's text are not lost.
+pub async fn record_refused(
+    db: &Db,
+    session_id: &str,
+    user_text: &str,
+    emit: &(dyn Fn(SessionEvent) + Send + Sync),
+) -> Result<(), String> {
+    let err = |e: crate::storage::StorageError| crate::security::redact(&e.to_string()).into_owned();
+    let session = db.session(session_id).await.map_err(err)?.ok_or("session not found")?;
+    if session.title.is_empty() {
+        let title: String = user_text.lines().next().unwrap_or("").chars().take(60).collect();
+        db.rename_session(session_id, &title).await.map_err(err)?;
+    }
+    let user = db
+        .append_message(
+            session_id,
+            StoredMessage {
+                id: String::new(),
+                role: Role::User,
+                content: user_text.to_string(),
+                reasoning: None,
+                tool_calls: vec![],
+                tool_call_id: None,
+                model: None,
+                usage: None,
+                cost: None,
+                error: None,
+                created_at: 0,
+            },
+        )
+        .await
+        .map_err(err)?;
+    emit(SessionEvent::UserSaved { message: user });
+    Ok(())
+}
+
 pub fn turn_cost(usage: &Usage, prices: Option<(f64, f64)>) -> Option<f64> {
     usage
         .cost

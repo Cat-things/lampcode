@@ -3,4 +3,4 @@
 pub mod hop;
 pub mod turn;
 
-pub use turn::{SessionEvent, TurnInput, run_turn};
+pub use turn::{SessionEvent, TurnInput, record_refused, run_turn};

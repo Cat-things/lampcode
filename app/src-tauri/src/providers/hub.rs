@@ -248,6 +248,11 @@ impl Hub {
             "AWS_SECRET_ACCESS_KEY",
             "AWS_SESSION_TOKEN",
             "AWS_PROFILE",
+            "AWS_DEFAULT_PROFILE",
+            "AWS_SHARED_CREDENTIALS_FILE",
+            "AWS_WEB_IDENTITY_TOKEN_FILE",
+            "AWS_CONTAINER_CREDENTIALS_*",
+            "AWS_CONTAINER_AUTHORIZATION_TOKEN*",
             "GOOGLE_APPLICATION_CREDENTIALS",
         ]
         .iter()
@@ -473,6 +478,20 @@ mod tests {
     fn hub() -> Hub {
         let reg = PresetRegistry::load(&source_builtin_dir(), None).unwrap();
         Hub::new(reg, Catalog::new(Snapshot::default()), Allowlist::new())
+    }
+
+    #[test]
+    fn secret_env_names_cover_provider_keys_and_aws_credential_sources() {
+        let names = hub().secret_env_names();
+        for n in [
+            "GROQ_API_KEY",
+            "AWS_SHARED_CREDENTIALS_FILE",
+            "AWS_WEB_IDENTITY_TOKEN_FILE",
+            "AWS_DEFAULT_PROFILE",
+            "AWS_CONTAINER_CREDENTIALS_*",
+        ] {
+            assert!(names.contains(n), "{n}");
+        }
     }
 
     #[test]

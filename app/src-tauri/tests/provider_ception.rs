@@ -173,8 +173,9 @@ async fn agent_cli_uses_documented_flags_and_stdin_for_codex() {
         n: 1,
     };
     let claude = make(dir.path(), "claude", &hop, &[], &[]);
+    // The prompt travels on stdin, never in argv.
     let args = collect(&claude, "MODE:args").await.unwrap();
-    assert_eq!(args, "-p\u{1f}MODE:args");
+    assert_eq!(args, "-p");
     let codex = make(dir.path(), "codex", &hop, &[], &[]);
     assert_eq!(collect(&codex, "MODE:echo via stdin").await.unwrap(), "via stdin");
 }
@@ -298,9 +299,21 @@ fn unsupported_cli_is_listed_but_marked() {
 #[test]
 fn confirmation_is_per_path_and_version() {
     use std::collections::BTreeMap;
+    let id = agent_cli::FileId {
+        sha256: "aa".into(),
+        size: 1,
+    };
     let mut m = BTreeMap::new();
-    m.insert("/usr/bin/claude".to_string(), "1.0".to_string());
-    assert!(agent_cli::is_confirmed(&m, "/usr/bin/claude", "1.0"));
-    assert!(!agent_cli::is_confirmed(&m, "/usr/bin/claude", "1.1"));
-    assert!(!agent_cli::is_confirmed(&m, "/opt/claude", "1.0"));
+    m.insert(
+        "/usr/bin/claude".to_string(),
+        agent_cli::Confirmation {
+            version: "1.0".into(),
+            sha256: "aa".into(),
+            size: 1,
+            env_allow: vec![],
+        },
+    );
+    assert!(agent_cli::is_confirmed(&m, "/usr/bin/claude", "1.0", &id));
+    assert!(!agent_cli::is_confirmed(&m, "/usr/bin/claude", "1.1", &id));
+    assert!(!agent_cli::is_confirmed(&m, "/opt/claude", "1.0", &id));
 }

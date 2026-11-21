@@ -85,10 +85,11 @@ export const commands = {
 	 */
 	agentCliDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentCliInfo_Serialize[]>("agent_cli_detect", undefined, options),
 	/**
-	 *  Record that the user agreed to run this binary at this version. Rejects values that do not
-	 *  match what is installed right now, so a stale dialog cannot confirm something else.
+	 *  Record that the user agreed to run this binary. The backend re-reads the installed file,
+	 *  so a stale dialog cannot confirm something else; the file's SHA-256 and size are stored with
+	 *  the path and version. `env_allow` lists the CLI's own auth variables the user opted in to.
 	 */
-	agentCliConfirm: (id: string, path: string, version: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_cli_confirm", { id, path, version }, options),
+	agentCliConfirm: (id: string, path: string, version: string, envAllow: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_cli_confirm", { id, path, version, envAllow }, options),
 	/**  Check a fallback chain before it is saved: it must not route back into itself. */
 	chainValidate: (chain: Chain, options?: InvokeOptions) => __TAURI_INVOKE<null>("chain_validate", { chain }, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),
@@ -151,8 +152,12 @@ export type AgentCliInfo_Deserialize = {
 	/**  `Some` when the CLI has no documented non-interactive mode. */
 	unsupported?: string | null,
 	docsUrl: string,
-	/**  The user confirmed this exact path and version. */
+	/**  The user confirmed this exact path, version and file contents. */
 	confirmed: boolean,
+	/**  Auth variables this CLI documents, which the user may opt in to passing. */
+	authEnv: string[],
+	/**  Those the user opted in to. */
+	envAllow: string[],
 };
 
 export type AgentCliInfo_Serialize = {
@@ -165,8 +170,12 @@ export type AgentCliInfo_Serialize = {
 	/**  `Some` when the CLI has no documented non-interactive mode. */
 	unsupported: string | null,
 	docsUrl: string,
-	/**  The user confirmed this exact path and version. */
+	/**  The user confirmed this exact path, version and file contents. */
 	confirmed: boolean,
+	/**  Auth variables this CLI documents, which the user may opt in to passing. */
+	authEnv: string[],
+	/**  Those the user opted in to. */
+	envAllow: string[],
 };
 
 export type AllowedHost = {
@@ -196,6 +205,15 @@ export type CeptionKind =
 export type Chain = {
 	name: string,
 	steps: ModelRef[],
+};
+
+/**  What the user agreed to for one binary path. */
+export type Confirmation = {
+	version: string,
+	sha256: string,
+	size: number | null,
+	/**  The CLI's own auth variables the user chose to pass through from LampCode's environment. */
+	envAllow: string[],
 };
 
 export type DetectState = DetectState_Serialize | DetectState_Deserialize;
@@ -630,10 +648,11 @@ export type Settings_Deserialize = {
 	 */
 	providerParams?: { [key in string]: { [key in string]: string } },
 	/**
-	 *  Agent CLIs the user confirmed running: binary path to the version confirmed. A changed
-	 *  path or version is not in here, so it asks again.
+	 *  Agent CLIs the user confirmed running: binary path to the version, SHA-256 and size that
+	 *  were confirmed (plus the auth variables the user opted in to passing). A changed path,
+	 *  version or file is not matched, so it asks again.
 	 */
-	agentCliConfirmed?: { [key in string]: string },
+	agentCliConfirmed?: { [key in string]: Confirmation },
 	/**  Hidden achievements already shown (so each toast appears once). */
 	achievements?: string[],
 };
@@ -665,10 +684,11 @@ export type Settings_Serialize = {
 	 */
 	providerParams: { [key in string]: { [key in string]: string } },
 	/**
-	 *  Agent CLIs the user confirmed running: binary path to the version confirmed. A changed
-	 *  path or version is not in here, so it asks again.
+	 *  Agent CLIs the user confirmed running: binary path to the version, SHA-256 and size that
+	 *  were confirmed (plus the auth variables the user opted in to passing). A changed path,
+	 *  version or file is not matched, so it asks again.
 	 */
-	agentCliConfirmed: { [key in string]: string },
+	agentCliConfirmed: { [key in string]: Confirmation },
 	/**  Hidden achievements already shown (so each toast appears once). */
 	achievements: string[],
 };

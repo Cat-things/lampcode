@@ -2,7 +2,7 @@
 //! registered here; `app/src/ipc/bindings.ts` is generated from this builder
 //! and must never be edited by hand.
 
-use crate::agent::{SessionEvent, TurnInput, run_turn};
+use crate::agent::{SessionEvent, TurnInput, record_refused, run_turn};
 use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
 use crate::providers::add_server::{self, AddServerInput, AddedServer};
 use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
@@ -633,16 +633,13 @@ async fn agent_cli_detect(hub: State<'_, Hub>, db: State<'_, Db>) -> Result<Vec<
         agent_cli::VERSION_TIMEOUT,
     )
     .await;
-    for c in &mut found {
-        if let (Some(p), Some(v)) = (&c.path, &c.version) {
-            c.confirmed = agent_cli::is_confirmed(&settings.agent_cli_confirmed, p, v);
-        }
-    }
+    agent_cli::annotate(&mut found, &settings.agent_cli_confirmed);
     Ok(found)
 }
 
-/// Record that the user agreed to run this binary at this version. Rejects values that do not
-/// match what is installed right now, so a stale dialog cannot confirm something else.
+/// Record that the user agreed to run this binary. The backend re-reads the installed file,
+/// so a stale dialog cannot confirm something else; the file's SHA-256 and size are stored with
+/// the path and version. `env_allow` lists the CLI's own auth variables the user opted in to.
 #[tauri::command]
 #[specta::specta]
 async fn agent_cli_confirm(
@@ -651,24 +648,12 @@ async fn agent_cli_confirm(
     id: String,
     path: String,
     version: String,
+    env_allow: Vec<String>,
 ) -> Result<(), String> {
-    let spec = agent_cli::spec(&id).ok_or("unknown agent CLI")?;
-    if spec.is_unsupported() {
-        return Err(agent_cli::UNSUPPORTED_REASON.into());
-    }
-    let current =
-        agent_cli::find_on_path(spec.binary, &agent_cli::path_dirs()).ok_or("that CLI is no longer on PATH")?;
-    if current.display().to_string() != path {
-        return Err("The binary on PATH changed. Detect again.".into());
-    }
-    let now = agent_cli::read_version(&current, &hub.secret_env_names(), agent_cli::VERSION_TIMEOUT)
-        .await
-        .map_err(ui_err)?;
-    if now != version {
-        return Err("The version changed. Detect again.".into());
-    }
+    let (key, record) =
+        agent_cli::build_confirmation(&id, &path, &version, &env_allow, &hub.secret_env_names()).await?;
     let mut settings = db.settings().await.map_err(ui_err)?;
-    settings.agent_cli_confirmed.insert(path, version);
+    settings.agent_cli_confirmed.insert(key, record);
     db.set_settings(&settings).await.map_err(ui_err)
 }
 
@@ -727,6 +712,11 @@ async fn chat_send(
         {
             Ok(p) => Box::new(p),
             Err(ProviderError::Ception(c)) => {
+                // Keep what the user typed: the message is saved before the card is shown.
+                let _ = record_refused(&db, &session_id, &text, &|e| {
+                    let _ = on_event.send(e);
+                })
+                .await;
                 let _ = on_event.send(SessionEvent::ProviderCeption {
                     kind: c.kind,
                     hops: c.hops,
