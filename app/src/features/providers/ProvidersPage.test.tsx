@@ -57,6 +57,21 @@ describe("ProvidersPage EU hosted filter", () => {
     await userEvent.click(screen.getByRole("switch", { name: "EU hosted" }));
     expect(screen.getByText("No EU hosted providers available.")).toBeTruthy();
   });
+
+  it("moves the detail pane off a provider that is not EU hosted when the chip is turned on", async () => {
+    setup([provider("groq", { name: "Groq" }), provider("scaleway", { name: "Scaleway", euHosted: true, region: "EU" })]);
+    expect((await screen.findByRole("heading", { name: "Groq" })).id).toBe("provider-name");
+    await userEvent.click(screen.getByRole("switch", { name: "EU hosted" }));
+    expect(await screen.findByRole("heading", { name: "Scaleway" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Groq" })).toBeNull();
+  });
+
+  it("shows no detail pane when EU is on and nothing is EU hosted", async () => {
+    setup([provider("groq", { name: "Groq" })]);
+    await screen.findByRole("heading", { name: "Groq" });
+    await userEvent.click(screen.getByRole("switch", { name: "EU hosted" }));
+    expect(screen.queryByRole("heading", { name: "Groq" })).toBeNull();
+  });
 });
 
 describe("ProvidersPage keyless remote consent", () => {

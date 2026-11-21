@@ -48,15 +48,20 @@ export function ProvidersPage({ initial }: { initial?: string }) {
   useEffect(() => {
     if (initial) setSelected(initial);
   }, [initial]);
-  useEffect(() => {
-    if (!selected && ordered[0]) setSelected(ordered[0].id);
-  }, [selected, ordered]);
   const [euOnly, setEuOnly] = useState(false);
+  // With EU hosted on, the detail pane only shows an EU hosted provider: a non-EU one that was
+  // selected before is replaced by the first EU hosted one (or nothing).
+  const visible = euOnly ? ordered.filter(isEuHosted) : ordered;
+  const selectedVisible = visible.some((p) => p.id === selected);
+  const firstVisible = visible[0]?.id;
+  useEffect(() => {
+    if ((!selected || (euOnly && !selectedVisible)) && firstVisible !== selected) setSelected(firstVisible);
+  }, [selected, selectedVisible, euOnly, firstVisible]);
   const [addOpen, setAddOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
-  const current = providers.find((p) => p.id === selected);
+  const current = providers.find((p) => p.id === selected && (!euOnly || isEuHosted(p)));
 
   return (
     <div className="flex h-full min-h-0">
