@@ -1,0 +1,61 @@
+name: website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - "app/src-tauri/resources/providers.json"
+      - "SECURITY.md"
+      - ".github/workflows/website.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      # Lets the build read the latest release at build time.
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter lampcode-website
+      - name: Install Playwright Chromium
+        run: pnpm --filter lampcode-website exec playwright install --with-deps chromium
+      - name: Test (builds the site)
+        run: pnpm --filter lampcode-website exec playwright test
+        env:
+          CI: "1"
+      - name: Custom domain
+        run: |
+          domain=$(node -e "import('./website/site.config.mjs').then(m => process.stdout.write(m.site.customDomain))")
+          if [ -n "$domain" ]; then echo "$domain" > website/dist/CNAME; fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

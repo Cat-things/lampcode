@@ -1,0 +1,106 @@
+---
+// Permission modes (spec 3.3). Each mode lists what happens without asking.
+type Cell = "auto" | "ask" | "never";
+const rows = ["Read and search files", "Edit files", "Run commands", "Dangerous commands", "Create or change a tool"];
+const modes: { id: string; name: string; blurb: string; cells: Cell[] }[] = [
+  { id: "ask", name: "Ask", blurb: "Every edit and every command waits for you. The safe default for a repo you don't know yet.", cells: ["auto", "ask", "ask", "ask", "ask"] },
+  { id: "edits", name: "Accept edits", blurb: "File edits apply on their own; commands still wait for you. Good for refactors you'll review in git anyway.", cells: ["auto", "auto", "ask", "ask", "ask"] },
+  { id: "plan", name: "Plan", blurb: "Read-only. The agent can look around and must come back with a plan before it touches anything.", cells: ["auto", "never", "never", "never", "never"] },
+  { id: "auto", name: "Auto", blurb: "Edits and commands run by themselves, except anything on the danger list, like rm -rf, force pushes or sudo.", cells: ["auto", "auto", "auto", "ask", "ask"] },
+  { id: "yolo", name: "Yolo", blurb: "Never asks. Takes a confirmation to switch on and shows a red banner the whole time. It still can't read your .env files or reach hosts you haven't allowed.", cells: ["auto", "auto", "auto", "auto", "ask"] },
+];
+const label: Record<Cell, string> = { auto: "Runs without asking", ask: "Asks you first", never: "Not allowed" };
+---
+<section class="section" id="modes">
+  <div class="wrap">
+    <div class="section-head" data-reveal>
+      <div class="head-row"><h2 class="t-h1">You decide how much it can do alone</h2><span class="chip" data-tint="soon">In development</span></div>
+      <p class="t-lede">Five modes, switchable per chat. Whatever you pick, a new or changed tool always waits for your approval.</p>
+    </div>
+
+    <div class="modes card" data-tabs>
+      <div class="tablist" role="tablist" aria-label="Permission modes">
+        {modes.map((m, i) => (
+          <button role="tab" type="button" id={`tab-${m.id}`} aria-controls={`panel-${m.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1} data-tab={m.id}>{m.name}</button>
+        ))}
+        <span class="indicator" aria-hidden="true" data-indicator></span>
+      </div>
+      {modes.map((m, i) => (
+        <div class="panel" role="tabpanel" id={`panel-${m.id}`} aria-labelledby={`tab-${m.id}`} hidden={i !== 0} tabindex="0" data-mode={m.id}>
+          <p class="t-body blurb">{m.blurb}</p>
+          <table>
+            <caption class="sr-only">What {m.name} mode allows</caption>
+            <tbody>
+              {rows.map((r, j) => (
+                <tr>
+                  <th scope="row">{r}</th>
+                  <td><span class:list={["state", m.cells[j]]}><i aria-hidden="true"></i>{label[m.cells[j]]}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLElement>("[data-tabs]").forEach((root) => {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+    const indicator = root.querySelector<HTMLElement>("[data-indicator]")!;
+    const place = (t: HTMLElement) => {
+      indicator.style.transform = `translateX(${t.offsetLeft}px)`;
+      indicator.style.width = `${t.offsetWidth}px`;
+    };
+    const select = (t: HTMLButtonElement, focus = true) => {
+      tabs.forEach((x) => {
+        const on = x === t;
+        x.setAttribute("aria-selected", String(on));
+        x.tabIndex = on ? 0 : -1;
+        root.querySelector<HTMLElement>(`#${x.getAttribute("aria-controls")}`)!.hidden = !on;
+      });
+      place(t);
+      if (focus) t.focus();
+    };
+    tabs.forEach((t, i) => {
+      t.addEventListener("click", () => select(t));
+      t.addEventListener("keydown", (e) => {
+        const k = e.key;
+        let n = -1;
+        if (k === "ArrowRight") n = (i + 1) % tabs.length;
+        else if (k === "ArrowLeft") n = (i - 1 + tabs.length) % tabs.length;
+        else if (k === "Home") n = 0;
+        else if (k === "End") n = tabs.length - 1;
+        if (n < 0) return;
+        e.preventDefault();
+        select(tabs[n]);
+      });
+    });
+    place(tabs[0]);
+    addEventListener("resize", () => place(tabs.find((t) => t.getAttribute("aria-selected") === "true")!));
+  });
+</script>
+
+<style>
+  .head-row { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; }
+  .modes { padding: var(--s6); border-radius: var(--r-xl); display: grid; gap: var(--s6); }
+  .tablist { position: relative; display: flex; gap: 4px; padding: 4px; border-radius: var(--r-sm); background: var(--surface-1); border: 1px solid var(--line); overflow-x: auto; justify-self: start; max-width: 100%; }
+  .tablist button { position: relative; z-index: 1; border: 0; background: transparent; padding: 8px 16px; border-radius: 6px; font-weight: 580; font-size: 15px; color: var(--ink-muted); cursor: pointer; white-space: nowrap; transition: color var(--dur-2) var(--ease-out); }
+  .tablist button[aria-selected="true"] { color: var(--ink); }
+  .tablist button:hover { color: var(--ink); }
+  .indicator { position: absolute; top: 4px; bottom: 4px; left: 0; border-radius: 6px; background: var(--surface-3); transition: transform var(--dur-2) var(--ease-in-out), width var(--dur-2) var(--ease-in-out); }
+  .panel { display: grid; gap: var(--s4); }
+  .panel[data-mode="yolo"] .blurb { border-left: 2px solid var(--danger); padding-left: var(--s3); }
+  .blurb { font-size: 16.5px; }
+  table { border-collapse: collapse; width: 100%; max-width: 720px; }
+  th, td { text-align: left; padding: 12px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  th { font-weight: 520; color: var(--ink); }
+  td { text-align: right; }
+  .state { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-muted); }
+  .state i { width: 8px; height: 8px; border-radius: 50%; }
+  .state.auto i { background: var(--tint-free); }
+  .state.ask i { background: var(--beam); }
+  .state.never i { background: transparent; border: 1.5px solid var(--ink-faint); }
+  @media (min-width: 1024px) { .modes { padding: var(--s8); } }
+</style>

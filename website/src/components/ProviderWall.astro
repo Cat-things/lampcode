@@ -1,0 +1,84 @@
+---
+import { providers, counts, categoryLabel, type Category } from "../lib/providers";
+const filters: { id: "all" | Category; label: string; n: number }[] = [
+  { id: "all", label: "All", n: counts.total },
+  { id: "free", label: "Free", n: counts.free },
+  { id: "eu", label: "EU hosted", n: counts.eu },
+  { id: "local", label: "Local", n: counts.local },
+  { id: "router", label: "Routers", n: counts.router },
+];
+---
+<section class="section" id="providers">
+  <div class="wrap">
+    <div class="section-head" data-reveal>
+      <h2 class="t-h1">{counts.total} providers, one switch away</h2>
+      <p class="t-lede">Frontier labs, fast open-model hosts, EU clouds, routers and the servers already running on your own machine. This list is generated from the same file the app ships, and every address was checked against the provider's own docs.</p>
+    </div>
+
+    <div class="filters" role="group" aria-label="Filter providers" data-wall-filters>
+      {filters.map((f, i) => (
+        <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-filter={f.id} data-tint={f.id === "all" ? undefined : f.id}>
+          {f.label}<span class="n">{f.n}</span>
+        </button>
+      ))}
+    </div>
+    <p class="sr-only" aria-live="polite" data-wall-status>Showing all {counts.total} providers</p>
+
+    <ul class="wall" data-wall>
+      {providers.map((p) => (
+        <li class="tile" data-cats={p.categories.join(" ")}>
+          <a href={p.docs} rel="noopener">
+            <span class="name">{p.name}</span>
+            <span class="meta">
+              {p.region && p.region !== "Unknown" && <span class="region">{p.region}</span>}
+              {p.categories.map((c) => <span class="chip" data-tint={c}>{categoryLabel(c)}</span>)}
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+    <p class="t-small foot">Missing one? Any OpenAI- or Anthropic-compatible endpoint works through the custom provider wizard, and providers can be shared as plain JSON files.</p>
+  </div>
+</section>
+
+<script>
+  const bar = document.querySelector("[data-wall-filters]");
+  const tiles = [...document.querySelectorAll<HTMLElement>("[data-wall] .tile")];
+  const status = document.querySelector("[data-wall-status]");
+  bar?.querySelectorAll<HTMLButtonElement>("[data-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const f = btn.dataset.filter!;
+      bar.querySelectorAll("[data-filter]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      let shown = 0;
+      for (const t of tiles) {
+        const on = f === "all" || t.dataset.cats!.split(" ").includes(f);
+        t.hidden = !on;
+        if (on) shown += 1;
+      }
+      if (status) status.textContent = `Showing ${shown} providers`;
+    });
+  });
+</script>
+
+<style>
+  .filters { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s6); }
+  .filters button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: transparent; cursor: pointer; font-weight: 560; font-size: 15px; color: var(--ink-muted); transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out); }
+  .filters button:hover { color: var(--ink); }
+  .filters button[aria-pressed="true"] { background: var(--surface-3); color: var(--ink); border-color: var(--ink-faint); }
+  .filters button[data-tint="free"][aria-pressed="true"] { border-color: var(--tint-free); }
+  .filters button[data-tint="eu"][aria-pressed="true"] { border-color: var(--tint-eu); }
+  .filters button[data-tint="local"][aria-pressed="true"] { border-color: var(--tint-local); }
+  .filters button[data-tint="router"][aria-pressed="true"] { border-color: var(--tint-router); }
+  .n { font-size: 13px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+
+  .wall { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .tile[hidden] { display: none; }
+  .tile a { display: flex; flex-direction: column; gap: 8px; height: 100%; padding: 14px 16px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2); text-decoration: none; transition: border-color var(--dur-1) var(--ease-out); }
+  :global(:root[data-theme="light"]) .tile a { border-color: var(--line-strong); }
+  .tile a:hover { border-color: var(--ink-faint); }
+  .name { font-weight: 620; color: var(--ink); }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .region { font-size: 13px; color: var(--ink-faint); margin-right: 2px; }
+  .meta .chip { font-size: 12px; padding: 1px 7px; }
+  .foot { margin-top: var(--s6); max-width: 68ch; }
+</style>

@@ -1,0 +1,23 @@
+---
+import Base from "../layouts/Base.astro";
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+---
+<Base title="Page not found: LampCode" description="This page doesn't exist.">
+  <section class="section nf">
+    <div class="dots" aria-hidden="true"></div>
+    <div class="wrap">
+      <h1 class="t-display">Nothing here.</h1>
+      <p class="t-lede">The light's pointed at a page that doesn't exist. It may have moved, or the link had a typo.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href={`${base}/`}>Go to the home page</a>
+        <a class="btn btn-secondary" href={`${base}/#providers`}>Browse providers</a>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .nf { isolation: isolate; min-height: 60vh; display: grid; align-items: center; }
+  .nf .wrap { display: grid; gap: var(--s6); }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--s3); }
+</style>

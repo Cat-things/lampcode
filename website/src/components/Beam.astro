@@ -1,0 +1,196 @@
+---
+// Signature section: what actually leaves your computer. The SVG is
+// decoration; the list under it is the accessible source of truth.
+---
+<section class="section beam-section" id="privacy">
+  <div class="wrap">
+    <div class="section-head" data-reveal>
+      <h2 class="t-h1">What leaves your computer</h2>
+      <p class="t-lede">One request, to the provider you chose. Flip the switches to see exactly what each optional feature adds. Everything you don't turn on stays dark.</p>
+    </div>
+
+    <div class="stage card" data-beam-stage data-model="cloud">
+      <div class="model-switch" role="radiogroup" aria-label="Where the model runs">
+        <button type="button" role="radio" aria-checked="true" data-model-opt="cloud">Cloud provider</button>
+        <button type="button" role="radio" aria-checked="false" data-model-opt="local">Model on this computer</button>
+      </div>
+
+      <svg class="diagram" viewBox="0 0 1000 420" aria-hidden="true">
+        <defs>
+          <radialGradient id="beam-halo" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0" stop-color="var(--beam)" stop-opacity="0.32" />
+            <stop offset="1" stop-color="var(--beam)" stop-opacity="0" />
+          </radialGradient>
+        </defs>
+
+        <!-- never-lit destinations -->
+        <g class="dark-nodes">
+          <g transform="translate(470 96)"><rect width="190" height="44" rx="10" /><text x="95" y="27">LampCode servers</text></g>
+          <g transform="translate(470 148)"><rect width="190" height="44" rx="10" /><text x="95" y="27">Analytics</text></g>
+          <g transform="translate(470 228)"><rect width="190" height="44" rx="10" /><text x="95" y="27">Crash reports</text></g>
+          <g transform="translate(470 280)"><rect width="190" height="44" rx="10" /><text x="95" y="27">Your other providers</text></g>
+        </g>
+
+        <!-- beams -->
+        <g class="beams">
+          <path class="beam main" data-beam="main" d="M200 210 C 420 210, 600 210, 790 210" pathLength="1" />
+          <path class="beam pulse main" data-beam="main" d="M200 210 C 420 210, 600 210, 790 210" pathLength="1" />
+          <path class="beam opt" data-beam="search" d="M200 196 C 300 40, 600 30, 790 62" pathLength="1" />
+          <path class="beam opt" data-beam="updates" d="M200 224 C 300 380, 600 390, 790 358" pathLength="1" />
+          <path class="beam opt" data-beam="mcp" d="M150 262 C 160 330, 200 384, 250 384" pathLength="1" />
+        </g>
+
+        <!-- your computer -->
+        <g class="you">
+          <ellipse cx="135" cy="210" rx="120" ry="110" fill="url(#beam-halo)" class="halo" />
+          <rect x="70" y="160" width="130" height="86" rx="12" class="screen" />
+          <rect x="50" y="250" width="170" height="12" rx="6" class="base" />
+          <text x="135" y="208" class="you-label">Your computer</text>
+          <text x="135" y="228" class="you-sub" data-you-sub>Keys stay here</text>
+        </g>
+
+        <!-- destinations that can light up -->
+        <g class="node lit" data-node="main" transform="translate(790 182)">
+          <rect width="190" height="56" rx="12" />
+          <text x="95" y="25" class="n-title">Your provider</text>
+          <text x="95" y="43" class="n-sub">for example Groq</text>
+        </g>
+        <g class="node" data-node="search" transform="translate(790 38)">
+          <rect width="190" height="48" rx="12" /><text x="95" y="29" class="n-title">Search provider</text>
+        </g>
+        <g class="node" data-node="updates" transform="translate(790 334)">
+          <rect width="190" height="48" rx="12" /><text x="95" y="29" class="n-title">GitHub releases</text>
+        </g>
+        <g class="node" data-node="mcp" transform="translate(250 360)">
+          <rect width="170" height="48" rx="12" /><text x="85" y="29" class="n-title">MCP server</text>
+        </g>
+      </svg>
+
+      <div class="switches" role="group" aria-label="Optional features">
+        <button type="button" role="switch" aria-checked="false" data-toggle="search"><span class="knob" aria-hidden="true"></span>Web search</button>
+        <button type="button" role="switch" aria-checked="false" data-toggle="updates"><span class="knob" aria-hidden="true"></span>Update checks</button>
+        <button type="button" role="switch" aria-checked="false" data-toggle="mcp"><span class="knob" aria-hidden="true"></span>MCP server</button>
+      </div>
+
+      <div class="ledger">
+        <h3 class="t-h3">Sent over the network right now</h3>
+        <ul data-ledger aria-live="polite">
+          <li data-item="main">Your prompt, the files you let the agent read, and your key, to the one provider you picked.</li>
+          <li data-item="local" hidden>Nothing. The model runs on this computer, so your prompt never touches the network.</li>
+          <li data-item="search" hidden>The search query the agent writes, to the search provider you set up. Off until you add one.</li>
+          <li data-item="updates" hidden>One request asking GitHub whether a newer version exists. You're asked once on first launch, and it's off if you say no.</li>
+          <li data-item="mcp" hidden>Tool calls to the MCP server you added, and only to that server's address. Remote servers show a warning first.</li>
+        </ul>
+        <p class="t-small never">Never sent, by anything: usage analytics, crash reports, your other keys, or anything to a LampCode server. There isn't one.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const stage = document.querySelector<HTMLElement>("[data-beam-stage]");
+  if (stage) {
+    const ledger = stage.querySelector("[data-ledger]")!;
+    const setItem = (key: string, on: boolean) => {
+      ledger.querySelector<HTMLElement>(`[data-item="${key}"]`)!.hidden = !on;
+      stage.querySelectorAll(`[data-beam="${key}"]`).forEach((b) => b.classList.toggle("on", on));
+      stage.querySelector(`[data-node="${key}"]`)?.classList.toggle("lit", on);
+    };
+
+    stage.querySelectorAll<HTMLButtonElement>("[data-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const on = btn.getAttribute("aria-checked") !== "true";
+        btn.setAttribute("aria-checked", String(on));
+        setItem(btn.dataset.toggle!, on);
+      });
+    });
+
+    const radios = [...stage.querySelectorAll<HTMLButtonElement>("[data-model-opt]")];
+    const choose = (mode: string) => {
+      stage.dataset.model = mode;
+      radios.forEach((r) => {
+        const sel = r.dataset.modelOpt === mode;
+        r.setAttribute("aria-checked", String(sel));
+        r.tabIndex = sel ? 0 : -1;
+      });
+      const local = mode === "local";
+      setItem("main", !local);
+      ledger.querySelector<HTMLElement>('[data-item="local"]')!.hidden = !local;
+      stage.querySelector("[data-you-sub]")!.textContent = local ? "Model runs here too" : "Keys stay here";
+    };
+    radios.forEach((r, i) => {
+      r.addEventListener("click", () => choose(r.dataset.modelOpt!));
+      r.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        e.preventDefault();
+        const next = radios[(i + (e.key === "ArrowRight" ? 1 : radios.length - 1)) % radios.length];
+        next.focus();
+        choose(next.dataset.modelOpt!);
+      });
+    });
+    choose("cloud");
+
+    // The one orchestrated moment: draw the main beam the first time the stage is seen.
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { stage.classList.add("drawn"); io.disconnect(); }
+    }, { threshold: 0.4 });
+    io.observe(stage);
+  }
+</script>
+
+<style>
+  .beam-section { overflow: hidden; }
+  .stage { border-radius: var(--r-xl); padding: var(--s6); display: grid; gap: var(--s6); background: var(--surface-1); }
+  .model-switch { display: inline-flex; justify-self: start; padding: 4px; gap: 4px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line); }
+  .model-switch button { border: 0; background: transparent; padding: 8px 14px; border-radius: 6px; cursor: pointer; color: var(--ink-muted); font-weight: 550; font-size: 14px; transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
+  .model-switch button[aria-checked="true"] { background: var(--surface-3); color: var(--ink); }
+
+  .diagram { width: 100%; height: auto; overflow: visible; }
+  .diagram text { font-family: var(--font-sans); text-anchor: middle; }
+  .dark-nodes rect { fill: none; stroke: var(--line-strong); stroke-dasharray: 4 5; }
+  .dark-nodes text { fill: var(--ink-faint); font-size: 15px; }
+  .screen { fill: var(--surface-3); stroke: var(--line-strong); }
+  .base { fill: var(--surface-3); stroke: var(--line-strong); }
+  .you-label { fill: var(--ink); font-size: 16px; font-weight: 640; }
+  .you-sub { fill: var(--ink-muted); font-size: 13px; }
+
+  .node rect { fill: var(--surface-2); stroke: var(--line-strong); transition: stroke var(--dur-4) var(--ease-out), fill var(--dur-4) var(--ease-out); }
+  .node text { fill: var(--ink-faint); transition: fill var(--dur-4) var(--ease-out); }
+  .n-title { font-size: 15px; font-weight: 620; }
+  .n-sub { font-size: 12.5px; }
+  .node.lit rect { stroke: var(--beam); fill: color-mix(in srgb, var(--beam) 10%, var(--surface-2)); }
+  .node.lit text { fill: var(--ink); }
+  .node.lit .n-sub { fill: var(--ink-muted); }
+
+  .beam { fill: none; stroke: var(--beam); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset calc(var(--dur-4) * 2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
+  .beam.opt { stroke-width: 1.75; }
+  .beam.on { opacity: 1; stroke-dashoffset: 0; }
+  .stage:not(.drawn) .beam.main { stroke-dashoffset: 1; }
+  .js .stage:not(.drawn) .beam.main.on { opacity: 0; }
+  .beam.pulse { stroke-width: 5; stroke-dasharray: 0.05 0.95; stroke-dashoffset: 0; filter: drop-shadow(0 0 6px var(--beam)); }
+  .drawn .beam.pulse.on { animation: travel 4s linear infinite; animation-delay: 800ms; }
+  @keyframes travel { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  [data-model="local"] .halo { opacity: 1; }
+  .halo { opacity: 0.55; transition: opacity var(--dur-4) var(--ease-out); }
+
+  .switches { display: flex; flex-wrap: wrap; gap: var(--s3); }
+  .switches button { display: inline-flex; align-items: center; gap: 10px; padding: 10px 14px 10px 10px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: var(--surface-2); cursor: pointer; font-weight: 550; color: var(--ink); transition: border-color var(--dur-2) var(--ease-out); }
+  .switches button:hover { border-color: var(--ink-faint); }
+  .knob { width: 34px; height: 20px; border-radius: 10px; background: var(--surface-3); border: 1px solid var(--line-strong); position: relative; transition: background-color var(--dur-2) var(--ease-out); }
+  .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink-faint); transition: transform var(--dur-2) var(--ease-out), background-color var(--dur-2) var(--ease-out); }
+  [aria-checked="true"] > .knob { background: color-mix(in srgb, var(--beam) 35%, var(--surface-3)); border-color: var(--beam); }
+  [aria-checked="true"] > .knob::after { transform: translateX(14px); background: var(--beam); }
+
+  .ledger { display: grid; gap: var(--s3); border-top: 1px solid var(--line); padding-top: var(--s6); }
+  .ledger ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s2); }
+  .ledger li { position: relative; padding-left: 22px; color: var(--ink-muted); max-width: 72ch; }
+  .ledger li::before { content: ""; position: absolute; left: 2px; top: 0.72em; width: 10px; height: 2px; border-radius: 2px; background: var(--beam); }
+  .never { margin: 0; max-width: 72ch; }
+
+  @media (min-width: 1024px) { .stage { padding: var(--s8); } }
+  @media (max-width: 640px) { .dark-nodes text, .n-sub { display: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .beam.pulse { display: none; }
+    .js .stage:not(.drawn) .beam.main.on { opacity: 1; stroke-dashoffset: 0; }
+  }
+</style>

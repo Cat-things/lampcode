@@ -1,0 +1,43 @@
+---
+import { repoUrl } from "../lib/release";
+const faqs: { q: string; a: string }[] = [
+  { q: "Is it actually free?", a: "LampCode is free and open source. Models cost whatever their provider charges, and many providers have free tiers or free models, which the app marks with a FREE badge. A model running on your own computer through Ollama or LM Studio costs nothing at all." },
+  { q: "Where are my API keys kept?", a: "In your operating system's keychain: Windows Credential Manager, or the Secret Service on Linux. If there's no keychain, they go into a file encrypted with a passphrase you choose. They're never written in plain text, and the app's interface only ever sees the last four characters." },
+  { q: "Does it phone home?", a: "No. There's no LampCode server to phone. No analytics, no crash reports, no account. The only optional call is an update check, and the app asks you once, on first launch, whether you want it." },
+  { q: "Does it work offline?", a: "Yes, with a local model. LampCode finds Ollama, LM Studio, llama.cpp and a dozen other local servers on your machine automatically, and nothing needs the internet." },
+  { q: "What happens to my code?", a: "The files the agent reads are sent to the model provider you chose for that chat, and to nobody else. Once the agent can read files on its own, a guard keeps .env files and private keys out of its reach. What the provider does with it is down to their terms, which is why every provider in the app links to its own docs." },
+  { q: "Which operating systems are supported?", a: "Windows 10 and 11, and Linux (AppImage, .deb and .rpm, with an AUR package planned). The code is portable and a macOS build may come later, but it isn't tested or signed yet." },
+  { q: "Is it open source?", a: "Yes, under the MIT license. The source, the issue tracker and every release are on GitHub." },
+];
+---
+<section class="section" id="faq">
+  <div class="wrap narrow">
+    <div class="section-head center" data-reveal>
+      <h2 class="t-h1">Questions people actually ask</h2>
+    </div>
+    <div class="list">
+      {faqs.map((f) => (
+        <details>
+          <summary><span>{f.q}</span><i aria-hidden="true"></i></summary>
+          <p class="t-body">{f.a}{f.q === "Is it open source?" && <> <a href={repoUrl}>See the repository.</a></>}</p>
+        </details>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .narrow { max-width: calc(820px + var(--gutter) * 2); }
+  .center { text-align: center; justify-items: center; }
+  .list { border-top: 1px solid var(--line-strong); }
+  details { border-bottom: 1px solid var(--line-strong); }
+  summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: 20px 4px; font-weight: 600; font-size: 18px; color: var(--ink); }
+  summary::-webkit-details-marker { display: none; }
+  summary i { position: relative; width: 14px; height: 14px; flex: none; }
+  summary i::before, summary i::after { content: ""; position: absolute; left: 0; top: 6px; width: 14px; height: 2px; border-radius: 2px; background: var(--ink-muted); transition: transform var(--dur-2) var(--ease-out); }
+  summary i::after { transform: rotate(90deg); }
+  details[open] summary i::after { transform: rotate(0deg); }
+  summary:hover span { color: var(--beam); }
+  details p { padding: 0 4px 24px; }
+  details a { color: var(--beam); }
+</style>

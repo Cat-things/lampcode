@@ -1,0 +1,84 @@
+---
+// Context window explainer (spec 3.5): older turns get summarized at ~85%.
+---
+<section class="section" id="context">
+  <div class="wrap two">
+    <div class="section-head" data-reveal>
+      <div class="head-row"><h2 class="t-h1">Long chats don't fall off a cliff</h2><span class="chip" data-tint="soon">In development</span></div>
+      <p class="t-lede">The composer shows how full the model's context is. Near 85%, older turns are summarized by a cheap model from your chain, so the conversation keeps its thread instead of erroring out.</p>
+    </div>
+
+    <div class="card ctx" data-ctx>
+      <label class="t-small" for="ctx-range">Drag to make the conversation longer</label>
+      <input id="ctx-range" type="range" min="10" max="100" value="45" step="1" data-ctx-range />
+      <div class="bar" aria-hidden="true">
+        <span class="seg sys" style="width:8%"></span>
+        <span class="seg proj" style="width:7%"></span>
+        <span class="seg summary" data-summary></span>
+        <span class="seg old" data-old></span>
+        <span class="seg recent" data-recent></span>
+        <span class="mark" style="left:85%"></span>
+      </div>
+      <ul class="legend t-small" aria-hidden="true">
+        <li><i class="sys"></i>System prompt</li>
+        <li><i class="proj"></i>AGENTS.md and memory</li>
+        <li><i class="old"></i>Earlier turns</li>
+        <li><i class="summary"></i>Summary of earlier turns</li>
+        <li><i class="recent"></i>Recent turns</li>
+      </ul>
+      <p class="status" aria-live="polite" data-ctx-status></p>
+    </div>
+  </div>
+</section>
+
+<script>
+  const root = document.querySelector<HTMLElement>("[data-ctx]");
+  if (root) {
+    const range = root.querySelector<HTMLInputElement>("[data-ctx-range]")!;
+    const old = root.querySelector<HTMLElement>("[data-old]")!;
+    const recent = root.querySelector<HTMLElement>("[data-recent]")!;
+    const summary = root.querySelector<HTMLElement>("[data-summary]")!;
+    const status = root.querySelector<HTMLElement>("[data-ctx-status]")!;
+    const fixed = 15; // system + project instructions
+    const render = () => {
+      const used = Number(range.value);
+      const chat = used - fixed;
+      if (used < 85) {
+        summary.style.width = "0%";
+        old.style.width = `${Math.max(0, chat * 0.6)}%`;
+        recent.style.width = `${Math.max(0, chat * 0.4)}%`;
+        status.textContent = `${used}% of the context window used. Nothing to compact yet.`;
+      } else {
+        // After compaction the earlier turns shrink to a short summary.
+        summary.style.width = "6%";
+        old.style.width = "0%";
+        recent.style.width = `${Math.min(40, chat * 0.4)}%`;
+        const after = fixed + 6 + Math.min(40, chat * 0.4);
+        status.textContent = `Compacted: earlier turns became a summary. Now ${Math.round(after)}% used.`;
+      }
+      range.setAttribute("aria-valuetext", `${used}% of the context window`);
+    };
+    range.addEventListener("input", render);
+    render();
+  }
+</script>
+
+<style>
+  .two { display: grid; gap: var(--s8); align-items: center; }
+  @media (min-width: 1024px) { .two { grid-template-columns: 5fr 7fr; gap: var(--s12); } .two .section-head { margin: 0; } }
+  .head-row { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; }
+  .ctx { padding: var(--s6); display: grid; gap: var(--s4); border-radius: var(--r-xl); }
+  input[type="range"] { width: 100%; accent-color: var(--beam); height: 28px; cursor: pointer; }
+  .bar { position: relative; display: flex; height: 36px; border-radius: var(--r-sm); background: var(--surface-1); border: 1px solid var(--line); overflow: hidden; }
+  .seg { height: 100%; transition: width var(--dur-3) var(--ease-out); }
+  .sys, .legend .sys { background: var(--ink-faint); }
+  .proj, .legend .proj { background: var(--tint-eu); }
+  .old, .legend .old { background: color-mix(in srgb, var(--beam) 35%, var(--surface-3)); }
+  .summary, .legend .summary { background: var(--tint-router); }
+  .recent, .legend .recent { background: var(--beam); }
+  .mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); opacity: 0.6; }
+  .legend { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); }
+  .legend li { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .status { margin: 0; color: var(--ink); font-weight: 520; min-height: 1.65em; }
+</style>

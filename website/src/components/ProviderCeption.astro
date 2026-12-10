@@ -1,0 +1,36 @@
+---
+// Easter egg: click the logo five times. Plays the provider-ception loop and
+// unlocks the toast once per browser.
+const steps = ["LampCode", "ScoutCode", "OpenCode", "LampCode"];
+---
+<dialog class="pc" data-pc aria-labelledby="pc-title">
+  <h2 class="t-h2" id="pc-title">Provider-ception detected</h2>
+  <p class="t-body">LampCode asked ScoutCode who asked OpenCode who asked LampCode. Nobody is doing the work. Aborting before the GPUs unionize.</p>
+  <ol class="loop" aria-label="The loop">
+    {steps.map((s, i) => <li style={`--i:${i}`}><span>{s}</span></li>)}
+  </ol>
+  <form method="dialog"><button class="btn btn-primary" type="submit">Fair enough</button></form>
+</dialog>
+
+<script>
+  const dlg = document.querySelector<HTMLDialogElement>("[data-pc]");
+  document.addEventListener("lamp:provider-ception", () => {
+    if (!dlg || dlg.open) return;
+    dlg.showModal();
+    let seen = false;
+    try { seen = localStorage.getItem("lampcode-turtles") === "1"; localStorage.setItem("lampcode-turtles", "1"); } catch {}
+    if (!seen) setTimeout(() => (window as any).lampToast?.("🏆 Turtles all the way down"), 700);
+  });
+</script>
+
+<style>
+  .pc { max-width: min(560px, calc(100vw - 32px)); border: 1px solid var(--line-strong); border-radius: var(--r-xl); background: var(--surface-2); color: var(--ink); padding: var(--s8); box-shadow: var(--shadow-window); }
+  .pc::backdrop { background: rgba(5, 7, 11, 0.6); backdrop-filter: blur(2px); }
+  .pc[open] { display: grid; gap: var(--s4); }
+  .loop { list-style: none; padding: 0; margin: var(--s2) 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+  .loop li { display: inline-flex; align-items: center; gap: var(--s2); }
+  .loop li:not(:last-child)::after { content: ""; width: 22px; height: 2px; background: var(--beam); border-radius: 2px; }
+  .loop span { padding: 6px 12px; border-radius: var(--r-sm); background: var(--surface-3); border: 1px solid var(--line-strong); font-weight: 600; font-size: 14px; animation: hop 2.4s var(--ease-in-out) infinite; animation-delay: calc(var(--i) * 0.6s); }
+  @keyframes hop { 0%, 30%, 100% { border-color: var(--line-strong); color: var(--ink-muted); } 10% { border-color: var(--beam); color: var(--ink); } }
+  @media (prefers-reduced-motion: reduce) { .loop span { animation: none; color: var(--ink); } }
+</style>

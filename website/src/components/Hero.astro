@@ -1,0 +1,95 @@
+---
+import { Image } from "astro:assets";
+import Icon from "./Icon.astro";
+import { latestRelease, releasesUrl, repoUrl } from "../lib/release";
+import { counts } from "../lib/providers";
+import shotDark from "../assets/screens/app-dark.png";
+import shotLight from "../assets/screens/app-light.png";
+
+const release = await latestRelease();
+const winHref = release?.windows?.url;
+const linuxHref = release?.appimage?.url;
+---
+<section class="hero">
+  <div class="dots" aria-hidden="true"></div>
+  <div class="cone" aria-hidden="true"></div>
+  <div class="wrap hero-grid">
+    <div class="hero-copy" data-reveal>
+      <h1 class="t-display">Free models. No account. Nobody listening.</h1>
+      <p class="t-lede">
+        LampCode is a desktop coding agent that sends your code to the one model provider you pick, and nowhere else.
+        Paste a free key, or run a model on your own machine, and get to work.
+      </p>
+      <div class="hero-actions">
+        {release ? (
+          <>
+            <a class="btn btn-primary" data-os-primary href={winHref ?? releasesUrl} data-win={winHref ?? releasesUrl} data-linux={linuxHref ?? releasesUrl}>
+              <Icon name="windows" /><span data-os-label>Download for Windows</span>
+            </a>
+            <a class="btn btn-secondary" data-os-secondary href={linuxHref ?? releasesUrl} data-win={winHref ?? releasesUrl} data-linux={linuxHref ?? releasesUrl}>
+              <Icon name="linux" /><span data-os-label>Linux AppImage</span>
+            </a>
+          </>
+        ) : (
+          <>
+            <a class="btn btn-primary" href={releasesUrl}>Get notified of the first release</a>
+            <a class="btn btn-secondary" href={repoUrl}><Icon name="github" />Build from source</a>
+          </>
+        )}
+      </div>
+      <ul class="hero-meta" aria-label="At a glance">
+        <li class="chip">{release ? `Version ${release.version}` : "Pre-release"}</li>
+        <li class="chip">Windows and Linux</li>
+        <li class="chip">No account, ever</li>
+        <li class="chip">{counts.total} providers</li>
+      </ul>
+    </div>
+    <div class="hero-shot">
+      <div class="window">
+        <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <Image class="shot shot-dark" src={shotDark} alt="The LampCode app: a chat about a React bug on the left of a provider rail, with the model picker showing Groq's free Llama model." widths={[640, 960, 1280]} sizes="(min-width: 1024px) 680px, 100vw" loading="eager" fetchpriority="high" />
+        <Image class="shot shot-light" src={shotLight} alt="" widths={[640, 960, 1280]} sizes="(min-width: 1024px) 680px, 100vw" loading="lazy" />
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  // Lead with the visitor's OS when we can tell. Linux visitors get the
+  // AppImage as the main button. No data leaves the page.
+  const isLinux = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+  if (isLinux) {
+    const primary = document.querySelector<HTMLAnchorElement>("[data-os-primary]");
+    const secondary = document.querySelector<HTMLAnchorElement>("[data-os-secondary]");
+    if (primary && secondary) {
+      const pIcon = primary.querySelector("svg"), sIcon = secondary.querySelector("svg");
+      primary.href = primary.dataset.linux!;
+      secondary.href = secondary.dataset.win!;
+      primary.querySelector("[data-os-label]")!.textContent = "Download for Linux";
+      secondary.querySelector("[data-os-label]")!.textContent = "Windows installer";
+      if (pIcon && sIcon) { const t = pIcon.innerHTML; pIcon.innerHTML = sIcon.innerHTML; sIcon.innerHTML = t; }
+    }
+  }
+</script>
+
+<style>
+  .hero { position: relative; isolation: isolate; padding: var(--s16) 0 var(--s24); overflow: hidden; }
+  .cone { position: absolute; z-index: -1; top: -20%; right: -10%; width: 80%; height: 120%; background: radial-gradient(closest-side at 60% 40%, var(--beam-glow), transparent); pointer-events: none; }
+  .hero-grid { display: grid; gap: var(--s12); align-items: center; }
+  .hero-copy { display: grid; gap: var(--s6); }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s2); }
+  .hero-meta { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .hero-shot { perspective: 1600px; }
+  .window { border-radius: var(--r-xl); background: var(--surface-3); box-shadow: var(--shadow-window); overflow: hidden; border: 1px solid var(--line-strong); }
+  .window-bar { height: 36px; display: flex; align-items: center; gap: 7px; padding: 0 14px; }
+  .window-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
+  .shot { width: 100%; height: auto; }
+  .shot-light { display: none; }
+  :global(:root[data-theme="light"]) .shot-dark { display: none; }
+  :global(:root[data-theme="light"]) .shot-light { display: block; }
+  @media (min-width: 1024px) {
+    .hero { padding: var(--s24) 0 var(--s32); }
+    .hero-grid { grid-template-columns: 6fr 6fr; gap: var(--s12); }
+    .window { transform: rotateY(-7deg) rotateX(2deg) rotate(-1deg); transform-origin: left center; width: 112%; }
+  }
+</style>

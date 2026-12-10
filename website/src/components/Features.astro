@@ -1,0 +1,156 @@
+---
+import Icon from "./Icon.astro";
+---
+<section class="section" id="features">
+  <div class="wrap">
+    <div class="section-head" data-reveal>
+      <h2 class="t-h1">An agent that does the work and asks first</h2>
+      <p class="t-lede">It reads your project, edits files and runs commands, and it shows you the exact diff or command before anything happens.</p>
+    </div>
+
+    <div class="bento">
+      <article class="card cell tool" aria-labelledby="tm-title">
+        <header class="cell-head">
+          <h3 class="t-h3" id="tm-title">It builds its own tools</h3>
+          <span class="chip" data-tint="soon">In development</span>
+        </header>
+        <p class="t-body">Ask for the same chore three times and the agent offers to turn it into a tool. You read the code and the permissions it wants, approve it once, and it's there in every session after.</p>
+
+        <div class="demo" data-demo data-step="0" aria-hidden="true">
+          <div class="msg user">Deploy this to my Pi again</div>
+          <div class="msg agent" data-at="1">That's the third time this week. Want a <code>deploy_to_pi</code> tool so it's one step next time?</div>
+          <div class="approve" data-at="2">
+            <div class="approve-title">Approve new tool <code>deploy_to_pi</code></div>
+            <ul>
+              <li>Runs: <code>bash main.sh</code></li>
+              <li>Can reach: <code>192.168.1.20</code> only</li>
+              <li>Reads: this project, nothing else</li>
+            </ul>
+            <div class="approve-btns"><span class="fake-btn primary" data-press>Approve</span><span class="fake-btn">Deny</span></div>
+          </div>
+          <div class="msg agent done" data-at="3"><span class="tick"><Icon name="check" size={14} /></span> <code>deploy_to_pi</code> ran in 4.2s. Build is live on the Pi.</div>
+        </div>
+        <button class="btn btn-secondary play" type="button" data-demo-play><Icon name="play" size={16} />Play the demo</button>
+      </article>
+
+      <article class="card cell picker">
+        <header class="cell-head"><h3 class="t-h3">Free models first</h3></header>
+        <p class="t-body">Every model shows its price, context size and how much free quota you have left.</p>
+        <div class="mini-list" aria-hidden="true">
+          <div class="row"><span>Llama 3.3 70B</span><span class="free">FREE</span><span class="bars" data-level="3"><i></i><i></i><i></i><i></i></span></div>
+          <div class="row"><span>Qwen3 32B</span><span class="free">FREE</span><span class="bars" data-level="2"><i></i><i></i><i></i><i></i></span></div>
+          <div class="row"><span>qwen3:8b <em>local</em></span><span class="free">FREE</span><span class="bars" data-level="4"><i></i><i></i><i></i><i></i></span></div>
+        </div>
+      </article>
+
+      <article class="card cell keys">
+        <header class="cell-head"><h3 class="t-h3">Keys stay in your keychain</h3></header>
+        <p class="t-body">Stored by your operating system, never in a config file. The app itself only ever shows the last four characters.</p>
+        <div class="keyline" aria-hidden="true"><span class="k-name">Groq</span><code>gsk_…4f2a</code></div>
+      </article>
+
+      <article class="card cell chains">
+        <header class="cell-head">
+          <h3 class="t-h3">Hit a limit, keep going</h3>
+          <span class="chip" data-tint="soon">In development</span>
+        </header>
+        <p class="t-body">Line up free models in a chain. When one runs out of quota, the same turn carries on with the next.</p>
+        <div class="note" aria-hidden="true">Switched to OpenRouter (Groq rate-limited)</div>
+      </article>
+
+      <article class="card cell undo">
+        <header class="cell-head">
+          <h3 class="t-h3">Undo anything it did</h3>
+          <span class="chip" data-tint="soon">In development</span>
+        </header>
+        <p class="t-body">Every change is snapshotted before it's made, even in folders that aren't git repos. <kbd>/undo</kbd> rolls back the last turn.</p>
+      </article>
+
+      <article class="card cell clis">
+        <header class="cell-head"><h3 class="t-h3">Bring your other agents</h3></header>
+        <p class="t-body">Already pay for Claude Code, Codex or Gemini CLI? Route a chat through the official command-line tool. It signs in by itself; LampCode never touches its login.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<script>
+  const demo = document.querySelector<HTMLElement>("[data-demo]");
+  const play = document.querySelector<HTMLButtonElement>("[data-demo-play]");
+  if (demo) {
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const last = 3;
+    let timer = 0;
+    const setStep = (n: number) => (demo.dataset.step = String(n));
+    const run = () => {
+      clearInterval(timer);
+      setStep(0);
+      let n = 0;
+      timer = window.setInterval(() => {
+        n += 1;
+        setStep(n);
+        if (n >= last) clearInterval(timer);
+      }, 1400);
+    };
+    if (reduce) {
+      // Static: show the final frame; the button steps through frames.
+      setStep(last);
+      play?.addEventListener("click", () => {
+        const n = Number(demo.dataset.step);
+        setStep(n >= last ? 0 : n + 1);
+      });
+      if (play) play.lastChild!.textContent = "Next step";
+    } else {
+      const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { run(); io.disconnect(); } }, { threshold: 0.5 });
+      io.observe(demo);
+      play?.addEventListener("click", run);
+      if (play) play.lastChild!.textContent = "Replay";
+    }
+  }
+</script>
+
+<style>
+  .bento { display: grid; gap: var(--s4); grid-template-columns: 1fr; }
+  @media (min-width: 860px) {
+    .bento { grid-template-columns: repeat(12, 1fr); gap: var(--s6); }
+    .tool { grid-column: span 7; grid-row: span 2; }
+    .picker, .keys { grid-column: span 5; }
+    .chains, .undo, .clis { grid-column: span 4; }
+  }
+  .cell { padding: var(--s6); display: flex; flex-direction: column; gap: var(--s3); }
+  .cell-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
+  .cell .t-body { font-size: 15.5px; }
+  .cell code { font-size: 13.5px; color: var(--ink); }
+
+  .demo { margin-top: var(--s3); flex: 1; display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); border-radius: var(--r-md); background: var(--night); border: 1px solid var(--line); min-height: 300px; }
+  .msg { max-width: 85%; padding: 10px 14px; border-radius: var(--r-md); font-size: 15px; }
+  .msg.user { align-self: flex-end; background: var(--surface-3); color: var(--ink); }
+  .msg.agent { align-self: flex-start; color: var(--ink-muted); background: var(--surface-1); border: 1px solid var(--line); }
+  .done { display: flex; gap: 8px; align-items: center; color: var(--ink); }
+  .tick { color: var(--tint-free); display: inline-flex; }
+  .approve { align-self: stretch; border: 1px solid var(--beam); border-radius: var(--r-md); padding: var(--s4); background: color-mix(in srgb, var(--beam) 6%, var(--surface-1)); box-shadow: var(--shadow-pop); }
+  .approve-title { font-weight: 620; color: var(--ink); margin-bottom: var(--s2); }
+  .approve ul { margin: 0 0 var(--s3); padding-left: 18px; color: var(--ink-muted); font-size: 14.5px; }
+  .approve-btns { display: flex; gap: var(--s2); }
+  .fake-btn { padding: 6px 12px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); font-size: 14px; font-weight: 600; color: var(--ink-muted); transition: transform var(--dur-1) var(--ease-out); }
+  .fake-btn.primary { background: var(--beam); color: var(--beam-ink); border-color: transparent; }
+  [data-at] { opacity: 0; transform: translateY(8px); transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out); }
+  [data-step="1"] [data-at="1"],
+  [data-step="2"] [data-at="1"], [data-step="2"] [data-at="2"],
+  [data-step="3"] [data-at] { opacity: 1; transform: none; }
+  [data-step="3"] [data-press] { transform: scale(0.98); opacity: 0.7; }
+  .play { align-self: flex-start; height: 36px; font-size: 14px; }
+
+  .mini-list { display: grid; gap: 6px; margin-top: auto; }
+  .row { display: grid; grid-template-columns: 1fr auto auto; gap: var(--s3); align-items: center; padding: 8px 12px; border-radius: var(--r-sm); background: var(--surface-1); border: 1px solid var(--line); font-size: 14.5px; font-weight: 550; }
+  .row em { font-style: normal; color: var(--tint-local); font-weight: 500; font-size: 13px; margin-left: 4px; }
+  .free { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: var(--r-xs); color: var(--tint-free); background: color-mix(in srgb, var(--tint-free) 14%, transparent); }
+  .bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+  .bars i { width: 3px; border-radius: 1px; background: var(--line-strong); }
+  .bars i:nth-child(1) { height: 5px; } .bars i:nth-child(2) { height: 8px; } .bars i:nth-child(3) { height: 11px; } .bars i:nth-child(4) { height: 14px; }
+  .bars[data-level="2"] i:nth-child(-n+2), .bars[data-level="3"] i:nth-child(-n+3), .bars[data-level="4"] i { background: var(--tint-free); }
+
+  .keyline { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-1); border: 1px solid var(--line); }
+  .k-name { font-weight: 600; font-size: 14.5px; }
+  .note { margin-top: auto; font-size: 14px; color: var(--ink-muted); padding: 8px 12px; border-left: 2px solid var(--beam); background: var(--surface-1); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+</style>
