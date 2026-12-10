@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
 import monaUrl from "../assets/fonts/mona-sans.woff2?url";
+import monoUrl from "../assets/fonts/monaspace-neon-regular.woff2?url";
 import Logo from "../components/Logo.astro";
 import Icon from "../components/Icon.astro";
 import { repoUrl, releasesUrl } from "../lib/release";
@@ -47,6 +48,14 @@ const year = new Date().getFullYear();
           else if (matchMedia("(prefers-color-scheme: light)").matches) d.dataset.theme = "light";
         } catch (e) {}
       })();
+    </script>
+    <script is:inline define:vars={{ monoUrl }}>
+      // Load the code font after everything else, so it never delays the first paint.
+      addEventListener("load", function () {
+        if (!("FontFace" in window)) return;
+        var f = new FontFace("Monaspace Neon", "url(" + monoUrl + ") format('woff2')", { weight: "400", display: "swap" });
+        f.load().then(function (loaded) { document.fonts.add(loaded); }).catch(function () {});
+      });
     </script>
   </head>
   <body>

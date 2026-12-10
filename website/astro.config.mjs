@@ -9,6 +9,6 @@ export default defineConfig({
   output: "static",
   trailingSlash: "ignore",
   integrations: [sitemap()],
-  build: { inlineStylesheets: "auto" },
+  build: { inlineStylesheets: "always" },
   devToolbar: { enabled: false },
 });

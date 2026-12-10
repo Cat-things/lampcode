@@ -349,7 +349,7 @@ User decision (2026-11-20): image and video models "both, staged". Milestone 2.5
 ### Task 9.3: Website tests + audits
 - [x] Playwright: no console errors, zero non-self requests, internal links resolve, download links hit real assets, tabs/toggles keyboard-only, reduced-motion static fallbacks. Screenshots at 1440 and 390, review and fix. (11 tests, all passing 2026-12-10; plus the logo x5 easter egg.)
 - [x] `website/ORIGINALITY.md` section-by-section self-check.
-- [ ] Lighthouse (report 4 scores, target 95+): blocked locally because it needs a new npm package run, which the maintainer has not approved yet. Run it once approved, or in CI.
+- [x] Lighthouse 12.8.2 (2026-12-10), Performance / Accessibility / Best Practices / SEO: desktop 100 / 100 / 100 / 100, mobile 87 / 100 / 100 / 100. Mobile performance is below the 95 target. What's left is the 301 KB Mona Sans variable font on a simulated slow 4G link. Switching to static cuts would barely shrink it (about 60 KB per weight, several needed) and would lose the wide headline axis the design relies on, so it stays. Fixes made: no reveal animation on the hero, CSS inlined, code font switched to the official static Regular (200 KB, was 499 KB) and loaded after `load`.
 - [ ] web-design-guidelines audit: the skill fetches its rules from an unpinned URL (see the skills note below); vendor a pinned copy first, then audit.
 
 ### Milestone 9 rulings (2026-12-10)

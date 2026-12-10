@@ -78,7 +78,7 @@ Banned: anything in the amber/orange family (`#f5a524` and neighbours), rainbow 
 Two families, both SIL OFL, self-hosted as subset WOFF2 from `website/public/fonts/` (latin + latin-ext), `font-display: swap`, preloaded. No CDN.
 
 - **Mona Sans** (variable: `wght` 200-900, `wdth` 75-125): display and body.
-- **Monaspace Neon** (variable `wght`): code, commands, `kbd`, the install one-liner. Nowhere else; no mono for small labels or stats.
+- **Monaspace Neon** (static Regular, loaded after the page load event so it never delays the first paint): code, commands, `kbd`, the install one-liner. Nowhere else; no mono for small labels or stats.
 
 Headlines use the width axis as part of the voice: display sizes are set slightly wide (`wdth` 112) and heavy, body is normal width. That wide-heavy setting is the type signature; don't add italics or colored words inside headlines.
 
@@ -91,7 +91,7 @@ Headlines use the width axis as part of the voice: display sizes are set slightl
 | `body-lg` | 19px / 1.6 | 400 | 100 | 0 | hero lede, section intros |
 | `body` | 16px / 1.65 | 400 | 100 | 0 | default |
 | `small` | 14px / 1.5 | 450 | 100 | 0.005em | captions, footer |
-| `code` | 14.5px / 1.55 | 450 | n/a | 0 | Monaspace Neon |
+| `code` | 14.5px / 1.55 | 400 | n/a | 0 | Monaspace Neon |
 
 Rules: sentence case everywhere (no all-caps labels, no tracked-out eyebrows). Body measure max 68ch; lede max 54ch. Numbers in the stats row use `font-variant-numeric: tabular-nums`.
 

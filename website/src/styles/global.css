@@ -7,12 +7,8 @@
   font-stretch: 75% 125%;
   font-display: swap;
 }
-@font-face {
-  font-family: "Monaspace Neon";
-  src: url("../assets/fonts/monaspace-neon.woff2") format("woff2");
-  font-weight: 200 800;
-  font-display: swap;
-}
+/* Monaspace Neon is registered from Base.astro after the page has loaded: it is
+   only used for code below the fold and must not compete with the headline font. */
 
 :root {
   color-scheme: dark;
@@ -118,7 +114,7 @@ button { font: inherit; color: inherit; }
 .t-lede { font-size: 19px; line-height: 1.6; color: var(--ink-muted); max-width: 54ch; margin: 0; }
 .t-body { color: var(--ink-muted); max-width: 68ch; margin: 0; }
 .t-small { font-size: 14px; line-height: 1.5; font-weight: 450; letter-spacing: 0.005em; color: var(--ink-faint); }
-code, kbd, pre, .t-code { font-family: var(--font-mono); font-size: 14.5px; line-height: 1.55; font-weight: 450; }
+code, kbd, pre, .t-code { font-family: var(--font-mono); font-size: 14.5px; line-height: 1.55; font-weight: 400; }
 
 /* Layout */
 .wrap { max-width: calc(1200px + var(--gutter) * 2); margin: 0 auto; padding: 0 var(--gutter); }
