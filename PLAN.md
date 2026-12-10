@@ -339,16 +339,28 @@ User decision (2026-11-20): image and video models "both, staged". Milestone 2.5
 ## Milestone 9: Website
 
 ### Task 9.1: Design doc first
-- [ ] `website/DESIGN.md`: fonts (self-hosted variable sans, not Inter/Roboto/system; plus a mono), near-black palette with one non-amber accent + category tints, hex + WCAG contrast ratios, 4/8 spacing, radii, shadows, motion tokens (150-400ms eases), reduced-motion fallbacks.
+- [x] `website/DESIGN.md`: fonts (self-hosted variable sans, not Inter/Roboto/system; plus a mono), near-black palette with one non-amber accent + category tints, hex + WCAG contrast ratios, 4/8 spacing, radii, shadows, motion tokens (150-400ms eases), reduced-motion fallbacks.
 
 ### Task 9.2: Build the site (Astro, static, islands only)
-- [ ] Sections: hero (hook + download + version/OS/no-account line + real screenshot), bento features with mini UI previews, vendor marquee, permission-mode tabs, compaction bar, stats count-up, **"what leaves your computer"** animated diagram with toggles (signature section), provider wall from `providers.json` with Free/EU/Local/Router filters, Tool Maker animated demo, comparison table vs categories, FAQ, install one-liner + "read the script first", footer with trademark disclaimer, logo-x5 provider-ception easter egg.
-- [ ] Download links resolved from GitHub Releases API at build time; `public/install.sh` (download AppImage, verify SHA-256 against release checksums, install to `~/.local`).
-- [ ] OG image, meta, sitemap, robots, funny `/privacy`, `/security` from `SECURITY.md`, 404. `.github/workflows/website.yml` → GitHub Pages, domain in config.
+- [x] Sections: hero (hook + download + version/OS/no-account line + real screenshot), bento features with mini UI previews, vendor marquee, permission-mode tabs, compaction bar, stats count-up, **"what leaves your computer"** animated diagram with toggles (signature section), provider wall from `providers.json` with Free/EU/Local/Router filters, Tool Maker animated demo, comparison table vs categories, FAQ, install one-liner + "read the script first", footer with trademark disclaimer, logo-x5 provider-ception easter egg.
+- [x] Download links resolved from GitHub Releases API at build time; `public/install.sh` (download AppImage, verify SHA-256 against release checksums, install to `~/.local`).
+- [x] OG image, meta, sitemap, robots, funny `/privacy`, `/security` from `SECURITY.md`, 404. `.github/workflows/website.yml` → GitHub Pages, domain in config.
 
 ### Task 9.3: Website tests + audits
-- [ ] Playwright: no console errors, zero non-self requests, internal links resolve, download links hit real assets, tabs/toggles keyboard-only, reduced-motion static fallbacks. Screenshots at 1440 and 390, review and fix.
-- [ ] web-design-guidelines audit, Lighthouse (report 4 scores, target 95+), `website/ORIGINALITY.md` section-by-section self-check. **Milestone 9 done.**
+- [x] Playwright: no console errors, zero non-self requests, internal links resolve, download links hit real assets, tabs/toggles keyboard-only, reduced-motion static fallbacks. Screenshots at 1440 and 390, review and fix. (11 tests, all passing 2026-12-10; plus the logo x5 easter egg.)
+- [x] `website/ORIGINALITY.md` section-by-section self-check.
+- [ ] Lighthouse (report 4 scores, target 95+): blocked locally because it needs a new npm package run, which the maintainer has not approved yet. Run it once approved, or in CI.
+- [ ] web-design-guidelines audit: the skill fetches its rules from an unpinned URL (see the skills note below); vendor a pinned copy first, then audit.
+
+### Milestone 9 rulings (2026-12-10)
+- **Built ahead of milestones 3-8**, at the maintainer's request. Features that don't exist yet (Tool Maker, chains, checkpoints, permission modes, compaction) carry an "In development" chip, and the FAQ only describes what ships today.
+- **No release exists yet**, so download buttons fall back to the releases page and "Build from source". The build picks up real assets automatically once a release is published.
+- **Screenshots come from `app/preview/`** (the real UI with fake data), because the spec's "real screenshots at the end of M8" can't exist yet. Retake them after M8.
+- **Fonts ship unmodified:** both Mona Sans and Monaspace have a Reserved Font Name under the OFL, so subsetting them would require renaming. Monaspace is not preloaded.
+- **Logo:** an original lamp-and-cone mark drawn for the site. The app icon is still Tauri's default (orange) and is replaced in M8.
+- **`reference/scoutcode-home.html` was never present**, so the site was written without opening it (see ORIGINALITY.md).
+- **Base path:** served from GitHub Pages at `/lampcode` until a custom domain is set in `website/site.config.mjs`.
+- **Playwright tests** can reuse an installed Chromium via `PW_CHROMIUM`. CI installs the matching browser.
 
 ---
 
@@ -463,6 +475,10 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | tokio features `process`, `io-util` (pulls signal-hook-registry) | 1.x / 1.4.8 | yes, clean | no hits; used to run agent CLIs and kill their process tree |
 | windows-sys (Windows only, features Foundation, JobObjects, Threading) | 0.61.2 | yes, clean | hits are Win32 API names only (bindings, no network code); already in the tree via tauri; Job Object to kill agent CLI process trees |
 | libc (Unix only, direct dependency) | 0.2.191 | yes, clean | already in the tree via tokio; `killpg` for agent CLI process groups |
+| astro (website) | 7.4.13 | yes, watch item | hits are the CLI usage telemetry in `@astrojs/telemetry`; forced off by `website/scripts/astro.mjs` and `ASTRO_TELEMETRY_DISABLED=1` in CI. Nothing reaches the built site (Playwright asserts zero third-party requests) |
+| @astrojs/sitemap (website) | 3.7.6 | yes, clean | |
+| @playwright/test (website, dev only) | 1.65.1 | yes, clean | |
+| Mona Sans / Monaspace Neon fonts (website) | 2.0.27 / 1.400 | n/a (font files) | SIL OFL, self-hosted unmodified, licenses in `website/public/fonts/` |
 | chrono (no default features) | 0.4.45 | yes, clean | |
 | uuid (v4) | 1.29.3 | yes, clean | |
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |
