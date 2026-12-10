@@ -48,6 +48,14 @@ aws-lc-rs = "1.19.0"
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 
 
+# Keep debug builds small: line tables still give usable backtraces,
+# and dependencies skip debug info entirely.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
