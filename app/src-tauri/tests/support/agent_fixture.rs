@@ -11,7 +11,16 @@ fn exe_name(base: &str) -> String {
 }
 
 /// Path of the built `mock_agent_cli` example, building it if `cargo test` did not.
+///
+/// Built at most once per test process: when several test threads ran `cargo build` at the
+/// same time, cargo replaced the output file (delete, then link) while another thread was
+/// copying it, and the copy failed with "not found".
 pub fn mock_binary() -> PathBuf {
+    static BIN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    BIN.get_or_init(build_mock).clone()
+}
+
+fn build_mock() -> PathBuf {
     let me = std::env::current_exe().unwrap();
     let examples = me.parent().unwrap().parent().unwrap().join("examples");
     let bin = examples.join(exe_name("mock_agent_cli"));
