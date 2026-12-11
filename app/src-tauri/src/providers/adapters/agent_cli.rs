@@ -190,6 +190,20 @@ pub const SPECS: &[CliSpec] = &[
         docs_url: "https://aider.chat/docs/scripting.html",
         auth_env: &["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"],
     },
+    CliSpec {
+        id: "strix",
+        name: "Strix (security scan)",
+        binary: "strix",
+        // A headless pentest of the project folder (the CLI runs there), steered by the chat
+        // message as the scan instruction. `-n` is the documented headless flag, `quick` the
+        // shortest scan mode; Strix needs Docker running and its own model settings.
+        oneshot: Some(OneShot {
+            args: &["-n", "--scan-mode", "quick", "--target", ".", "--instruction-file"],
+            delivery: Delivery::File,
+        }),
+        docs_url: "https://github.com/Cat-things/strix/blob/main/AGENTS.md",
+        auth_env: &["LLM_API_KEY"],
+    },
 ];
 
 pub fn spec(id: &str) -> Option<&'static CliSpec> {
@@ -1109,11 +1123,20 @@ mod tests {
             assert!(s.docs_url.starts_with("https://"), "{}", s.id);
         }
         let wanted = [
-            "claude", "codex", "gemini", "opencode", "kilo", "qwen", "crush", "aider",
+            "claude", "codex", "gemini", "opencode", "kilo", "qwen", "crush", "aider", "strix",
         ];
         for w in wanted {
             assert!(spec(w).is_some(), "{w}");
         }
+    }
+
+    #[test]
+    fn strix_scans_the_project_headless_with_a_private_instruction_file() {
+        let o = spec("strix").unwrap().oneshot.as_ref().unwrap();
+        assert_eq!(o.delivery, Delivery::File);
+        assert_eq!(o.args.first(), Some(&"-n"));
+        assert_eq!(o.args.last(), Some(&"--instruction-file"));
+        assert!(o.args.windows(2).any(|w| w == ["--target", "."]));
     }
 
     #[test]
