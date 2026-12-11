@@ -51,7 +51,7 @@ async fn plain_chat_against_mock_streams_and_persists() {
         model_id: "m-1".into(),
     };
     let session = db.create_session(None, None).await.unwrap();
-    let provider = adapters::build(endpoint(&server));
+    let provider = adapters::build(endpoint(&server)).unwrap();
     let events = Mutex::new(Vec::new());
     let emit = |e: SessionEvent| events.lock().unwrap().push(e);
 
@@ -64,6 +64,7 @@ async fn plain_chat_against_mock_streams_and_persists() {
             user_text: "say hello".into(),
             prices: Some((2.0, 10.0)),
             cancel: CancellationToken::new(),
+            secret: None,
         },
         &emit,
     )
@@ -105,6 +106,7 @@ async fn plain_chat_against_mock_streams_and_persists() {
             user_text: "again".into(),
             prices: None,
             cancel: CancellationToken::new(),
+            secret: None,
         },
         &emit,
     )
@@ -130,7 +132,7 @@ async fn failed_turn_keeps_partial_text_marked_as_error() {
     ]));
     let db = Db::open_in_memory().await.unwrap();
     let session = db.create_session(None, None).await.unwrap();
-    let provider = adapters::build(endpoint(&server));
+    let provider = adapters::build(endpoint(&server)).unwrap();
     let err = run_turn(
         TurnInput {
             db: &db,
@@ -143,6 +145,7 @@ async fn failed_turn_keeps_partial_text_marked_as_error() {
             user_text: "go".into(),
             prices: None,
             cancel: CancellationToken::new(),
+            secret: None,
         },
         &|_| {},
     )
@@ -152,4 +155,44 @@ async fn failed_turn_keeps_partial_text_marked_as_error() {
     let stored = db.messages(&session.id).await.unwrap();
     assert_eq!(stored[1].content, "half");
     assert!(stored[1].error.is_some());
+}
+
+#[tokio::test]
+async fn a_key_echoed_back_in_an_error_is_scrubbed_from_the_turn_error() {
+    let server = MockServer::start().await;
+    // Not key-shaped, so only the exact-value scrub can catch it.
+    server.push(Reply::Status {
+        status: 500,
+        headers: vec![],
+        body: "upstream said: bad credential test-key-not-real".into(),
+    });
+    let db = Db::open_in_memory().await.unwrap();
+    let session = db.create_session(None, None).await.unwrap();
+    let provider = adapters::build(endpoint(&server)).unwrap();
+    let events = Mutex::new(Vec::new());
+    let err = run_turn(
+        TurnInput {
+            db: &db,
+            provider: provider.as_ref(),
+            model: ModelRef {
+                provider_id: "mock".into(),
+                model_id: "m".into(),
+            },
+            session_id: &session.id,
+            user_text: "go".into(),
+            prices: None,
+            cancel: CancellationToken::new(),
+            secret: Some(SecretString::from("test-key-not-real")),
+        },
+        &|e| events.lock().unwrap().push(e),
+    )
+    .await
+    .unwrap_err();
+    assert!(!err.contains("test-key-not-real"), "{err}");
+    assert!(err.contains("500"), "{err}");
+    for e in events.lock().unwrap().iter() {
+        if let SessionEvent::Error { message, .. } = e {
+            assert!(!message.contains("test-key-not-real"), "{message}");
+        }
+    }
 }

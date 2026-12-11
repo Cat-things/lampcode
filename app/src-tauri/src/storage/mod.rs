@@ -5,4 +5,4 @@ pub mod sessions;
 pub mod settings;
 
 pub use db::{Db, StorageError};
-pub use settings::{ModelRef, Settings, Theme, UpdateCheck};
+pub use settings::{ModelRef, Settings, SettingsEdit, Theme, UpdateCheck};

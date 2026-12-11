@@ -1,0 +1,17 @@
+{
+  "id": "portkey",
+  "name": "Portkey",
+  "icon": "portkey",
+  "protocol": "openai_chat",
+  "base_url": "https://api.portkey.ai/v1",
+  "key_env": "PORTKEY_API_KEY",
+  "docs_url": "https://portkey.ai/docs/api-reference/inference-api/authentication",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The base URL comes from the Portkey inference API introduction and the key is sent in the x-portkey-api-key header (not Authorization), as in the docs cURL example; $PORTKEY_API_KEY is the variable the example uses. Upstream selection: the Portkey universal API docs (https://portkey.ai/docs/product/ai-gateway/universal-api) route by the model string, for example @anthropic-provider/claude-sonnet-4-5-20250514, where the part before the slash is a provider slug from your Portkey Model Catalog. The x-portkey-provider header appears there only in custom-host examples, so this preset does not send it; type model ids as @provider-slug/model. Saved configs (x-portkey-config) are a separate routing option and are not sent. The pages checked do not document a free tier, a signup URL or a /models endpoint.",
+  "region": "Unknown",
+  "tags": ["router"],
+  "quirks": {
+    "auth_header": "x-portkey-api-key"
+  }
+}

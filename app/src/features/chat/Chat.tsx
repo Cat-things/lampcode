@@ -3,6 +3,7 @@ import { commands, type ModelRef } from "../../ipc/bindings";
 import { useAppData } from "../../state/AppData";
 import { Composer } from "./Composer";
 import { Message, StreamingMessage } from "./Message";
+import { ProviderCeptionCard } from "./ProviderCeptionCard";
 import { ThinkingLine } from "./ThinkingLine";
 import { useChat } from "./useChat";
 
@@ -10,7 +11,7 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
   const { sessions, projects, providers, defaultModel, setView, reloadSessions } = useAppData();
   const session = sessions.find((s) => s.id === sessionId);
   const project = projects.find((p) => p.id === (session?.projectId ?? projectId));
-  const { messages, streaming, busy, error, send, cancel } = useChat(sessionId);
+  const { messages, streaming, busy, error, ception, send, cancel } = useChat(sessionId);
   const [model, setModel] = useState<ModelRef | null>(session?.model ?? defaultModel);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -58,6 +59,7 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
           {streaming && (streaming.text || streaming.reasoning) && (
             <StreamingMessage text={streaming.text} reasoning={streaming.reasoning} model={streaming.model} usage={streaming.usage} />
           )}
+          {ception && <ProviderCeptionCard kind={ception.kind} hops={ception.hops} />}
           {error && !messages.some((m) => m.error === error) && (
             <p role="alert" className="rounded-md border border-danger/40 px-3 py-2 text-danger">
               {error}

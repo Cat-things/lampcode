@@ -1,0 +1,19 @@
+{
+  "id": "ark",
+  "name": "ByteDance Ark (Doubao)",
+  "icon": "bytedance",
+  "protocol": "openai_chat",
+  "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+  "key_env": "ARK_API_KEY",
+  "signup_url": "https://ark.volcengine.com/region:cn-beijing/apiKey",
+  "docs_url": "https://docs.volcengine.com/docs/82379/1399008",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked do not state a free quota. Volcengine (mainland China) endpoint; models must be activated in the console before use. The model field is a Model ID (for example doubao-seed-...). The international BytePlus ModelArk endpoint could not be confirmed from official pages and is not offered.",
+  "region": "CN",
+  "tags": [],
+  "catalog_id": "volcengine",
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

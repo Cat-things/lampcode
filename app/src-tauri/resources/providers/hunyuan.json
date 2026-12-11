@@ -1,0 +1,27 @@
+{
+  "id": "hunyuan",
+  "name": "Tencent Hunyuan (TokenHub)",
+  "icon": "tencent",
+  "protocol": "openai_chat",
+  "base_url": "https://tokenhub-intl.tencentcloudmaas.com/v1",
+  "key_env": "HUNYUAN_API_KEY",
+  "signup_url": "https://www.tencentcloud.com/document/product/1300/78949",
+  "docs_url": "https://www.tencentcloud.com/document/product/1300/80632",
+  "checked": "2026-11-20",
+  "free_tier": "trial_credits",
+  "free_tier_note": "Tencent documents a New User Free Trial Package; the amount is not stated in the pages checked. Hunyuan is migrating to TokenHub, which is the endpoint used here. Models must be activated in the console before use (otherwise HTTP 402). Keys do not work across the Singapore and Guangzhou sites. HUNYUAN_API_KEY is the name used by the older Hunyuan examples; TokenHub documents no env var. TokenHub also offers an Anthropic Messages path, but the docs checked do not describe caching or thinking there.",
+  "region": "Singapore",
+  "tags": [],
+  "variants": [
+    {
+      "id": "cn",
+      "name": "Mainland China (Guangzhou)",
+      "base_url": "https://tokenhub.tencentcloudmaas.com/v1",
+      "region": "CN"
+    }
+  ],
+  "catalog_id": "tencent-tokenhub",
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "lmstudio",
+  "name": "LM Studio",
+  "icon": "lmstudio",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:1234/v1",
+  "key_required": false,
+  "docs_url": "https://lmstudio.ai/docs/developer/openai-compat",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "LM Studio's OpenAI-compatible docs use http://localhost:1234/v1 (port 1234). Authentication is off by default and can be enabled under Developers > Server Settings; if you enable it, save the token with Add key (optional). The docs do not call 1234 the default, so change the base URL if you changed the server port.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

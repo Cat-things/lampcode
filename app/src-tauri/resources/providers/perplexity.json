@@ -1,0 +1,15 @@
+{
+  "id": "perplexity",
+  "name": "Perplexity Orchestrator",
+  "icon": "perplexity",
+  "protocol": "openai_chat",
+  "base_url": "https://api.perplexity.ai/orchestrator/v1",
+  "key_env": "PERPLEXITY_API_KEY",
+  "signup_url": "https://console.perplexity.ai/project/keys",
+  "docs_url": "https://docs.perplexity.ai/getting-started/quickstart",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked state no free tier; they mention only sign-up credit and say to buy API credits before calling the API. Uses the Orchestrator API (Chat Completions format); features depend on the model. Sonar Chat Completions support ended on September 27, 2026 per the Sonar page, and the Agent API at /v1 uses the OpenAI Responses format, which this preset does not use.",
+  "region": "Unknown",
+  "tags": []
+}

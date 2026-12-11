@@ -1,0 +1,18 @@
+{
+  "id": "edenai",
+  "name": "Eden AI",
+  "icon": "edenai",
+  "protocol": "openai_chat",
+  "base_url": "https://api.edenai.run/v3",
+  "key_env": "EDENAI_API_KEY",
+  "signup_url": "https://app.edenai.run/",
+  "docs_url": "https://www.edenai.co/docs/v3/llms/chat-completions",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Pay per use with no minimum commitment; the docs checked state no free credits. Chat completions are POST /v3/chat/completions with a bearer key and model ids like openai/gpt-latest or anthropic/claude-sonnet-latest. Streaming over SSE is documented; the chat page does not document a tools parameter, so tool calling is unconfirmed. Older Eden AI pages show a /v3/llm path; the current docs and OpenAPI spec use /v3. The env var name is ours; the docs name none.",
+  "region": "Unknown",
+  "tags": ["router"],
+  "quirks": {
+    "model_id": { "vendor_prefix": true }
+  }
+}

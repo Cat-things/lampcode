@@ -1,0 +1,15 @@
+{
+  "id": "sambanova",
+  "name": "SambaNova Cloud",
+  "icon": "sambanova",
+  "protocol": "openai_chat",
+  "base_url": "https://api.sambanova.ai/v1",
+  "key_env": "SAMBANOVA_API_KEY",
+  "signup_url": "https://cloud.sambanova.ai/apis",
+  "docs_url": "https://docs.sambanova.ai/",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "sambanova"
+}

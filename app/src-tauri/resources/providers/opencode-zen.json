@@ -1,0 +1,16 @@
+{
+  "id": "opencode-zen",
+  "name": "OpenCode Zen",
+  "icon": "opencode",
+  "protocol": "openai_chat",
+  "base_url": "https://opencode.ai/inference/openai/v1",
+  "key_env": "OPENCODE_API_KEY",
+  "signup_url": "https://opencode.ai/console",
+  "docs_url": "https://opencode.ai/docs/zen/",
+  "checked": "2026-11-20",
+  "free_tier": "none",
+  "free_tier_note": "Pay-as-you-go: add credits in the OpenCode Console (a 4.6% + $0.31 processing fee applies to each credit purchase). The docs page is titled Console models and calls the service OpenCode Console; this preset keeps the Zen name from the spec. The docs list https://opencode.ai/inference/openai/v1/chat/completions as the endpoint for the Qwen3.8 Max, DeepSeek, MiniMax, GLM, Kimi and Mistral Large 4 models and the free models; GPT, Grok and Muse models are listed on a /responses endpoint and Claude models on a /messages endpoint, so those may not work here. The documented model list is https://opencode.ai/inference/v1/models (not under this base URL), so the model list may not load. The env var name appears only in the docs curl examples. Some providers retain data (OpenAI and Anthropic 30 days, Google up to 55 days, xAI 30 days) and some free models have their own retention or training terms.",
+  "warning": "OpenCode docs: \"Free-tier chat models require OpenCode; use paid models or Go from other clients.\" Free models are not usable from LampCode, so only paid models apply. Page: https://opencode.ai/docs/zen/",
+  "region": "Unknown",
+  "tags": ["router"]
+}

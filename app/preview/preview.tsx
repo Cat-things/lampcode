@@ -6,6 +6,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "../src/App";
 import "../src/styles.css";
+import type { SettingsEdit_Deserialize as SettingsEdit, Settings_Serialize as Settings } from "../src/ipc/bindings";
+import { applyEdit, applyPatch, applyRemoteOptin } from "../src/settings/edits";
 import { DEFAULT_SETTINGS } from "../src/test/ipc";
 import { model, provider } from "../src/test/fixtures";
 
@@ -24,6 +26,7 @@ const models: Record<string, ReturnType<typeof model>[]> = {
   openrouter: [
     model("openrouter", "deepseek/deepseek-v4-flash:free", { name: "DeepSeek V4 Flash (free)", free: true, priceIn: 0, priceOut: 0, context: 163840 }),
     model("openrouter", "anthropic/claude-sonnet-5-5", { name: "Claude Sonnet 5.5", priceIn: 3, priceOut: 15, context: 1_000_000, vision: true }),
+    model("openrouter", "google/gemini-3-pro-image", { name: "Gemini 3 Pro Image", priceIn: 2, priceOut: 12, outputModalities: ["text", "image"] }),
     model("openrouter", "some/new-model", { name: "some/new-model", pricingKnown: false, priceIn: null, priceOut: null, context: null, tools: null }),
   ],
   ollama: [model("ollama", "qwen3:8b", { name: "qwen3:8b", free: true, priceIn: 0, priceOut: 0, context: 40960 })],
@@ -51,16 +54,23 @@ const messages = [
     createdAt: now,
   },
 ];
-let settings = { ...DEFAULT_SETTINGS, lastModel: { providerId: "groq", modelId: "llama-3.3-70b-versatile" } };
+let settings: Settings = { ...DEFAULT_SETTINGS, lastModel: { providerId: "groq", modelId: "llama-3.3-70b-versatile" } };
 
 mockIPC((cmd, args) => {
   const a = (args ?? {}) as Record<string, unknown>;
   switch (cmd) {
     case "settings_get":
       return settings;
-    case "settings_set":
-      settings = a.settings as typeof settings;
-      return null;
+    // The same commands the app uses to save settings, applied like the backend applies them.
+    case "settings_patch":
+      settings = applyPatch(settings, JSON.parse(a.patch as string));
+      return settings;
+    case "settings_edit":
+      settings = applyEdit(settings, a.edit as SettingsEdit);
+      return settings;
+    case "remote_optin_set":
+      settings = applyRemoteOptin(settings, a.providerId as string, (a.host as string | null) ?? null);
+      return settings;
     case "providers_list":
       return { providers, warnings: [], ageLocked: false };
     case "models_list":

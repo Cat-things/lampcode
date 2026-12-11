@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelEntry_Serialize as ModelEntry } from "../../ipc/bindings";
-import { filterModels, modelKey, sortModels } from "./sortModels";
+import { filterModels, isTextModel, mediaOutputs, modelKey, sortModels } from "./sortModels";
 
 function m(id: string, over: Partial<ModelEntry> = {}): ModelEntry {
   return {
@@ -17,6 +17,7 @@ function m(id: string, over: Partial<ModelEntry> = {}): ModelEntry {
     reasoning: false,
     released: "2025-01-01",
     live: true,
+    outputModalities: null,
     ...over,
   };
 }
@@ -73,5 +74,32 @@ describe("model picker filtering", () => {
 
   it("provider filter", () => {
     expect(ids(filterModels(list, { query: "", freeOnly: false, providers: ["q"] }))).toEqual(["cheap"]);
+  });
+});
+
+describe("output modalities", () => {
+  const media = [
+    m("chat", { outputModalities: ["text"] }),
+    m("unknown"),
+    m("img", { outputModalities: ["image"] }),
+    m("vid", { outputModalities: ["video"] }),
+    m("both", { outputModalities: ["text", "image"] }),
+    m("tts", { outputModalities: ["audio"] }),
+  ];
+
+  it("a model is a text model unless its known output has no text", () => {
+    expect(media.filter(isTextModel).map((x) => x.id)).toEqual(["chat", "unknown", "both"]);
+  });
+
+  it("lists the image and video outputs for badges", () => {
+    expect(mediaOutputs(media[2])).toEqual(["image"]);
+    expect(mediaOutputs(media[4])).toEqual(["image"]);
+    expect(mediaOutputs(media[5])).toEqual([]);
+    expect(mediaOutputs(media[1])).toEqual([]);
+  });
+
+  it("hides models that can not chat unless the Image/Video filter is on, which shows only media models", () => {
+    expect(ids(filterModels(media, { query: "", freeOnly: false, providers: [] }))).toEqual(["chat", "unknown", "both"]);
+    expect(ids(filterModels(media, { query: "", freeOnly: false, providers: [], media: true }))).toEqual(["img", "vid", "both"]);
   });
 });

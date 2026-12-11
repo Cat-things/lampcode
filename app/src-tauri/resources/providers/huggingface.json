@@ -1,0 +1,18 @@
+{
+  "id": "huggingface",
+  "name": "Hugging Face Inference Providers",
+  "icon": "huggingface",
+  "protocol": "openai_chat",
+  "base_url": "https://router.huggingface.co/v1",
+  "key_env": "HF_TOKEN",
+  "signup_url": "https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained",
+  "docs_url": "https://huggingface.co/docs/inference-providers/index",
+  "checked": "2026-11-20",
+  "free_tier": "none",
+  "free_tier_note": "Free users get no monthly credits and must purchase credits; PRO gets $2.00 and Team or Enterprise $2.00 per seat per month (pricing page). Requests are routed to a provider serving the model; append :fastest, :cheapest or :provider to the model id to steer routing. Use a fine-grained token with the Make calls to Inference Providers permission.",
+  "region": "Unknown",
+  "tags": [
+    "router"
+  ],
+  "catalog_id": "huggingface"
+}

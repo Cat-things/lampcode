@@ -1,0 +1,27 @@
+{
+  "id": "moonshot",
+  "name": "Moonshot AI (Kimi)",
+  "icon": "moonshot",
+  "protocol": "openai_chat",
+  "base_url": "https://api.moonshot.ai/v1",
+  "key_env": "MOONSHOT_API_KEY",
+  "signup_url": "https://platform.kimi.ai/console/api-keys",
+  "docs_url": "https://platform.kimi.ai/docs/guide/agent-support",
+  "checked": "2026-11-20",
+  "free_tier": "none",
+  "free_tier_note": "A minimum recharge of $1 is required to use the API; a $5 voucher is granted once cumulative recharge reaches $5. The OpenAI-compatible endpoint is used on purpose: Moonshot also documents an Anthropic-compatible endpoint (https://api.moonshot.ai/anthropic, https://api.moonshot.cn/anthropic in mainland), but its thinking parameters (reasoning_effort) are documented only for the OpenAI endpoint. International and mainland accounts and keys are separate.",
+  "region": "Unknown",
+  "tags": [],
+  "variants": [
+    {
+      "id": "cn",
+      "name": "Mainland China (platform.kimi.com)",
+      "base_url": "https://api.moonshot.cn/v1",
+      "region": "CN"
+    }
+  ],
+  "catalog_id": "moonshotai",
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

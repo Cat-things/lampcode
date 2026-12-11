@@ -1,0 +1,18 @@
+{
+  "id": "zenmux",
+  "name": "ZenMux",
+  "icon": "zenmux",
+  "protocol": "openai_chat",
+  "base_url": "https://zenmux.ai/api/v1",
+  "key_env": "ZENMUX_API_KEY",
+  "signup_url": "https://zenmux.ai/platform/pay-as-you-go",
+  "docs_url": "https://zenmux.ai/docs/guide/quickstart",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Pay As You Go API keys are created after topping up a prepaid balance (account sign-in at https://zenmux.ai/login); the Builder Plan starts at $20/month. The quickstart mentions no free models or credits. Model ids use provider/model-name, for example google/gemini-3.1-pro-preview. The quickstart curl examples read ZENMUX_API_KEY.",
+  "region": "Unknown",
+  "tags": ["router"],
+  "quirks": {
+    "model_id": { "vendor_prefix": true }
+  }
+}

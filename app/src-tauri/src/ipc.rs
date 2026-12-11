@@ -2,14 +2,23 @@
 //! registered here; `app/src/ipc/bindings.ts` is generated from this builder
 //! and must never be edited by hand.
 
-use crate::agent::{SessionEvent, TurnInput, run_turn};
+use crate::agent::{SessionEvent, TurnInput, record_refused, run_turn};
+use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
+use crate::providers::add_server::{self, AddServerInput, AddedServer};
 use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
+use crate::providers::chain::{self, Chain, ChainContext};
+use crate::providers::detect::DetectState;
+use crate::providers::health::{self, HealthResult};
 use crate::providers::hub::{Hub, KeyState, ProviderView};
-use crate::providers::{ProviderError, RateLimitInfo, adapters};
+use crate::providers::packs::{self, ImportPreview};
+use crate::providers::preset::Preset;
+use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, WizardSaveInput};
+use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
+use crate::storage::db::set_remote_optin;
 use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage};
-use crate::storage::{Db, ModelRef, Settings};
+use crate::storage::{Db, ModelRef, Settings, SettingsEdit};
 use age::secrecy::SecretString;
 use serde::Serialize;
 use specta::Type;
@@ -26,9 +35,64 @@ pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
 pub const KEYCHAIN_SERVICE: &str = "LampCode";
 const KEYCHAIN_SELFTEST_SERVICE: &str = "LampCode-selftest";
 
-/// Running turns, so they can be cancelled.
+/// Running turns, so they can be cancelled. Each entry carries a registration number so a turn's
+/// guard only ever removes its own entry.
 #[derive(Default)]
-pub struct Turns(Mutex<HashMap<String, CancellationToken>>);
+pub struct Turns(Mutex<HashMap<String, (u64, CancellationToken)>>);
+
+/// Removes a turn's registration when dropped, so every way out of `chat_send` (an error, an
+/// early return, a panic) unblocks the chat.
+struct TurnGuard<'a> {
+    turns: &'a Turns,
+    session_id: String,
+    id: u64,
+}
+
+impl Drop for TurnGuard<'_> {
+    fn drop(&mut self) {
+        let mut map = self.turns.0.lock().unwrap_or_else(|e| e.into_inner());
+        if map.get(&self.session_id).is_some_and(|(id, _)| *id == self.id) {
+            map.remove(&self.session_id);
+        }
+    }
+}
+
+/// Register a turn for `session_id` (one per chat) and remember the model as the last used.
+/// The registration is undone when the returned guard drops, including when this fails.
+async fn begin_turn<'a>(
+    turns: &'a Turns,
+    db: &Db,
+    session_id: &str,
+    model: &ModelRef,
+) -> Result<(TurnGuard<'a>, CancellationToken), String> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let cancel = CancellationToken::new();
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    {
+        let mut map = turns.0.lock().unwrap();
+        if map.contains_key(session_id) {
+            return Err("A reply is still running in this chat.".into());
+        }
+        map.insert(session_id.to_string(), (id, cancel.clone()));
+    }
+    let guard = TurnGuard {
+        turns,
+        session_id: session_id.to_string(),
+        id,
+    };
+    // An unchanged model writes nothing: update_settings skips no-op writes.
+    db.update_settings(|settings| {
+        settings.last_model = Some(model.clone());
+        Ok(())
+    })
+    .await?;
+    Ok((guard, cancel))
+}
+
+/// Packs from a file the user picked, validated and waiting for their confirmation. Held here so
+/// the frontend confirms by id and never hands the backend pack contents to write.
+#[derive(Default)]
+pub struct PendingImport(Mutex<Vec<Preset>>);
 
 fn ui_err(e: impl std::fmt::Display) -> String {
     crate::security::redact(&e.to_string()).into_owned()
@@ -36,6 +100,17 @@ fn ui_err(e: impl std::fmt::Display) -> String {
 
 fn provider_err(e: ProviderError) -> String {
     e.display_redacted()
+}
+
+/// The provider's stored key, used only to scrub it from error text: a server that echoes the
+/// key back in a shape the redactor does not know is still cleaned.
+fn provider_secret(keys: &KeyStore, provider_id: &str) -> Option<SecretString> {
+    keys.get(provider_id).ok().flatten()
+}
+
+fn scrubbed_err(e: ProviderError, secret: Option<&SecretString>) -> String {
+    use age::secrecy::ExposeSecret;
+    e.display_scrubbed(secret.map(|k| k.expose_secret()))
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -58,9 +133,20 @@ fn app_info<R: Runtime>(app: AppHandle<R>) -> Result<AppInfo, String> {
     })
 }
 
-async fn refresh_allowlist(hub: &Hub, keys: &KeyStore, db: &Db) {
-    let disabled = db.settings().await.map(|s| s.disabled_providers).unwrap_or_default();
-    hub.refresh_allowlist(keys, &disabled);
+/// Recompute the allowlist from stored settings (after a key change). Read under the settings
+/// lock, so it can not replace a newer writer's hub state with an older snapshot. A failed read
+/// is an error: falling back to defaults would re-enable providers the user disabled.
+async fn refresh_allowlist(hub: &Hub, keys: &KeyStore, db: &Db) -> Result<(), String> {
+    db.with_settings(|s| apply_to_hub(hub, keys, s)).await.map_err(ui_err)
+}
+
+/// Push saved settings into the hub (params, consent, variants, allowlist). Call it only under
+/// the settings lock (`update_settings_then`, `with_settings`), so applies happen in write order.
+fn apply_to_hub(hub: &Hub, keys: &KeyStore, settings: &Settings) {
+    hub.set_params(settings.provider_params.clone());
+    hub.set_enabled_keyless(settings.remote_optin.clone());
+    hub.set_variants(settings.provider_variant.clone());
+    hub.refresh_allowlist(keys, &settings.disabled_providers);
 }
 
 // ---- keys ----
@@ -80,7 +166,7 @@ async fn key_set(
         return Err("The key is empty.".into());
     }
     keys.set(&provider_id, SecretString::from(key)).map_err(ui_err)?;
-    refresh_allowlist(&hub, &keys, &db).await;
+    refresh_allowlist(&hub, &keys, &db).await?;
     Ok(())
 }
 
@@ -93,7 +179,7 @@ async fn key_delete(
     provider_id: String,
 ) -> Result<(), String> {
     keys.delete(&provider_id).map_err(ui_err)?;
-    refresh_allowlist(&hub, &keys, &db).await;
+    refresh_allowlist(&hub, &keys, &db).await?;
     Ok(())
 }
 
@@ -121,7 +207,7 @@ async fn age_unlock(
         // Fail fast on a wrong passphrase instead of on the next key lookup.
         keys.age().get("__probe__").map_err(ui_err)?;
     }
-    refresh_allowlist(&hub, &keys, &db).await;
+    refresh_allowlist(&hub, &keys, &db).await?;
     Ok(())
 }
 
@@ -139,17 +225,91 @@ async fn settings_get(db: State<'_, Db>) -> Result<Settings, String> {
     db.settings().await.map_err(ui_err)
 }
 
+/// Change some settings: `patch` is a JSON object with only the keys to change (camelCase, as in
+/// `Settings`). Applied under the settings lock to what is stored now, so a window holding an
+/// older copy cannot overwrite what backend commands wrote. Backend-owned and per-entry keys are
+/// ignored here (see `settings_edit` and `remote_optin_set`). Returns the settings now in force.
 #[tauri::command]
 #[specta::specta]
-async fn settings_set(
+async fn settings_patch(
     db: State<'_, Db>,
     hub: State<'_, Hub>,
     keys: State<'_, KeyStore>,
-    settings: Settings,
-) -> Result<(), String> {
-    db.set_settings(&settings).await.map_err(ui_err)?;
-    hub.refresh_allowlist(&keys, &settings.disabled_providers);
-    Ok(())
+    patch: String,
+) -> Result<Settings, String> {
+    db.patch_settings_then(&patch, |s| apply_to_hub(&hub, &keys, s)).await
+}
+
+/// Change one entry of a per-provider or per-model setting (variant, param, disabled, favorite),
+/// leaving every other entry as stored. Returns the settings now in force.
+#[tauri::command]
+#[specta::specta]
+async fn settings_edit(
+    db: State<'_, Db>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    edit: SettingsEdit,
+) -> Result<Settings, String> {
+    db.update_settings_then(
+        |s| {
+            edit.apply(s);
+            Ok(s.clone())
+        },
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await
+}
+
+/// Allow (`host` set) or block (`None`) one keyless remote provider. Only that provider's consent
+/// entry changes, so consent another command stored meanwhile is kept. Returns the settings now
+/// in force.
+#[tauri::command]
+#[specta::specta]
+async fn remote_optin_set(
+    db: State<'_, Db>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    provider_id: String,
+    host: Option<String>,
+) -> Result<Settings, String> {
+    if hub.preset(&provider_id).is_none() {
+        return Err("unknown provider".into());
+    }
+    db.update_settings_then(
+        |s| {
+            // Consent is stored for the host the hub resolves now, never for a host the caller
+            // names: the argument only has to agree with it, so a stale window cannot consent
+            // for an endpoint the user is no longer looking at.
+            let host = consent_host_for(&hub, &provider_id, host.as_deref())?;
+            set_remote_optin(s, &provider_id, host);
+            Ok(s.clone())
+        },
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await
+}
+
+/// The host to store consent for: `None` when the caller blocks, else the hub's resolved host
+/// for the provider, which the caller's host must match.
+fn consent_host_for(hub: &Hub, provider_id: &str, asked: Option<&str>) -> Result<Option<String>, String> {
+    let Some(asked) = asked else {
+        return Ok(None);
+    };
+    let actual = hub
+        .consent_host(provider_id)
+        .ok_or("This provider does not need permission to contact a remote host.")?;
+    if !asked.trim().eq_ignore_ascii_case(&actual) {
+        return Err("This provider's endpoint changed. Reload the page and try again.".into());
+    }
+    Ok(Some(actual))
+}
+
+/// True once after stored settings could not be read and were reset to defaults (a copy of the
+/// original is kept in the database).
+#[tauri::command]
+#[specta::specta]
+async fn settings_reset_notice(db: State<'_, Db>) -> Result<bool, String> {
+    db.take_settings_reset_notice().await.map_err(ui_err)
 }
 
 // ---- providers and models ----
@@ -170,7 +330,14 @@ async fn providers_list(
     keys: State<'_, KeyStore>,
     db: State<'_, Db>,
 ) -> Result<ProvidersState, String> {
-    let disabled = db.settings().await.map_err(ui_err)?.disabled_providers;
+    let disabled = db
+        .with_settings(|s| {
+            hub.set_enabled_keyless(s.remote_optin.clone());
+            hub.set_variants(s.provider_variant.clone());
+            s.disabled_providers.clone()
+        })
+        .await
+        .map_err(ui_err)?;
     let providers = hub.views(&keys, &disabled);
     let age_locked = providers.iter().any(|p| matches!(p.key, KeyState::Locked));
     Ok(ProvidersState {
@@ -196,8 +363,10 @@ async fn models_refresh(
     keys: State<'_, KeyStore>,
     provider_id: String,
 ) -> Result<Vec<ModelEntry>, String> {
-    let provider = hub.provider(&provider_id, &keys).map_err(provider_err)?;
-    let live = provider.list_models().await.map_err(provider_err)?;
+    let secret = provider_secret(&keys, &provider_id);
+    let scrub = |e: ProviderError| scrubbed_err(e, secret.as_ref());
+    let provider = hub.provider(&provider_id, &keys).map_err(scrub)?;
+    let live = provider.list_models().await.map_err(scrub)?;
     hub.catalog.set_live(&provider_id, live);
     let preset = hub.preset(&provider_id).ok_or("unknown provider")?;
     Ok(hub.catalog.models(&preset))
@@ -285,6 +454,248 @@ fn network_status(hub: State<'_, Hub>) -> NetworkStatus {
     }
 }
 
+// ---- local server detection and "Add server" ----
+
+/// What the last local scan found. `scanning` is true while one runs.
+#[tauri::command]
+#[specta::specta]
+fn detect_list(hub: State<'_, Hub>) -> DetectState {
+    hub.detect_state()
+}
+
+/// Manual rescan of 127.0.0.1 (the only other scan runs once at startup).
+#[tauri::command]
+#[specta::specta]
+async fn detect_rescan(hub: State<'_, Hub>) -> Result<DetectState, String> {
+    if hub.start_scan() {
+        hub.scan_now().await;
+    }
+    Ok(hub.detect_state())
+}
+
+/// Bundled and user provider folders.
+fn provider_dirs<R: Runtime>(app: &AppHandle<R>) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    let builtin = app
+        .path()
+        .resource_dir()
+        .map_err(ui_err)?
+        .join("resources")
+        .join("providers");
+    let user = app.path().app_data_dir().map_err(ui_err)?.join("providers");
+    Ok((builtin, user))
+}
+
+/// Save a self-hosted server as a user provider pack. Typing the address is
+/// the consent for that one host. The token goes to the key store.
+#[tauri::command]
+#[specta::specta]
+async fn server_add<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+    input: AddServerInput,
+) -> Result<AddedServer, String> {
+    let (builtin, user) = provider_dirs(&app)?;
+    db.update_settings_then(
+        |settings| {
+            let mut optin = settings.remote_optin.clone();
+            let added = add_server::add(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
+            settings.remote_optin = optin;
+            Ok(added)
+        },
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await
+}
+
+// ---- custom provider wizard ----
+
+/// Detect the protocol of a pasted base URL and list its models. The URL and key are used for
+/// this call only: nothing is saved and the allowlist does not change.
+#[tauri::command]
+#[specta::specta]
+async fn wizard_probe(input: WizardInput) -> Result<WizardProbe, String> {
+    wizard::probe(&input).await
+}
+
+/// One short streamed chat. Each piece of the reply goes to `on_delta`; the full reply is returned.
+#[tauri::command]
+#[specta::specta]
+async fn wizard_test_chat(input: WizardChatInput, on_delta: Channel<String>) -> Result<String, String> {
+    wizard::test_chat(&input, |d| {
+        let _ = on_delta.send(d.to_string());
+    })
+    .await
+}
+
+/// Save the wizard's provider as a user pack, with the key in the key store and consent for that host.
+#[tauri::command]
+#[specta::specta]
+async fn wizard_save<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+    input: WizardSaveInput,
+) -> Result<AddedServer, String> {
+    let (builtin, user) = provider_dirs(&app)?;
+    db.update_settings_then(
+        |settings| {
+            let mut optin = settings.remote_optin.clone();
+            let added = wizard::save(&hub, &keys, &builtin, &user, input, &mut optin).map_err(ui_err)?;
+            settings.remote_optin = optin;
+            Ok(added)
+        },
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await
+}
+
+// ---- provider packs ----
+
+/// Export one custom provider (or all of them) to a file the user picks. Returns the path, or
+/// `None` if they cancel. Exports never contain keys.
+#[tauri::command]
+#[specta::specta]
+async fn packs_export<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    provider_id: Option<String>,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let text = packs::export(&hub, provider_id.as_deref())?;
+    let name = match &provider_id {
+        Some(id) => format!("lampcode-provider-{id}.json"),
+        None => "lampcode-providers.json".to_string(),
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Export provider pack")
+        .set_file_name(name)
+        .add_filter("Provider pack", &["json"])
+        .save_file(move |f| {
+            let _ = tx.send(f);
+        });
+    let Some(file) = rx.await.map_err(ui_err)? else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(ui_err)?;
+    std::fs::write(&path, text).map_err(|e| ui_err(format!("Could not write the file: {e}")))?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Pick a pack file and validate it. Nothing is written: the result is a preview for the user
+/// to confirm. Returns `None` if they cancel.
+#[tauri::command]
+#[specta::specta]
+async fn packs_import_pick<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    pending: State<'_, PendingImport>,
+) -> Result<Option<ImportPreview>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Import provider pack")
+        .add_filter("Provider pack", &["json"])
+        .pick_file(move |f| {
+            let _ = tx.send(f);
+        });
+    let Some(file) = rx.await.map_err(ui_err)? else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(ui_err)?;
+    let size = std::fs::metadata(&path)
+        .map_err(|e| ui_err(format!("Could not read the file: {e}")))?
+        .len();
+    if size > packs::MAX_IMPORT_BYTES as u64 {
+        return Err("That file is too large to be a provider pack.".into());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|_| "Could not read that file as text.".to_string())?;
+    let parsed = packs::parse_import(&hub, &text)?;
+    *pending.0.lock().unwrap() = parsed.presets;
+    Ok(Some(parsed.preview))
+}
+
+/// Write the packs the user confirmed (by id) from the last picked file. Grants no key and no consent.
+#[tauri::command]
+#[specta::specta]
+async fn packs_import_confirm<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+    pending: State<'_, PendingImport>,
+    ids: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let presets: Vec<Preset> = std::mem::take(&mut *pending.0.lock().unwrap())
+        .into_iter()
+        .filter(|p| ids.contains(&p.id))
+        .collect();
+    if presets.is_empty() {
+        return Err("Nothing to import. Pick the file again.".into());
+    }
+    let imported: Vec<String> = presets.iter().map(|p| p.id.clone()).collect();
+    let (builtin, user) = provider_dirs(&app)?;
+    db.update_settings_then(
+        |settings| packs::commit_import(&hub, &keys, &builtin, &user, presets, settings),
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await?;
+    Ok(imported)
+}
+
+#[tauri::command]
+#[specta::specta]
+fn packs_import_cancel(pending: State<'_, PendingImport>) {
+    pending.0.lock().unwrap().clear();
+}
+
+/// Delete a custom provider or added server: pack file, key, consent, variant, params and its
+/// allowlist entry. Built-in providers can only be disabled.
+#[tauri::command]
+#[specta::specta]
+async fn pack_remove<R: Runtime>(
+    app: AppHandle<R>,
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+    provider_id: String,
+) -> Result<(), String> {
+    let (builtin, user) = provider_dirs(&app)?;
+    db.update_settings_then(
+        |settings| packs::remove(&hub, &keys, &builtin, &user, &provider_id, settings),
+        |s| apply_to_hub(&hub, &keys, s),
+    )
+    .await?;
+    Ok(())
+}
+
+// ---- health check ----
+
+/// Ping every configured, enabled provider: list models, plus a 1-token request on a free model
+/// when there is one. Never contacts an unconfigured provider and never spends money.
+#[tauri::command]
+#[specta::specta]
+async fn health_check(
+    hub: State<'_, Hub>,
+    keys: State<'_, KeyStore>,
+    db: State<'_, Db>,
+) -> Result<Vec<HealthResult>, String> {
+    let disabled = db
+        .with_settings(|s| {
+            hub.set_enabled_keyless(s.remote_optin.clone());
+            hub.set_variants(s.provider_variant.clone());
+            s.disabled_providers.clone()
+        })
+        .await
+        .map_err(ui_err)?;
+    Ok(health::check_all(&hub, &keys, &disabled, health::DEFAULT_TIMEOUT).await)
+}
+
 // ---- projects and sessions ----
 
 #[tauri::command]
@@ -349,7 +760,7 @@ async fn session_rename(db: State<'_, Db>, session_id: String, title: String) ->
 #[specta::specta]
 async fn session_delete(db: State<'_, Db>, turns: State<'_, Turns>, session_id: String) -> Result<(), String> {
     let running = turns.0.lock().unwrap().remove(&session_id);
-    if let Some(t) = running {
+    if let Some((_, t)) = running {
         t.cancel();
     }
     db.delete_session(&session_id).await.map_err(ui_err)
@@ -367,7 +778,80 @@ async fn sessions_search(db: State<'_, Db>, query: String) -> Result<Vec<SearchH
     db.search(&query).await.map_err(ui_err)
 }
 
+// ---- agent CLIs and chains ----
+
+/// Look for agent CLIs on PATH and read their versions. Runs each found binary's `--version`
+/// (with a timeout), so it only happens when the user presses Detect.
+#[tauri::command]
+#[specta::specta]
+async fn agent_cli_detect(hub: State<'_, Hub>, db: State<'_, Db>) -> Result<Vec<AgentCliInfo>, String> {
+    let settings = db.settings().await.map_err(ui_err)?;
+    let mut found = agent_cli::detect(
+        &agent_cli::path_dirs(),
+        &hub.secret_env_names(),
+        agent_cli::VERSION_TIMEOUT,
+    )
+    .await;
+    agent_cli::annotate(&mut found, &settings.agent_cli_confirmed).await;
+    Ok(found)
+}
+
+/// Record that the user agreed to run this binary. The backend re-reads the installed file,
+/// so a stale dialog cannot confirm something else; the file's SHA-256 and size are stored with
+/// the path and version. `env_allow` lists the CLI's own auth variables the user opted in to.
+#[tauri::command]
+#[specta::specta]
+async fn agent_cli_confirm(
+    hub: State<'_, Hub>,
+    db: State<'_, Db>,
+    id: String,
+    path: String,
+    version: String,
+    env_allow: Vec<String>,
+) -> Result<(), String> {
+    let (key, record) =
+        agent_cli::build_confirmation(&id, &path, &version, &env_allow, &hub.secret_env_names()).await?;
+    db.update_settings(|settings| {
+        settings.agent_cli_confirmed.insert(key, record);
+        Ok(())
+    })
+    .await
+}
+
+/// Forget a confirmation: the CLI must be confirmed again before it runs.
+#[tauri::command]
+#[specta::specta]
+async fn agent_cli_revoke(db: State<'_, Db>, path: String) -> Result<(), String> {
+    db.update_settings(|settings| {
+        agent_cli::revoke(&mut settings.agent_cli_confirmed, &path);
+        Ok(())
+    })
+    .await
+}
+
+/// Check a fallback chain before it is saved: it must not route back into itself.
+#[tauri::command]
+#[specta::specta]
+fn chain_validate(hub: State<'_, Hub>, chain: Chain) -> Result<(), String> {
+    let ctx = ChainContext {
+        lampcode_endpoints: vec![],
+        base_url_of: Box::new({
+            let bases = hub.base_urls();
+            move |id| bases.get(id).cloned()
+        }),
+    };
+    chain::validate_with(&chain, &ctx).map_err(ui_err)
+}
+
 // ---- chat ----
+
+/// The project folder of a session, where an agent CLI should work.
+async fn session_dir(db: &Db, session_id: &str) -> Option<std::path::PathBuf> {
+    let project_id = db.session(session_id).await.ok().flatten()?.project_id?;
+    let project = db.projects().await.ok()?.into_iter().find(|p| p.id == project_id)?;
+    let dir = std::path::PathBuf::from(project.path);
+    dir.is_dir().then_some(dir)
+}
 
 /// Run one chat turn. Progress streams through `on_event` (errors too); the
 /// command returns when the turn is over.
@@ -387,27 +871,54 @@ async fn chat_send(
     if text.trim().is_empty() {
         return Err("The message is empty.".into());
     }
-    let provider = hub.provider(&model.provider_id, &keys).map_err(provider_err)?;
-    let prices = hub.preset(&model.provider_id).and_then(|p| {
-        hub.catalog
-            .models(&p)
-            .into_iter()
-            .find(|m| m.id == model.model_id)
-            .and_then(|m| m.price_in.zip(m.price_out))
-    });
-    let cancel = CancellationToken::new();
-    {
-        let mut map = turns.0.lock().unwrap();
-        if map.contains_key(&session_id) {
-            return Err("A reply is still running in this chat.".into());
+    let provider: Box<dyn Provider> = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
+        let settings = db.settings().await.map_err(ui_err)?;
+        let cwd = session_dir(&db, &session_id).await;
+        match agent_cli::prepare(
+            &model.provider_id,
+            &settings.agent_cli_confirmed,
+            cwd,
+            &hub.secret_env_names(),
+        )
+        .await
+        {
+            Ok(p) => Box::new(p),
+            Err(ProviderError::Ception(c)) => {
+                // Keep what the user typed: the message is saved before the card is shown.
+                let _ = record_refused(&db, &session_id, &text, &|e| {
+                    let _ = on_event.send(e);
+                })
+                .await;
+                let _ = on_event.send(SessionEvent::ProviderCeption {
+                    kind: c.kind,
+                    hops: c.hops,
+                });
+                return Ok(());
+            }
+            Err(e) => return Err(provider_err(e)),
         }
-        map.insert(session_id.clone(), cancel.clone());
+    } else {
+        hub.provider(&model.provider_id, &keys)
+            .map_err(|e| scrubbed_err(e, provider_secret(&keys, &model.provider_id).as_ref()))?
+    };
+    let entry = hub
+        .preset(&model.provider_id)
+        .and_then(|p| hub.catalog.models(&p).into_iter().find(|m| m.id == model.model_id));
+    if let Some(m) = entry.as_ref().filter(|m| !m.text_output()) {
+        return Err(format!(
+            "{} generates {}, not text, so it can not answer a chat.",
+            m.name,
+            m.output_modalities.as_deref().unwrap_or_default().join(" and ")
+        ));
     }
-    let mut settings = db.settings().await.unwrap_or_default();
-    if settings.last_model.as_ref() != Some(&model) {
-        settings.last_model = Some(model.clone());
-        let _ = db.set_settings(&settings).await;
-    }
+    let prices = entry.and_then(|m| m.price_in.zip(m.price_out));
+    let secret = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
+        None
+    } else {
+        provider_secret(&keys, &model.provider_id)
+    };
+    // Unregistered when `_turn` drops, on every path out of here.
+    let (_turn, cancel) = begin_turn(&turns, &db, &session_id, &model).await?;
     let hub_ref: &Hub = &hub;
     let emit = |ev: SessionEvent| {
         if let SessionEvent::RateLimit { provider_id, info } = &ev {
@@ -423,17 +934,17 @@ async fn chat_send(
         user_text: text,
         prices,
         cancel,
+        secret,
     };
     // Failures were already sent as an `Error` event.
     let _ = run_turn(input, &emit).await;
-    turns.0.lock().unwrap().remove(&session_id);
     Ok(())
 }
 
 #[tauri::command]
 #[specta::specta]
 fn chat_cancel(turns: State<'_, Turns>, session_id: String) {
-    if let Some(t) = turns.0.lock().unwrap().get(&session_id) {
+    if let Some((_, t)) = turns.0.lock().unwrap().get(&session_id) {
         t.cancel();
     }
 }
@@ -447,7 +958,10 @@ pub fn builder() -> Builder<Wry> {
         age_unlock,
         keychain_self_test,
         settings_get,
-        settings_set,
+        settings_patch,
+        settings_edit,
+        remote_optin_set,
+        settings_reset_notice,
         providers_list,
         models_list,
         models_refresh,
@@ -457,6 +971,22 @@ pub fn builder() -> Builder<Wry> {
         ollama_pull,
         ollama_delete,
         network_status,
+        detect_list,
+        detect_rescan,
+        server_add::<Wry>,
+        wizard_probe,
+        wizard_test_chat,
+        wizard_save::<Wry>,
+        packs_export::<Wry>,
+        packs_import_pick::<Wry>,
+        packs_import_confirm::<Wry>,
+        packs_import_cancel,
+        pack_remove::<Wry>,
+        health_check,
+        agent_cli_detect,
+        agent_cli_confirm,
+        agent_cli_revoke,
+        chain_validate,
         projects_list,
         project_pick::<Wry>,
         project_remove,
@@ -493,6 +1023,66 @@ mod tests {
 
     fn normalize(s: &str) -> String {
         s.replace("\r\n", "\n")
+    }
+
+    fn model() -> ModelRef {
+        ModelRef {
+            provider_id: "groq".into(),
+            model_id: "m".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_settings_write_leaves_no_turn_registered() {
+        let db = Db::open_in_memory().await.unwrap();
+        let turns = Turns::default();
+        db.close_for_test().await;
+        assert!(begin_turn(&turns, &db, "s1", &model()).await.is_err());
+        assert!(turns.0.lock().unwrap().is_empty(), "the chat is not left blocked");
+    }
+
+    #[tokio::test]
+    async fn a_turn_is_registered_until_its_guard_drops() {
+        let db = Db::open_in_memory().await.unwrap();
+        let turns = Turns::default();
+        let (guard, _cancel) = begin_turn(&turns, &db, "s1", &model()).await.unwrap();
+        let again = begin_turn(&turns, &db, "s1", &model()).await;
+        assert!(again.is_err(), "one reply per chat");
+        assert_eq!(db.settings().await.unwrap().last_model, Some(model()));
+        // The chat was deleted and a new turn started under the same id: the old guard must not
+        // remove the new turn.
+        turns.0.lock().unwrap().remove("s1");
+        let (newer, _c) = begin_turn(&turns, &db, "s1", &model()).await.unwrap();
+        drop(guard);
+        assert!(turns.0.lock().unwrap().contains_key("s1"));
+        drop(newer);
+        assert!(turns.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn consent_is_stored_for_the_hub_host_not_the_callers() {
+        use crate::providers::catalog::Catalog;
+        use crate::providers::preset::{PresetRegistry, parse_preset};
+        use crate::security::net::Allowlist;
+        let preset = parse_preset(
+            "kr.json",
+            r#"{"id":"kr","name":"K","icon":"x","protocol":"openai_chat","base_url":"https://Remote.Example.com/v1",
+            "key_required":false,"docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US"}"#,
+        )
+        .unwrap();
+        let hub = Hub::new(
+            PresetRegistry::from_presets(vec![preset]),
+            Catalog::new(Snapshot::default()),
+            Allowlist::new(),
+        );
+        assert_eq!(consent_host_for(&hub, "kr", None), Ok(None), "blocking needs no host");
+        assert_eq!(
+            consent_host_for(&hub, "kr", Some("REMOTE.example.com")),
+            Ok(Some("remote.example.com".into()))
+        );
+        assert!(consent_host_for(&hub, "kr", Some("evil.example.com")).is_err());
+        assert!(consent_host_for(&hub, "kr", Some("")).is_err());
+        assert!(consent_host_for(&hub, "nope", Some("remote.example.com")).is_err());
     }
 
     /// Writes the real bindings file. Run via `pnpm gen:ipc`.

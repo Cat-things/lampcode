@@ -20,7 +20,29 @@ export const commands = {
 	ageUnlock: (passphrase: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("age_unlock", { passphrase }, options),
 	keychainSelfTest: (options?: InvokeOptions) => __TAURI_INVOKE<KeychainSelfTest>("keychain_self_test", undefined, options),
 	settingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings_get", undefined, options),
-	settingsSet: (settings: Settings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set", { settings }, options),
+	/**
+	 *  Change some settings: `patch` is a JSON object with only the keys to change (camelCase, as in
+	 *  `Settings`). Applied under the settings lock to what is stored now, so a window holding an
+	 *  older copy cannot overwrite what backend commands wrote. Backend-owned and per-entry keys are
+	 *  ignored here (see `settings_edit` and `remote_optin_set`). Returns the settings now in force.
+	 */
+	settingsPatch: (patch: string, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings_patch", { patch }, options),
+	/**
+	 *  Change one entry of a per-provider or per-model setting (variant, param, disabled, favorite),
+	 *  leaving every other entry as stored. Returns the settings now in force.
+	 */
+	settingsEdit: (edit: SettingsEdit_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("settings_edit", { edit }, options),
+	/**
+	 *  Allow (`host` set) or block (`None`) one keyless remote provider. Only that provider's consent
+	 *  entry changes, so consent another command stored meanwhile is kept. Returns the settings now
+	 *  in force.
+	 */
+	remoteOptinSet: (providerId: string, host: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("remote_optin_set", { providerId, host }, options),
+	/**
+	 *  True once after stored settings could not be read and were reset to defaults (a copy of the
+	 *  original is kept in the database).
+	 */
+	settingsResetNotice: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("settings_reset_notice", undefined, options),
 	providersList: (options?: InvokeOptions) => __TAURI_INVOKE<ProvidersState_Serialize>("providers_list", undefined, options),
 	/**  Models for one provider: the live list if it was fetched, else the snapshot. */
 	modelsList: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ModelEntry_Serialize[]>("models_list", { providerId }, options),
@@ -38,6 +60,62 @@ export const commands = {
 	ollamaPull: (model: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ollama_pull", { model }, options),
 	ollamaDelete: (model: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ollama_delete", { model }, options),
 	networkStatus: (options?: InvokeOptions) => __TAURI_INVOKE<NetworkStatus>("network_status", undefined, options),
+	/**  What the last local scan found. `scanning` is true while one runs. */
+	detectList: (options?: InvokeOptions) => __TAURI_INVOKE<DetectState_Serialize>("detect_list", undefined, options),
+	/**  Manual rescan of 127.0.0.1 (the only other scan runs once at startup). */
+	detectRescan: (options?: InvokeOptions) => __TAURI_INVOKE<DetectState_Serialize>("detect_rescan", undefined, options),
+	/**
+	 *  Save a self-hosted server as a user provider pack. Typing the address is
+	 *  the consent for that one host. The token goes to the key store.
+	 */
+	serverAdd: (input: AddServerInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AddedServer>("server_add", { input }, options),
+	/**
+	 *  Detect the protocol of a pasted base URL and list its models. The URL and key are used for
+	 *  this call only: nothing is saved and the allowlist does not change.
+	 */
+	wizardProbe: (input: WizardInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<WizardProbe_Serialize>("wizard_probe", { input }, options),
+	/**  One short streamed chat. Each piece of the reply goes to `on_delta`; the full reply is returned. */
+	wizardTestChat: (input: WizardChatInput_Deserialize, onDelta: Channel<string>, options?: InvokeOptions) => __TAURI_INVOKE<string>("wizard_test_chat", { input, onDelta }, options),
+	/**  Save the wizard's provider as a user pack, with the key in the key store and consent for that host. */
+	wizardSave: (input: WizardSaveInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AddedServer>("wizard_save", { input }, options),
+	/**
+	 *  Export one custom provider (or all of them) to a file the user picks. Returns the path, or
+	 *  `None` if they cancel. Exports never contain keys.
+	 */
+	packsExport: (providerId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("packs_export", { providerId }, options),
+	/**
+	 *  Pick a pack file and validate it. Nothing is written: the result is a preview for the user
+	 *  to confirm. Returns `None` if they cancel.
+	 */
+	packsImportPick: (options?: InvokeOptions) => __TAURI_INVOKE<ImportPreview | null>("packs_import_pick", undefined, options),
+	/**  Write the packs the user confirmed (by id) from the last picked file. Grants no key and no consent. */
+	packsImportConfirm: (ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<string[]>("packs_import_confirm", { ids }, options),
+	packsImportCancel: (options?: InvokeOptions) => __TAURI_INVOKE<void>("packs_import_cancel", undefined, options),
+	/**
+	 *  Delete a custom provider or added server: pack file, key, consent, variant, params and its
+	 *  allowlist entry. Built-in providers can only be disabled.
+	 */
+	packRemove: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("pack_remove", { providerId }, options),
+	/**
+	 *  Ping every configured, enabled provider: list models, plus a 1-token request on a free model
+	 *  when there is one. Never contacts an unconfigured provider and never spends money.
+	 */
+	healthCheck: (options?: InvokeOptions) => __TAURI_INVOKE<HealthResult_Serialize[]>("health_check", undefined, options),
+	/**
+	 *  Look for agent CLIs on PATH and read their versions. Runs each found binary's `--version`
+	 *  (with a timeout), so it only happens when the user presses Detect.
+	 */
+	agentCliDetect: (options?: InvokeOptions) => __TAURI_INVOKE<AgentCliInfo_Serialize[]>("agent_cli_detect", undefined, options),
+	/**
+	 *  Record that the user agreed to run this binary. The backend re-reads the installed file,
+	 *  so a stale dialog cannot confirm something else; the file's SHA-256 and size are stored with
+	 *  the path and version. `env_allow` lists the CLI's own auth variables the user opted in to.
+	 */
+	agentCliConfirm: (id: string, path: string, version: string, envAllow: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_cli_confirm", { id, path, version, envAllow }, options),
+	/**  Forget a confirmation: the CLI must be confirmed again before it runs. */
+	agentCliRevoke: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_cli_revoke", { path }, options),
+	/**  Check a fallback chain before it is saved: it must not route back into itself. */
+	chainValidate: (chain: Chain, options?: InvokeOptions) => __TAURI_INVOKE<null>("chain_validate", { chain }, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),
 	/**  Opens the OS folder picker. Returns `None` if the user cancels. */
 	projectPick: (options?: InvokeOptions) => __TAURI_INVOKE<Project | null>("project_pick", undefined, options),
@@ -57,6 +135,73 @@ export const commands = {
 };
 
 /* Types */
+export type AddServerInput = AddServerInput_Serialize | AddServerInput_Deserialize;
+
+export type AddServerInput_Deserialize = {
+	/**  A host, `host:port` or a full URL. */
+	address: string,
+	/**  `openai_chat` or `ollama`. */
+	protocol: Protocol,
+	/**  Optional bearer token. Goes to the key store only. */
+	token?: string | null,
+};
+
+export type AddServerInput_Serialize = {
+	/**  A host, `host:port` or a full URL. */
+	address: string,
+	/**  `openai_chat` or `ollama`. */
+	protocol: Protocol,
+	/**  Optional bearer token. Goes to the key store only. */
+	token: string | null,
+};
+
+export type AddedServer = {
+	id: string,
+	name: string,
+	host: string,
+	baseUrl: string,
+	/**  Plain http to another machine: the UI shows a warning. */
+	plainHttp: boolean,
+};
+
+export type AgentCliInfo = AgentCliInfo_Serialize | AgentCliInfo_Deserialize;
+
+export type AgentCliInfo_Deserialize = {
+	id: string,
+	name: string,
+	path?: string | null,
+	version?: string | null,
+	/**  Why the version could not be read, when it could not. */
+	versionError?: string | null,
+	/**  `Some` when the CLI has no documented non-interactive mode. */
+	unsupported?: string | null,
+	docsUrl: string,
+	/**  The user confirmed this exact path, version and file contents. */
+	confirmed: boolean,
+	/**  Auth variables this CLI documents, which the user may opt in to passing. */
+	authEnv: string[],
+	/**  Those the user opted in to. */
+	envAllow: string[],
+};
+
+export type AgentCliInfo_Serialize = {
+	id: string,
+	name: string,
+	path: string | null,
+	version: string | null,
+	/**  Why the version could not be read, when it could not. */
+	versionError: string | null,
+	/**  `Some` when the CLI has no documented non-interactive mode. */
+	unsupported: string | null,
+	docsUrl: string,
+	/**  The user confirmed this exact path, version and file contents. */
+	confirmed: boolean,
+	/**  Auth variables this CLI documents, which the user may opt in to passing. */
+	authEnv: string[],
+	/**  Those the user opted in to. */
+	envAllow: string[],
+};
+
 export type AllowedHost = {
 	host: string,
 	reason: string,
@@ -75,16 +220,128 @@ export type BlockedAttempt = {
 	at: number | null,
 };
 
+export type CeptionKind = 
+/**  The request already went through this LampCode. */
+"loop" | 
+/**  More than [`MAX_HOPS`] agent backends deep. */
+"tooDeep";
+
+export type Chain = {
+	name: string,
+	steps: ModelRef[],
+};
+
+/**  What the user agreed to for one binary path. */
+export type Confirmation = {
+	version: string,
+	sha256: string,
+	size: number,
+	/**  The CLI's own auth variables the user chose to pass through from LampCode's environment. */
+	envAllow: string[],
+};
+
+export type DetectState = DetectState_Serialize | DetectState_Deserialize;
+
+export type DetectState_Deserialize = {
+	scanning: boolean,
+	servers: DetectedServer_Deserialize[],
+};
+
+export type DetectState_Serialize = {
+	scanning: boolean,
+	servers: DetectedServer_Serialize[],
+};
+
+/**
+ *  A local server that answered. `preset_id` is set only when exactly one
+ *  preset fits; otherwise `candidates` lists the presets to choose from.
+ */
+export type DetectedServer = DetectedServer_Serialize | DetectedServer_Deserialize;
+
+/**
+ *  A local server that answered. `preset_id` is set only when exactly one
+ *  preset fits; otherwise `candidates` lists the presets to choose from.
+ */
+export type DetectedServer_Deserialize = {
+	port: number,
+	presetId?: string | null,
+	candidates: string[],
+	label: string,
+	/**  The server answered 401: it needs a key. */
+	authRequired: boolean,
+};
+
+/**
+ *  A local server that answered. `preset_id` is set only when exactly one
+ *  preset fits; otherwise `candidates` lists the presets to choose from.
+ */
+export type DetectedServer_Serialize = {
+	port: number,
+	presetId: string | null,
+	candidates: string[],
+	label: string,
+	/**  The server answered 401: it needs a key. */
+	authRequired: boolean,
+};
+
 export type FreeTier = "none" | "free_tier" | "free_models" | "trial_credits" | "local" | 
 /**  The official docs don't state it. */
 "unknown";
+
+export type HealthResult = HealthResult_Serialize | HealthResult_Deserialize;
+
+export type HealthResult_Deserialize = {
+	providerId: string,
+	name: string,
+	status: HealthStatus,
+	/**  Number of models the provider listed. */
+	models?: number | null,
+	listMs?: number | null,
+	chatMs?: number | null,
+	/**  The free model the 1-token request went to. */
+	freeModel?: string | null,
+	/**  Remaining limits, when the response headers expose them. */
+	rateLimit?: RateLimitInfo_Deserialize | null,
+	retryAfterSecs?: number | null,
+	/**  One redacted line for the UI. */
+	detail: string,
+};
+
+export type HealthResult_Serialize = {
+	providerId: string,
+	name: string,
+	status: HealthStatus,
+	/**  Number of models the provider listed. */
+	models: number | null,
+	listMs: number | null,
+	chatMs: number | null,
+	/**  The free model the 1-token request went to. */
+	freeModel: string | null,
+	/**  Remaining limits, when the response headers expose them. */
+	rateLimit: RateLimitInfo_Serialize | null,
+	retryAfterSecs: number | null,
+	/**  One redacted line for the UI. */
+	detail: string,
+};
+
+export type HealthStatus = "ok" | "authError" | "rateLimited" | "error" | 
+/**  The model list worked but there is no free model, so no chat request was sent. */
+"skipped";
+
+export type ImportPreview = {
+	packs: PackPreview[],
+	/**  Entries that were refused, each with the reason. */
+	rejected: string[],
+};
 
 export type KeyPreview = {
 	source: KeySource,
 	masked: string,
 };
 
-export type KeySource = "Env" | "Keychain" | "AgeFile";
+export type KeySource = "Env" | "Keychain" | "AgeFile" | 
+/**  A named profile in the shared AWS credentials file (Bedrock only). */
+"Profile";
 
 export type KeyState = 
 /**  Local provider, no key needed. */
@@ -116,6 +373,11 @@ export type ModelEntry_Deserialize = {
 	released?: string | null,
 	/**  The provider's live model list included it. */
 	live: boolean,
+	/**
+	 *  What the model produces, lowercase (`text`, `image`, `video`, `audio`). From the live
+	 *  list when the provider reports it (Bedrock), else the snapshot; `None` when unknown.
+	 */
+	outputModalities?: string[] | null,
 };
 
 export type ModelEntry_Serialize = {
@@ -135,6 +397,35 @@ export type ModelEntry_Serialize = {
 	released: string | null,
 	/**  The provider's live model list included it. */
 	live: boolean,
+	/**
+	 *  What the model produces, lowercase (`text`, `image`, `video`, `audio`). From the live
+	 *  list when the provider reports it (Bedrock), else the snapshot; `None` when unknown.
+	 */
+	outputModalities: string[] | null,
+};
+
+export type ModelInfo = ModelInfo_Serialize | ModelInfo_Deserialize;
+
+export type ModelInfo_Deserialize = {
+	id: string,
+	name?: string | null,
+	context?: number | null,
+	/**  USD per 1M tokens, when the provider's model list includes it. */
+	priceIn?: number | null,
+	priceOut?: number | null,
+	/**  Lowercase output modalities, when the provider's model list states them. */
+	outputModalities?: string[] | null,
+};
+
+export type ModelInfo_Serialize = {
+	id: string,
+	name: string | null,
+	context: number | null,
+	/**  USD per 1M tokens, when the provider's model list includes it. */
+	priceIn: number | null,
+	priceOut: number | null,
+	/**  Lowercase output modalities, when the provider's model list states them. */
+	outputModalities: string[] | null,
 };
 
 export type ModelRef = {
@@ -147,13 +438,66 @@ export type NetworkStatus = {
 	blocked: BlockedAttempt[],
 };
 
+/**  What the user is asked to confirm for one pack. */
+export type PackPreview = {
+	id: string,
+	name: string,
+	baseUrl: string,
+	host: string,
+	protocol: Protocol,
+	plainHttp: boolean,
+	keyRequired: boolean,
+	docsUrl: string,
+	/**  Other endpoints the pack offers, with the host each would talk to. */
+	variants: PackVariant[],
+	/**  A custom provider with this id exists and will be overwritten. */
+	replaces: boolean,
+	/**  Things the import changed or left out, shown to the user. */
+	notes: string[],
+};
+
+export type PackVariant = {
+	name: string,
+	baseUrl: string,
+	host: string,
+};
+
+/**
+ *  A non-secret value the user supplies for a `{placeholder}` in `base_url`
+ *  (an account id, a region, a resource name). Stored in settings, not in the
+ *  key store.
+ */
+export type ParamSpec = ParamSpec_Serialize | ParamSpec_Deserialize;
+
+/**
+ *  A non-secret value the user supplies for a `{placeholder}` in `base_url`
+ *  (an account id, a region, a resource name). Stored in settings, not in the
+ *  key store.
+ */
+export type ParamSpec_Deserialize = {
+	id: string,
+	label: string,
+	required?: boolean,
+};
+
+/**
+ *  A non-secret value the user supplies for a `{placeholder}` in `base_url`
+ *  (an account id, a region, a resource name). Stored in settings, not in the
+ *  key store.
+ */
+export type ParamSpec_Serialize = {
+	id: string,
+	label: string,
+	required: boolean,
+};
+
 export type Project = {
 	id: string,
 	path: string,
 	name: string,
 };
 
-export type Protocol = "openai_chat" | "anthropic" | "ollama";
+export type Protocol = "openai_chat" | "anthropic" | "ollama" | "openai_responses" | "gemini" | "vertex" | "bedrock" | "azure" | "cohere" | "cloudflare";
 
 export type ProviderView = ProviderView_Serialize | ProviderView_Deserialize;
 
@@ -169,11 +513,34 @@ export type ProviderView_Deserialize = {
 	checked: string,
 	freeTier: FreeTier,
 	freeTierNote: string,
+	warning?: string | null,
 	region: string,
 	tags: Tag[],
 	key: KeyState,
 	configured: boolean,
+	/**  Non-secret settings this provider needs (values live in app settings). */
+	params: ParamSpec_Deserialize[],
+	/**
+	 *  Why the saved settings do not make a usable endpoint (a missing or invalid value), shown
+	 *  next to the fields. `None` when they do.
+	 */
+	paramError?: string | null,
 	disabled: boolean,
+	/**  Needs no key but is hosted remotely: off until the user enables it. */
+	keylessRemote: boolean,
+	/**  The user turned a keyless remote provider on. */
+	keylessEnabled: boolean,
+	/**  Endpoint variants the preset offers (empty when it has none). */
+	variants: Variant[],
+	/**  Host requests would go to (selected variant, params filled in). */
+	host?: string | null,
+	/**
+	 *  EU hosted for the endpoint actually selected: the variant's region when a
+	 *  variant is selected, else the preset's `eu` tag.
+	 */
+	euHosted: boolean,
+	/**  Id of the selected variant, or `None` for the main endpoint. */
+	variant?: string | null,
 	userPack: boolean,
 };
 
@@ -189,11 +556,34 @@ export type ProviderView_Serialize = {
 	checked: string,
 	freeTier: FreeTier,
 	freeTierNote: string,
+	warning: string | null,
 	region: string,
 	tags: Tag[],
 	key: KeyState,
 	configured: boolean,
+	/**  Non-secret settings this provider needs (values live in app settings). */
+	params: ParamSpec_Serialize[],
+	/**
+	 *  Why the saved settings do not make a usable endpoint (a missing or invalid value), shown
+	 *  next to the fields. `None` when they do.
+	 */
+	paramError: string | null,
 	disabled: boolean,
+	/**  Needs no key but is hosted remotely: off until the user enables it. */
+	keylessRemote: boolean,
+	/**  The user turned a keyless remote provider on. */
+	keylessEnabled: boolean,
+	/**  Endpoint variants the preset offers (empty when it has none). */
+	variants: Variant[],
+	/**  Host requests would go to (selected variant, params filled in). */
+	host: string | null,
+	/**
+	 *  EU hosted for the endpoint actually selected: the variant's region when a
+	 *  variant is selected, else the preset's `eu` tag.
+	 */
+	euHosted: boolean,
+	/**  Id of the selected variant, or `None` for the main endpoint. */
+	variant: string | null,
 	userPack: boolean,
 };
 
@@ -247,10 +637,14 @@ export type SearchHit = {
 export type SessionEvent = SessionEvent_Serialize | SessionEvent_Deserialize;
 
 /**  Streamed to the frontend while a turn runs. */
-export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessage_Deserialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Deserialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Deserialize } | { type: "finished"; message: StoredMessage_Deserialize; stopReason: string } | { type: "error"; message: string; saved?: StoredMessage_Deserialize | null };
+export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessage_Deserialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Deserialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Deserialize } | { type: "finished"; message: StoredMessage_Deserialize; stopReason: string } | { type: "error"; message: string; saved?: StoredMessage_Deserialize | null } | 
+/**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
+{ type: "providerCeption"; kind: CeptionKind; hops: number };
 
 /**  Streamed to the frontend while a turn runs. */
-export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null };
+export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null } | 
+/**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
+{ type: "providerCeption"; kind: CeptionKind; hops: number };
 
 export type SessionSummary = SessionSummary_Serialize | SessionSummary_Deserialize;
 
@@ -275,6 +669,40 @@ export type SessionSummary_Serialize = {
 /**  App settings. Never holds secrets: keys live in the key store. */
 export type Settings = Settings_Serialize | Settings_Deserialize;
 
+/**
+ *  One change to one entry of a per-provider or per-model setting. Applied under the settings
+ *  lock to what is stored now, so concurrent edits of different entries all survive.
+ */
+export type SettingsEdit = SettingsEdit_Serialize | SettingsEdit_Deserialize;
+
+/**
+ *  One change to one entry of a per-provider or per-model setting. Applied under the settings
+ *  lock to what is stored now, so concurrent edits of different entries all survive.
+ */
+export type SettingsEdit_Deserialize = 
+/**  Select an endpoint variant for a provider (`None` means the preset's main base URL). */
+{ kind: "variant"; providerId: string; variant?: string | null } | 
+/**  Set or clear one URL placeholder value for a provider. */
+{ kind: "param"; providerId: string; paramId: string; value?: string | null } | 
+/**  Turn a provider off or back on. */
+{ kind: "disabled"; providerId: string; disabled: boolean } | 
+/**  Star or unstar a model (`provider_id/model_id`). */
+{ kind: "favorite"; model: string; favorite: boolean };
+
+/**
+ *  One change to one entry of a per-provider or per-model setting. Applied under the settings
+ *  lock to what is stored now, so concurrent edits of different entries all survive.
+ */
+export type SettingsEdit_Serialize = 
+/**  Select an endpoint variant for a provider (`None` means the preset's main base URL). */
+{ kind: "variant"; providerId: string; variant: string | null } | 
+/**  Set or clear one URL placeholder value for a provider. */
+{ kind: "param"; providerId: string; paramId: string; value: string | null } | 
+/**  Turn a provider off or back on. */
+{ kind: "disabled"; providerId: string; disabled: boolean } | 
+/**  Star or unstar a model (`provider_id/model_id`). */
+{ kind: "favorite"; model: string; favorite: boolean };
+
 /**  App settings. Never holds secrets: keys live in the key store. */
 export type Settings_Deserialize = {
 	theme?: Theme,
@@ -282,9 +710,33 @@ export type Settings_Deserialize = {
 	/**  Provider ids in the order the user dragged them in the rail. */
 	providerOrder?: string[],
 	disabledProviders?: string[],
+	/**
+	 *  Keyless providers on remote hosts the user explicitly turned on: provider id
+	 *  to the host that was consented to. Consent covers that host only, so a variant
+	 *  or preset change to another host asks again.
+	 */
+	remoteOptin?: { [key in string]: string },
+	/**
+	 *  Selected endpoint variant per provider id (variant id from the preset).
+	 *  Missing or unknown means the preset's main base URL.
+	 */
+	providerVariant?: { [key in string]: string },
 	/**  Starred models as `provider_id/model_id`. */
 	favoriteModels?: string[],
 	lastModel?: ModelRef | null,
+	/**
+	 *  Non-secret per-provider values for URL placeholders, by provider id
+	 *  then param id (for example an account id). Never holds secrets.
+	 */
+	providerParams?: { [key in string]: { [key in string]: string } },
+	/**
+	 *  Agent CLIs the user confirmed running: binary path to the version, SHA-256 and size that
+	 *  were confirmed (plus the auth variables the user opted in to passing). A changed path,
+	 *  version or file is not matched, so it asks again.
+	 */
+	agentCliConfirmed?: { [key in string]: Confirmation },
+	/**  Hidden achievements already shown (so each toast appears once). */
+	achievements?: string[],
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -294,9 +746,33 @@ export type Settings_Serialize = {
 	/**  Provider ids in the order the user dragged them in the rail. */
 	providerOrder: string[],
 	disabledProviders: string[],
+	/**
+	 *  Keyless providers on remote hosts the user explicitly turned on: provider id
+	 *  to the host that was consented to. Consent covers that host only, so a variant
+	 *  or preset change to another host asks again.
+	 */
+	remoteOptin: { [key in string]: string },
+	/**
+	 *  Selected endpoint variant per provider id (variant id from the preset).
+	 *  Missing or unknown means the preset's main base URL.
+	 */
+	providerVariant: { [key in string]: string },
 	/**  Starred models as `provider_id/model_id`. */
 	favoriteModels: string[],
 	lastModel: ModelRef | null,
+	/**
+	 *  Non-secret per-provider values for URL placeholders, by provider id
+	 *  then param id (for example an account id). Never holds secrets.
+	 */
+	providerParams: { [key in string]: { [key in string]: string } },
+	/**
+	 *  Agent CLIs the user confirmed running: binary path to the version, SHA-256 and size that
+	 *  were confirmed (plus the auth variables the user opted in to passing). A changed path,
+	 *  version or file is not matched, so it asks again.
+	 */
+	agentCliConfirmed: { [key in string]: Confirmation },
+	/**  Hidden achievements already shown (so each toast appears once). */
+	achievements: string[],
 };
 
 export type StoredMessage = StoredMessage_Serialize | StoredMessage_Deserialize;
@@ -365,4 +841,99 @@ export type Usage_Serialize = {
 	cached: number,
 	/**  USD, when the provider reports it directly. */
 	cost: number | null,
+};
+
+export type Variant = {
+	id: string,
+	name: string,
+	base_url: string,
+	region: string,
+};
+
+export type WizardChatInput = WizardChatInput_Serialize | WizardChatInput_Deserialize;
+
+export type WizardChatInput_Deserialize = {
+	baseUrl: string,
+	key?: string | null,
+	protocol: Protocol,
+	model: string,
+};
+
+export type WizardChatInput_Serialize = {
+	baseUrl: string,
+	key: string | null,
+	protocol: Protocol,
+	model: string,
+};
+
+export type WizardInput = WizardInput_Serialize | WizardInput_Deserialize;
+
+export type WizardInput_Deserialize = {
+	/**  A base URL, host or `host:port`. */
+	baseUrl: string,
+	key?: string | null,
+	/**  `None` means auto-detect. */
+	protocol?: Protocol | null,
+};
+
+export type WizardInput_Serialize = {
+	/**  A base URL, host or `host:port`. */
+	baseUrl: string,
+	key: string | null,
+	/**  `None` means auto-detect. */
+	protocol: Protocol | null,
+};
+
+export type WizardProbe = WizardProbe_Serialize | WizardProbe_Deserialize;
+
+export type WizardProbe_Deserialize = {
+	protocol: Protocol,
+	/**  The exact base URL that answered. This is what gets saved. */
+	baseUrl: string,
+	host: string,
+	/**  Plain http to another machine: the UI warns. */
+	plainHttp: boolean,
+	models: ModelInfo_Deserialize[],
+	/**
+	 *  The server could not be verified by listing models (an explicitly chosen Anthropic
+	 *  protocol on a server with no model list). The user types a model id and a successful test
+	 *  chat is what verifies it.
+	 */
+	unverified: boolean,
+	/**  Why it could not be verified (redacted). */
+	note?: string | null,
+};
+
+export type WizardProbe_Serialize = {
+	protocol: Protocol,
+	/**  The exact base URL that answered. This is what gets saved. */
+	baseUrl: string,
+	host: string,
+	/**  Plain http to another machine: the UI warns. */
+	plainHttp: boolean,
+	models: ModelInfo_Serialize[],
+	/**
+	 *  The server could not be verified by listing models (an explicitly chosen Anthropic
+	 *  protocol on a server with no model list). The user types a model id and a successful test
+	 *  chat is what verifies it.
+	 */
+	unverified: boolean,
+	/**  Why it could not be verified (redacted). */
+	note: string | null,
+};
+
+export type WizardSaveInput = WizardSaveInput_Serialize | WizardSaveInput_Deserialize;
+
+export type WizardSaveInput_Deserialize = {
+	baseUrl: string,
+	key?: string | null,
+	protocol: Protocol,
+	name?: string | null,
+};
+
+export type WizardSaveInput_Serialize = {
+	baseUrl: string,
+	key: string | null,
+	protocol: Protocol,
+	name: string | null,
 };

@@ -1,0 +1,18 @@
+{
+  "id": "ovhcloud",
+  "name": "OVHcloud AI Endpoints",
+  "icon": "ovhcloud",
+  "protocol": "openai_chat",
+  "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+  "key_env": "OVH_AI_ENDPOINTS_ACCESS_TOKEN",
+  "signup_url": "https://www.ovhcloud.com/en/public-cloud/ai-endpoints/",
+  "docs_url": "https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-getting-started",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Free-tier terms are not stated. Rate limits: anonymous 2 requests per minute per IP and per model; with an API key 400 requests per minute per project and model. Keys from Public Cloud projects in Discovery mode (no payment method) cannot use the service. OVHcloud states AI Endpoints are hosted and run in the European Union (product page) with zero data retention beyond billing data.",
+  "region": "EU",
+  "tags": [
+    "eu"
+  ],
+  "catalog_id": "ovhcloud"
+}

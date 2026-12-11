@@ -20,6 +20,12 @@ pub enum Reply {
         delay_ms: u64,
         headers: Vec<(&'static str, String)>,
     },
+    /// Stream these raw binary chunks (for example event stream frames).
+    Bytes {
+        content_type: &'static str,
+        chunks: Vec<Vec<u8>>,
+        delay_ms: u64,
+    },
     /// A plain response.
     Status {
         status: u16,
@@ -54,6 +60,8 @@ pub struct Recorded {
     pub path: String,
     pub headers: HeaderMap,
     pub body: serde_json::Value,
+    /// The body exactly as received (for form-encoded requests).
+    pub raw_body: String,
 }
 
 #[derive(Default)]
@@ -105,6 +113,7 @@ async fn handle(
             path: uri.path_and_query().map(|p| p.to_string()).unwrap_or_default(),
             headers,
             body: serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null),
+            raw_body: String::from_utf8_lossy(&body).into_owned(),
         });
         g.replies.pop_front()
     };
@@ -140,6 +149,24 @@ async fn handle(
                 b = b.header(k, v);
             }
             b.body(Body::from_stream(s)).unwrap()
+        }
+        Reply::Bytes {
+            content_type,
+            chunks,
+            delay_ms,
+        } => {
+            let s = futures_util::stream::unfold(chunks.into_iter(), move |mut it| async move {
+                let c = it.next()?;
+                if delay_ms > 0 {
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                }
+                Some((Ok::<_, std::io::Error>(Bytes::from(c)), it))
+            });
+            Response::builder()
+                .status(200)
+                .header("content-type", content_type)
+                .body(Body::from_stream(s))
+                .unwrap()
         }
         Reply::Stall { chunks } => {
             let first = futures_util::stream::iter(chunks.into_iter().map(|c| Ok::<_, std::io::Error>(Bytes::from(c))));

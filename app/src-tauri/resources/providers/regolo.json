@@ -1,0 +1,18 @@
+{
+  "id": "regolo",
+  "name": "Regolo",
+  "icon": "regolo",
+  "protocol": "openai_chat",
+  "base_url": "https://api.regolo.ai/v1",
+  "key_env": "REGOLO_API_KEY",
+  "signup_url": "https://dashboard.regolo.ai",
+  "docs_url": "https://docs.regolo.ai/getting-started/first-api-call/",
+  "checked": "2026-11-20",
+  "free_tier": "trial_credits",
+  "free_tier_note": "30-day free trial with 1M tokens per day and stricter rate limits; no credit card required (regolo.ai pricing page, not the docs site). Regolo states zero data retention with full European data residency in European data centers (regolo.ai homepage). The env var name is not documented by the provider.",
+  "region": "EU",
+  "tags": [
+    "eu"
+  ],
+  "catalog_id": "regolo-ai"
+}

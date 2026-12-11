@@ -1,0 +1,18 @@
+{
+  "id": "vercel-ai-gateway",
+  "name": "Vercel AI Gateway",
+  "icon": "vercel",
+  "protocol": "openai_chat",
+  "base_url": "https://ai-gateway.vercel.sh/v1",
+  "key_env": "AI_GATEWAY_API_KEY",
+  "signup_url": "https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys",
+  "docs_url": "https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions",
+  "checked": "2026-11-20",
+  "free_tier": "free_tier",
+  "free_tier_note": "Every Vercel team gets a monthly free credit that starts at the first AI Gateway request. It covers a subset of models only (not the full catalog), with lower per-model rate limits than the paid tier (429 when exceeded). Buying AI Gateway Credits moves the team to the paid tier and the monthly free credit no longer applies. The pricing page does not state the credit amount. Tokens are billed at provider list price with no markup, also with BYOK (BYOK needs purchased credits). You need a Vercel account to create the key, not a project. Model ids look like anthropic/claude-opus-5.",
+  "region": "Unknown",
+  "tags": ["free", "router"],
+  "quirks": {
+    "model_id": { "vendor_prefix": true }
+  }
+}

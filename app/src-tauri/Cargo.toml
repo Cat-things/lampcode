@@ -34,7 +34,7 @@ keyring = "4.2"
 age = "0.12"
 thiserror = "2"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time", "process", "io-util"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "json", "http2", "charset"] }
 futures-util = "0.3.34"
 async-trait = "0.1.92"
@@ -44,7 +44,17 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 chrono = { version = "0.4.45", default-features = false, features = ["serde", "std", "clock"] }
 uuid = { version = "1.29.3", features = ["v4"] }
 tauri-plugin-dialog = "2.8.4"
+aws-lc-rs = "1.19.0"
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 
+
+# Keep debug builds small: line tables still give usable backtraces,
+# and dependencies skip debug info entirely.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
@@ -54,6 +64,17 @@ opt-level = 3
 panic = "abort"
 strip = true
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
 [dev-dependencies]
 axum = "0.8.9"
+base64 = "0.23.1"
 tempfile = "3"
+
+[[example]]
+name = "mock_agent_cli"
+path = "tests/support/mock_agent_cli.rs"

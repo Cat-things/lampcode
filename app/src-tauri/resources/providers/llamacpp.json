@@ -1,0 +1,20 @@
+{
+  "id": "llamacpp",
+  "name": "llama.cpp (llama-server)",
+  "icon": "llamacpp",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:9931/v1",
+  "key_required": false,
+  "key_env": "LLAMA_API_KEY",
+  "docs_url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "llama-server's current README documents 127.0.0.1:9931 as the default (--port, env LLAMA_ARG_PORT); older releases and many Docker examples use 8080, so change the base URL if yours differs. Optional --api-key (env LLAMA_API_KEY): save it with Add key (optional) if you set one. LampCode also reads this variable from its own environment if it is set there.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "pollinations",
+  "name": "Pollinations",
+  "icon": "pollinations",
+  "protocol": "openai_chat",
+  "base_url": "https://gen.pollinations.ai/v1",
+  "key_env": "POLLINATIONS_API_KEY",
+  "signup_url": "https://enter.pollinations.ai/keys",
+  "docs_url": "https://gen.pollinations.ai/docs",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The API docs require a secret key for generation (\"Use a secret key from enter.pollinations.ai for generation requests\") and describe no anonymous or free text access, so this preset is not keyless. Requests draw from your account balance; no free tier is documented. Chat is POST /v1/chat/completions. Model listing endpoints need no key. The docs examples use POLLINATIONS_API_KEY.",
+  "region": "Unknown",
+  "tags": ["router"]
+}

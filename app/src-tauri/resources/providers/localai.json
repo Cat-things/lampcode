@@ -1,0 +1,20 @@
+{
+  "id": "localai",
+  "name": "LocalAI",
+  "icon": "localai",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:8080/v1",
+  "key_required": false,
+  "key_env": "LOCALAI_API_KEY",
+  "docs_url": "https://github.com/mudler/LocalAI/blob/master/docs/content/start/quickstart.md",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "LocalAI listens on port 8080 and serves the OpenAI-compatible API under /v1; authentication is off by default. Optional LOCALAI_API_KEY on the server: save it with Add key (optional) if you set one. LampCode also reads this variable from its own environment if it is set there. Port 8080 is also used by llamafile.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

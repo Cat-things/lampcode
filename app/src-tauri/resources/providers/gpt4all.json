@@ -1,0 +1,19 @@
+{
+  "id": "gpt4all",
+  "name": "GPT4All",
+  "icon": "gpt4all",
+  "protocol": "openai_chat",
+  "base_url": "http://127.0.0.1:4891/v1",
+  "key_required": false,
+  "docs_url": "https://docs.gpt4all.io/gpt4all_api_server/home.html",
+  "checked": "2026-11-20",
+  "free_tier": "local",
+  "free_tier_note": "GPT4All's local API server listens on port 4891 by default (configurable as API Server Port) with base URL http://localhost:4891/v1. You must enable it in the GPT4All app settings first. The docs mention no authentication.",
+  "region": "Local",
+  "tags": [
+    "local"
+  ],
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

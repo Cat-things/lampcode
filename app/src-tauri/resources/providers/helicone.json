@@ -1,0 +1,14 @@
+{
+  "id": "helicone",
+  "name": "Helicone AI Gateway",
+  "icon": "helicone",
+  "protocol": "openai_chat",
+  "base_url": "https://ai-gateway.helicone.ai",
+  "key_env": "HELICONE_API_KEY",
+  "docs_url": "https://docs.helicone.ai/gateway/overview",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The AI Gateway page uses this base URL with the OpenAI SDK (no /v1 suffix shown) and a Helicone API key. With credits Helicone manages provider keys and charges 0% markup; BYOK is listed as supported. The page does not mention free credits, a /models endpoint or a signup URL. Model ids are plain names such as gpt-4o or claude-sonnet-4. The older proxy mode (https://gateway.helicone.ai with Helicone-Auth and Helicone-Target-Url headers) cannot be expressed in a preset, so it is not offered.",
+  "region": "Unknown",
+  "tags": ["router"]
+}

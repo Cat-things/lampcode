@@ -1,0 +1,27 @@
+{
+  "id": "stepfun",
+  "name": "StepFun",
+  "icon": "stepfun",
+  "protocol": "openai_chat",
+  "base_url": "https://api.stepfun.ai/v1",
+  "key_env": "STEPFUN_API_KEY",
+  "signup_url": "https://platform.stepfun.ai/interface-key",
+  "docs_url": "https://platform.stepfun.ai/docs/en/quickstart/overview",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked do not mention free credits. The docs document no env var; STEPFUN_API_KEY is our name. International and mainland platforms use separate accounts and keys.",
+  "region": "Unknown",
+  "tags": [],
+  "variants": [
+    {
+      "id": "cn",
+      "name": "Mainland China (platform.stepfun.com)",
+      "base_url": "https://api.stepfun.com/v1",
+      "region": "CN"
+    }
+  ],
+  "catalog_id": "stepfun-ai",
+  "quirks": {
+    "ratelimit_headers": "none"
+  }
+}

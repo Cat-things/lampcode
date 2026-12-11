@@ -1,9 +1,19 @@
 //! Protocol adapters. Each one is a pure request builder plus a stream state
 //! machine (both unit tested), wired to HTTP through the guarded client.
 
+pub mod agent_cli;
 pub mod anthropic;
+pub mod azure;
+pub mod bedrock;
+pub mod cohere;
+pub mod eventstream;
+pub mod gemini;
+mod google;
 pub mod ollama;
 pub mod openai_chat;
+pub mod openai_responses;
+pub mod sigv4;
+pub mod vertex;
 
 use super::{ChatEvent, EventStream, Preset, Protocol, Provider, ProviderError, ratelimit};
 use crate::security::net::{GuardedClient, NetError};
@@ -57,10 +67,28 @@ impl Endpoint {
     }
 
     pub fn bearer(&self, h: &mut HeaderMap) {
-        if let Some(k) = &self.key
-            && let Some(v) = Self::secret_header(&format!("Bearer {}", k.expose_secret()))
+        let Some(k) = &self.key else { return };
+        // A preset can move the key to a custom header (validated at load).
+        if let Some(name) = self.preset.quirks.auth_header.as_deref()
+            && let Ok(name) = HeaderName::from_bytes(name.as_bytes())
         {
+            let prefix = self.preset.quirks.auth_prefix.as_deref().unwrap_or("");
+            if let Some(v) = Self::secret_header(&format!("{prefix}{}", k.expose_secret())) {
+                h.insert(name, v);
+            }
+            return;
+        }
+        if let Some(v) = Self::secret_header(&format!("Bearer {}", k.expose_secret())) {
             h.insert(reqwest::header::AUTHORIZATION, v);
+        }
+    }
+
+    /// Add the credential header the provider's protocol expects: `api-key`
+    /// for Azure, `Authorization: Bearer` for everything else that uses this.
+    pub fn auth(&self, h: &mut HeaderMap) {
+        match self.preset.protocol {
+            Protocol::Azure => azure::apply_key(self, h),
+            _ => self.bearer(h),
         }
     }
 
@@ -72,18 +100,27 @@ impl Endpoint {
     }
 }
 
-pub fn build(endpoint: Endpoint) -> Box<dyn Provider> {
-    match endpoint.preset.protocol {
-        Protocol::OpenaiChat => Box::new(openai_chat::OpenAiChat(endpoint)),
+pub fn build(endpoint: Endpoint) -> Result<Box<dyn Provider>, ProviderError> {
+    Ok(match endpoint.preset.protocol {
+        // Cloudflare Workers AI documents an OpenAI-compatible endpoint, so it
+        // shares that adapter; only the account id in the URL differs.
+        Protocol::OpenaiChat | Protocol::Cloudflare => Box::new(openai_chat::OpenAiChat(endpoint)),
         Protocol::Anthropic => Box::new(anthropic::Anthropic(endpoint)),
         Protocol::Ollama => Box::new(ollama::Ollama(endpoint)),
-    }
+        Protocol::Gemini => Box::new(gemini::Gemini(endpoint)),
+        Protocol::Vertex => Box::new(vertex::Vertex::new(endpoint)?),
+        Protocol::Bedrock => Box::new(bedrock::Bedrock::new(endpoint)?),
+        Protocol::Azure => Box::new(azure::Azure::new(endpoint)?),
+        Protocol::OpenaiResponses => Box::new(openai_responses::OpenAiResponses(endpoint)),
+        Protocol::Cohere => Box::new(cohere::Cohere(endpoint)),
+    })
 }
 
 fn net_err(e: NetError) -> ProviderError {
     match e {
         NetError::Blocked(h) => ProviderError::Blocked(h),
         NetError::BadUrl => ProviderError::Other("invalid provider URL".into()),
+        e @ NetError::Downgrade(_) => ProviderError::Other(e.to_string()),
     }
 }
 
@@ -189,4 +226,77 @@ where
 /// Read a JSON number at a dotted path, e.g. `cost` or `cost_details.total`.
 pub fn json_path_f64(v: &serde_json::Value, path: &str) -> Option<f64> {
     path.split('.').try_fold(v, |cur, k| cur.get(k))?.as_f64()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::providers::preset::parse_preset;
+    use crate::security::net::Allowlist;
+
+    fn endpoint(protocol: &str) -> Endpoint {
+        let preset = parse_preset(
+            "t.json",
+            &format!(
+                r#"{{"id":"t","name":"T","icon":"x","protocol":"{protocol}","base_url":"https://api.example.com/v1",
+                "docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US"}}"#
+            ),
+        )
+        .unwrap();
+        Endpoint {
+            base_url: preset.base_url.clone(),
+            preset: Arc::new(preset),
+            key: None,
+            client: GuardedClient::new(Allowlist::new()),
+        }
+    }
+
+    #[test]
+    fn protocols_with_an_adapter_build() {
+        for p in [
+            "openai_chat",
+            "anthropic",
+            "ollama",
+            "cloudflare",
+            "openai_responses",
+            "cohere",
+        ] {
+            assert!(build(endpoint(p)).is_ok(), "{p}");
+        }
+    }
+
+    #[test]
+    fn every_protocol_has_an_adapter() {
+        use crate::providers::Protocol::*;
+        // Exhaustive on purpose: a new protocol must be wired into `build`.
+        for p in [
+            OpenaiChat,
+            Anthropic,
+            Ollama,
+            OpenaiResponses,
+            Gemini,
+            Vertex,
+            Bedrock,
+            Azure,
+            Cohere,
+            Cloudflare,
+        ] {
+            let name = serde_json::to_value(p).unwrap();
+            let mut ep = endpoint(name.as_str().unwrap());
+            // Credentials and region shapes that the multi-part protocols need.
+            match p {
+                Bedrock => {
+                    ep.base_url = "https://bedrock-runtime.us-east-1.amazonaws.com".into();
+                    ep.key = Some(Arc::new(SecretString::from(
+                        r#"{"access_key_id":"AKIDEXAMPLE","secret_access_key":"x"}"#,
+                    )));
+                }
+                Azure => ep.key = Some(Arc::new(SecretString::from("k"))),
+                Vertex => continue, // needs a real service account, covered in providers_google.rs
+                _ => {}
+            }
+            let r = build(ep);
+            assert!(r.is_ok(), "{name}: {:?}", r.err());
+        }
+    }
 }

@@ -1,0 +1,28 @@
+{
+  "id": "azure",
+  "name": "Azure OpenAI / AI Foundry",
+  "icon": "azure",
+  "protocol": "azure",
+  "base_url": "https://{resource}.openai.azure.com/openai/v1",
+  "key_env": "AZURE_OPENAI_API_KEY",
+  "signup_url": "https://ai.azure.com",
+  "docs_url": "https://learn.microsoft.com/en-us/azure/ai-foundry/openai/api-version-lifecycle",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Billed through an Azure subscription; the docs checked state no free tier. Uses the v1 API (no api-version parameter) with the api-key header. The model field is your deployment name.",
+  "region": "Regional (you choose)",
+  "tags": [],
+  "catalog_id": "azure",
+  "quirks": {
+    "max_tokens_field": "max_completion_tokens",
+    "stream_usage": true,
+    "ratelimit_headers": "none"
+  },
+  "params": [
+    {
+      "id": "resource",
+      "label": "Azure resource name",
+      "required": true
+    }
+  ]
+}

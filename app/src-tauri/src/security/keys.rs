@@ -14,6 +14,8 @@ pub enum KeySource {
     Env,
     Keychain,
     AgeFile,
+    /// A named profile in the shared AWS credentials file (Bedrock only).
+    Profile,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -105,10 +107,28 @@ impl SecretBackend for OsKeychain {
 
 /// Fallback store: one age file (scrypt passphrase) holding a JSON map of
 /// provider id to key. The passphrase lives only in memory.
+///
+/// Decrypting runs scrypt, which takes about a second at the production work factor, so the
+/// decrypted map is kept in memory (wiped on drop) until the passphrase changes, the map is
+/// written, or the file on disk changes. A wrong passphrase is remembered the same way, so a
+/// screen listing every provider costs one decrypt, not one per provider.
 pub struct AgeFile {
     path: PathBuf,
     passphrase: Mutex<Option<SecretString>>,
     work_factor: u8,
+    cache: Mutex<Cached>,
+    decrypts: std::sync::atomic::AtomicUsize,
+}
+
+/// Size and modification time of the key file, to notice a change made outside this process.
+type Stamp = Option<(u64, std::time::SystemTime)>;
+
+#[derive(Default)]
+enum Cached {
+    #[default]
+    Empty,
+    Map(Stamp, Zmap),
+    BadPassphrase(Stamp),
 }
 
 impl AgeFile {
@@ -121,11 +141,28 @@ impl AgeFile {
             path,
             passphrase: Mutex::new(None),
             work_factor,
+            cache: Mutex::new(Cached::Empty),
+            decrypts: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
     pub fn unlock(&self, passphrase: SecretString) {
-        *self.passphrase.lock().unwrap() = Some(passphrase);
+        let mut slot = self.passphrase.lock().unwrap();
+        *slot = Some(passphrase);
+        // Cleared while the passphrase lock is held, so no reader pairs the new passphrase with
+        // a map (or a failure) from the old one.
+        *self.cache.lock().unwrap() = Cached::Empty;
+    }
+
+    /// How many times the file was decrypted (for tests of the cache).
+    #[doc(hidden)]
+    pub fn decrypt_count(&self) -> usize {
+        self.decrypts.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn stamp(&self) -> Stamp {
+        let m = std::fs::metadata(&self.path).ok()?;
+        Some((m.len(), m.modified().ok()?))
     }
 
     pub fn is_unlocked(&self) -> bool {
@@ -140,18 +177,50 @@ impl AgeFile {
         self.passphrase.lock().unwrap().clone().ok_or(KeyError::Locked)
     }
 
-    /// Decrypt the whole map. Missing file = empty map (no passphrase needed).
-    fn load(&self) -> Result<Zmap, KeyError> {
+    /// Run `f` on the decrypted map. Missing file = empty map (no passphrase needed). Decrypts
+    /// only when nothing usable is cached (see the type docs).
+    fn with_map<R>(&self, f: impl FnOnce(&BTreeMap<String, String>) -> R) -> Result<R, KeyError> {
         if !self.exists() {
-            return Ok(Zmap::default());
+            return Ok(f(&BTreeMap::new()));
         }
         let pass = self.passphrase()?;
+        let stamp = self.stamp();
+        let mut cache = self.cache.lock().unwrap();
+        match &*cache {
+            Cached::Map(s, map) if *s == stamp => return Ok(f(&map.0)),
+            Cached::BadPassphrase(s) if *s == stamp => return Err(KeyError::BadPassphrase),
+            _ => {}
+        }
+        match self.decrypt(pass) {
+            Ok(map) => {
+                let out = f(&map.0);
+                *cache = Cached::Map(stamp, map);
+                Ok(out)
+            }
+            Err(KeyError::BadPassphrase) => {
+                *cache = Cached::BadPassphrase(stamp);
+                Err(KeyError::BadPassphrase)
+            }
+            Err(e) => {
+                *cache = Cached::Empty;
+                Err(e)
+            }
+        }
+    }
+
+    fn decrypt(&self, pass: SecretString) -> Result<Zmap, KeyError> {
+        self.decrypts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let ciphertext = std::fs::read(&self.path).map_err(|e| KeyError::Other(e.to_string()))?;
         let mut identity = age::scrypt::Identity::new(pass);
         identity.set_max_work_factor(self.work_factor.max(18));
         let plain = zeroize::Zeroizing::new(age::decrypt(&identity, &ciphertext).map_err(|_| KeyError::BadPassphrase)?);
         let map: BTreeMap<String, String> = serde_json::from_slice(&plain).map_err(|_| KeyError::BadPassphrase)?;
         Ok(Zmap(map))
+    }
+
+    /// A copy of the decrypted map to change and save (wiped on drop).
+    fn load(&self) -> Result<Zmap, KeyError> {
+        self.with_map(|m| Zmap(m.clone()))
     }
 
     fn save(&self, map: &Zmap) -> Result<(), KeyError> {
@@ -165,6 +234,8 @@ impl AgeFile {
         }
         // Write-then-rename so a crash never leaves a half-written key file.
         let tmp = self.path.with_extension("age.tmp");
+        // The file is about to change: drop the cached copy whatever happens next.
+        *self.cache.lock().unwrap() = Cached::Empty;
         std::fs::write(&tmp, &ciphertext).map_err(|e| KeyError::Other(e.to_string()))?;
         std::fs::rename(&tmp, &self.path).map_err(|e| KeyError::Other(e.to_string()))
     }
@@ -185,7 +256,7 @@ impl Drop for Zmap {
 
 impl SecretBackend for AgeFile {
     fn get(&self, id: &str) -> Result<Option<SecretString>, KeyError> {
-        Ok(self.load()?.0.get(id).map(|v| SecretString::from(v.clone())))
+        self.with_map(|m| m.get(id).map(|v| SecretString::from(v.clone())))
     }
     fn set(&self, id: &str, value: &SecretString) -> Result<(), KeyError> {
         // Check the passphrase up front so a locked store never touches disk.
@@ -275,6 +346,12 @@ impl KeyStore {
             .insert(provider_id.to_string(), env_var.to_string());
     }
 
+    /// Forget a provider's env var mapping (its pack was removed or replaced), so the id can
+    /// never resolve that env var again.
+    pub fn unregister_env_var(&self, provider_id: &str) {
+        self.env_vars.lock().unwrap().remove(provider_id);
+    }
+
     pub fn age(&self) -> &AgeFile {
         &self.age
     }
@@ -316,6 +393,11 @@ impl KeyStore {
         self.age.delete(provider_id)
     }
 
+    /// Where the saved key for this provider lives, without reading its value out.
+    pub fn source(&self, provider_id: &str) -> Result<Option<KeySource>, KeyError> {
+        Ok(self.resolve(provider_id)?.map(|(_, source)| source))
+    }
+
     pub fn preview(&self, provider_id: &str) -> Result<Option<KeyPreview>, KeyError> {
         Ok(self.resolve(provider_id)?.map(|(k, source)| KeyPreview {
             source,
@@ -348,6 +430,28 @@ pub mod tests_support {
             self.0.lock().unwrap().remove(id);
             Ok(())
         }
+    }
+
+    /// No OS keychain: every call says it is unavailable, so keys go to the age file.
+    pub struct NoKeychainBackend;
+    impl SecretBackend for NoKeychainBackend {
+        fn get(&self, _: &str) -> Result<Option<SecretString>, KeyError> {
+            Err(KeyError::Unavailable("no secret service".into()))
+        }
+        fn set(&self, _: &str, _: &SecretString) -> Result<(), KeyError> {
+            Err(KeyError::Unavailable("no secret service".into()))
+        }
+        fn delete(&self, _: &str) -> Result<(), KeyError> {
+            Err(KeyError::Unavailable("no secret service".into()))
+        }
+    }
+
+    /// A key store with no keychain, keeping keys in an age file at `path` (low work factor),
+    /// unlocked with `passphrase`. No env overrides.
+    pub fn age_only_store(path: PathBuf, passphrase: &str) -> KeyStore {
+        let age = AgeFile::with_work_factor(path, 10);
+        age.unlock(SecretString::from(passphrase.to_string()));
+        KeyStore::with_env(Box::new(NoKeychainBackend), age, Box::new(|_| None))
     }
 
     /// A key store with an in-memory keychain and no env overrides.
@@ -514,6 +618,39 @@ mod tests {
 
         let d = age_in(&dir);
         assert!(matches!(d.get("groq"), Err(KeyError::Locked)));
+    }
+
+    #[test]
+    fn age_file_decrypts_once_until_it_changes_or_is_unlocked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = KeyStore::with_env(Box::new(NoKeychain), age_in(&dir), no_env());
+        store.age().unlock(SecretString::from("pw"));
+        for id in ["a", "b", "c"] {
+            store.set(id, SecretString::from(KEY)).unwrap();
+        }
+        let before = store.age().decrypt_count();
+        for _ in 0..10 {
+            for id in ["a", "b", "c", "missing"] {
+                let _ = store.preview(id).unwrap();
+            }
+        }
+        assert!(store.age().decrypt_count() - before <= 1, "one decrypt for 40 lookups");
+
+        // A write drops the cache, and the next read sees the new value.
+        store.set("d", SecretString::from("d-value-0123456789")).unwrap();
+        assert_eq!(store.get("d").unwrap().unwrap().expose_secret(), "d-value-0123456789");
+        store.delete("d").unwrap();
+        assert!(store.get("d").unwrap().is_none());
+
+        // A wrong passphrase fails without a decrypt per lookup, and unlocking again recovers.
+        store.age().unlock(SecretString::from("wrong"));
+        let before = store.age().decrypt_count();
+        for _ in 0..5 {
+            assert!(matches!(store.get("a"), Err(KeyError::BadPassphrase)));
+        }
+        assert_eq!(store.age().decrypt_count() - before, 1);
+        store.age().unlock(SecretString::from("pw"));
+        assert_eq!(store.get("a").unwrap().unwrap().expose_secret(), KEY);
     }
 
     #[test]

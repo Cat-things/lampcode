@@ -1,0 +1,1717 @@
+[
+  {
+    "id": "ai21",
+    "name": "AI21 Labs (Jamba)",
+    "icon": "ai21",
+    "protocol": "openai_chat",
+    "base_url": "https://api.ai21.com/studio/v1",
+    "key_env": "AI21_API_KEY",
+    "signup_url": "https://studio.ai21.com",
+    "docs_url": "https://docs.ai21.com/reference/jamba-1-6-api-ref",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free trial. The chat reference says streaming must be off when tools are used, so tools use the JSON-in-text protocol. Maximum output is 4096 tokens.",
+    "region": "US",
+    "tags": [],
+    "catalog_id": "ai21",
+    "quirks": {
+      "tools": "none",
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "aimlapi",
+    "name": "AI/ML API",
+    "icon": "aimlapi",
+    "protocol": "openai_chat",
+    "base_url": "https://api.aimlapi.com/v1",
+    "key_env": "AIMLAPI_API_KEY",
+    "signup_url": "https://aimlapi.com/app/keys",
+    "docs_url": "https://docs.aimlapi.com/quickstart/setting-up",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The setup page gives the base URL and a bearer key (create the key at the signup link above, sign up at https://aimlapi.com/app/sign-up) and says all keys in an account share one balance. It documents no free tier, free credits or env var (AIMLAPI_API_KEY is our name).",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ]
+  },
+  {
+    "id": "anthropic",
+    "name": "Anthropic",
+    "icon": "anthropic",
+    "protocol": "anthropic",
+    "base_url": "https://api.anthropic.com",
+    "key_env": "ANTHROPIC_API_KEY",
+    "signup_url": "https://platform.claude.com/settings/keys",
+    "docs_url": "https://platform.claude.com/docs/en/api/messages",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "Paid API. New organizations may start on a lower-limit evaluation tier.",
+    "region": "US",
+    "catalog_id": "anthropic",
+    "quirks": {
+      "reasoning": "none",
+      "ratelimit_headers": "anthropic",
+      "images": "native",
+      "anthropic_version": "2023-06-01"
+    }
+  },
+  {
+    "id": "ark",
+    "name": "ByteDance Ark (Doubao)",
+    "icon": "bytedance",
+    "protocol": "openai_chat",
+    "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+    "key_env": "ARK_API_KEY",
+    "signup_url": "https://ark.volcengine.com/region:cn-beijing/apiKey",
+    "docs_url": "https://docs.volcengine.com/docs/82379/1399008",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked do not state a free quota. Volcengine (mainland China) endpoint; models must be activated in the console before use. The model field is a Model ID (for example doubao-seed-...). The international BytePlus ModelArk endpoint could not be confirmed from official pages and is not offered.",
+    "region": "CN",
+    "tags": [],
+    "catalog_id": "volcengine",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "azure",
+    "name": "Azure OpenAI / AI Foundry",
+    "icon": "azure",
+    "protocol": "azure",
+    "base_url": "https://{resource}.openai.azure.com/openai/v1",
+    "key_env": "AZURE_OPENAI_API_KEY",
+    "signup_url": "https://ai.azure.com",
+    "docs_url": "https://learn.microsoft.com/en-us/azure/ai-foundry/openai/api-version-lifecycle",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Billed through an Azure subscription; the docs checked state no free tier. Uses the v1 API (no api-version parameter) with the api-key header. The model field is your deployment name.",
+    "region": "Regional (you choose)",
+    "tags": [],
+    "catalog_id": "azure",
+    "quirks": {
+      "max_tokens_field": "max_completion_tokens",
+      "stream_usage": true,
+      "ratelimit_headers": "none"
+    },
+    "params": [
+      {
+        "id": "resource",
+        "label": "Azure resource name",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "baseten",
+    "name": "Baseten",
+    "icon": "baseten",
+    "protocol": "openai_chat",
+    "base_url": "https://inference.baseten.co/v1",
+    "key_env": "BASETEN_API_KEY",
+    "signup_url": "https://app.baseten.co/settings/api_keys",
+    "docs_url": "https://docs.baseten.co/development/model-apis/overview",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "baseten"
+  },
+  {
+    "id": "bedrock",
+    "name": "Amazon Bedrock",
+    "icon": "bedrock",
+    "protocol": "bedrock",
+    "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
+    "key_env": "AWS_ACCESS_KEY_ID",
+    "signup_url": "https://console.aws.amazon.com/bedrock/home",
+    "docs_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Pay per use; the docs checked state no free tier. Credentials come from the AWS environment variables (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, optional AWS_SESSION_TOKEN), then a saved key, then the shared credentials file. Requests are signed with SigV4 against the Converse API.",
+    "region": "Regional (you choose)",
+    "tags": [],
+    "catalog_id": "amazon-bedrock",
+    "quirks": {
+      "ratelimit_headers": "none",
+      "images": "native"
+    },
+    "params": [
+      {
+        "id": "region",
+        "label": "AWS region (for example us-east-1)",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "berget",
+    "name": "Berget AI",
+    "icon": "berget",
+    "protocol": "openai_chat",
+    "base_url": "https://api.berget.ai/v1",
+    "key_env": "BERGET_API_KEY",
+    "signup_url": "https://console.berget.ai",
+    "docs_url": "https://docs.berget.ai/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier. Berget states all inference runs on its infrastructure in Stockholm. The env var name is not documented by the provider.",
+    "region": "EU",
+    "tags": [
+      "eu"
+    ],
+    "catalog_id": "berget"
+  },
+  {
+    "id": "cerebras",
+    "name": "Cerebras",
+    "icon": "cerebras",
+    "protocol": "openai_chat",
+    "base_url": "https://api.cerebras.ai/v1",
+    "key_env": "CEREBRAS_API_KEY",
+    "signup_url": "https://cloud.cerebras.ai",
+    "docs_url": "https://inference-docs.cerebras.ai/resources/openai",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "New accounts receive $5 in free credits after adding a verified payment method; credits expire 30 days after they are granted. Playground and API access stay inactive until a payment method is added. No renewing free tier.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "cerebras"
+  },
+  {
+    "id": "chutes",
+    "name": "Chutes",
+    "icon": "chutes",
+    "protocol": "openai_chat",
+    "base_url": "https://llm.chutes.ai/v1",
+    "key_env": "CHUTES_API_KEY",
+    "signup_url": "https://chutes.ai",
+    "docs_url": "https://www.chutes.ai/llms.txt",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Docs describe pay-as-you-go billing per token; a free tier is not mentioned.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "chutes"
+  },
+  {
+    "id": "cloudflare",
+    "name": "Cloudflare Workers AI",
+    "icon": "cloudflare",
+    "protocol": "cloudflare",
+    "base_url": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+    "key_env": "CLOUDFLARE_API_KEY",
+    "signup_url": "https://developers.cloudflare.com/workers-ai/get-started/rest-api/",
+    "docs_url": "https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "10,000 Neurons per day at no charge on Workers Free (cannot go beyond it; upgrade to Workers Paid for more), resets daily at 00:00 UTC. Some models require Workers Paid or prepaid AI Gateway credits. The OpenAI-compatible page documents /chat/completions (most text models), /embeddings and /responses (GPT-OSS only, non-streaming); it does not document a /models endpoint, so the model list may not load and model ids (for example @cf/meta/llama-3.1-8b-instruct) may need to be typed. Tool calling depends on the model (look for the function calling property in the Workers AI model catalog).",
+    "region": "Unknown",
+    "tags": [
+      "free"
+    ],
+    "catalog_id": "cloudflare-workers-ai",
+    "params": [
+      {
+        "id": "account_id",
+        "label": "Cloudflare account ID",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "cloudflare-ai-gateway",
+    "name": "Cloudflare AI Gateway",
+    "icon": "cloudflare",
+    "protocol": "openai_chat",
+    "base_url": "https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/compat",
+    "key_env": "CLOUDFLARE_AIG_API_KEY",
+    "signup_url": "https://developers.cloudflare.com/ai-gateway/get-started/",
+    "docs_url": "https://developers.cloudflare.com/ai-gateway/usage/chat-completion/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "A proxy in front of other providers; the model usage itself is billed by the upstream provider (or through Unified Billing credits, which carry a 5% fee on purchased credits). The gateway core features (analytics, caching, rate limiting) are free; log storage limits depend on your plan. Use the OpenAI-compatible unified endpoint /compat/chat/completions with model ids like openai/gpt-5-mini or workers-ai/@cf/... . Set gateway_id to default to use the auto-created default gateway. Auth: send the upstream provider key (for gateways without authentication), or store provider keys in Cloudflare (BYOK) or use Unified Billing and then save a Cloudflare API token here. A gateway with authentication enabled also needs a cf-aig-authorization header that this preset cannot send, so keep gateway authentication off. Cloudflare marks this compat endpoint deprecated for single-model chat completions (it still works); use the Cloudflare Workers AI preset for Workers AI models. The docs do not document a /models endpoint, so model ids may need to be typed. The env var name is ours; Cloudflare documents none.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "vendor_prefix": true
+      }
+    },
+    "params": [
+      {
+        "id": "account_id",
+        "label": "Cloudflare account ID",
+        "required": true
+      },
+      {
+        "id": "gateway_id",
+        "label": "AI Gateway ID (use default for the default gateway)",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "cohere",
+    "name": "Cohere",
+    "icon": "cohere",
+    "protocol": "cohere",
+    "base_url": "https://api.cohere.com/v2",
+    "key_env": "CO_API_KEY",
+    "signup_url": "https://dashboard.cohere.com/api-keys",
+    "docs_url": "https://docs.cohere.com/reference/chat",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free trial keys: 1,000 API calls per month and 20 chat requests per minute. Production keys are pay as you go.",
+    "region": "US",
+    "tags": [
+      "free"
+    ],
+    "catalog_id": "cohere",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "dashscope",
+    "name": "Alibaba Cloud Model Studio (Qwen)",
+    "icon": "alibaba",
+    "protocol": "openai_chat",
+    "base_url": "https://{workspace_id}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+    "key_env": "DASHSCOPE_API_KEY",
+    "signup_url": "https://modelstudio.console.alibabacloud.com/",
+    "docs_url": "https://www.alibabacloud.com/help/en/model-studio/first-api-call-to-qwen",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "New users get a free quota per model (typically 1,000,000 tokens, valid 90 days) only for Singapore-region models with International deployment scope. Each region has its own endpoint, API key and model list. The workspace-dedicated domain is the recommended form; the older dashscope-intl.aliyuncs.com domain is being replaced. The Frankfurt host exists (eu-central-1) but its OpenAI-compatible path was not confirmed, so it is not offered.",
+    "region": "Singapore",
+    "tags": [],
+    "variants": [
+      {
+        "id": "us",
+        "name": "US (Virginia)",
+        "base_url": "https://{workspace_id}.us-east-1.maas.aliyuncs.com/compatible-mode/v1",
+        "region": "US"
+      },
+      {
+        "id": "cn",
+        "name": "Mainland China (Beijing)",
+        "base_url": "https://{workspace_id}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "alibaba",
+    "quirks": {
+      "stream_usage": true,
+      "ratelimit_headers": "none"
+    },
+    "params": [
+      {
+        "id": "workspace_id",
+        "label": "Model Studio workspace ID",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "deepinfra",
+    "name": "DeepInfra",
+    "icon": "deepinfra",
+    "protocol": "openai_chat",
+    "base_url": "https://api.deepinfra.com/v1/openai",
+    "key_env": "DEEPINFRA_API_KEY",
+    "signup_url": "https://deepinfra.com/dash/keys",
+    "docs_url": "https://docs.deepinfra.com/chat/overview",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "deepinfra"
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "icon": "deepseek",
+    "protocol": "openai_chat",
+    "base_url": "https://api.deepseek.com",
+    "key_env": "DEEPSEEK_API_KEY",
+    "signup_url": "https://platform.deepseek.com/api_keys",
+    "docs_url": "https://api-docs.deepseek.com/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs mention topped-up and granted balances but no free tier. The OpenAI-compatible endpoint is used because the Anthropic-compatible one (https://api.deepseek.com/anthropic) ignores cache_control. Thinking mode returns reasoning_content, which must be sent back on later turns when tools are used.",
+    "region": "CN",
+    "tags": [],
+    "catalog_id": "deepseek",
+    "quirks": {
+      "reasoning": "reasoning_content",
+      "send_reasoning_back": true,
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "docker-model-runner",
+    "name": "Docker Model Runner",
+    "icon": "docker-model-runner",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:12434/engines/v1",
+    "key_required": false,
+    "docs_url": "https://docs.docker.com/ai/model-runner/api-reference/",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "Docker's docs list http://localhost:12434/engines/v1 as the base URL for OpenAI SDKs and clients. Host TCP access must be enabled in Docker Model Runner settings first. No API key: the docs say the Authorization header is ignored.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "edenai",
+    "name": "Eden AI",
+    "icon": "edenai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.edenai.run/v3",
+    "key_env": "EDENAI_API_KEY",
+    "signup_url": "https://app.edenai.run/",
+    "docs_url": "https://www.edenai.co/docs/v3/llms/chat-completions",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Pay per use with no minimum commitment; the docs checked state no free credits. Chat completions are POST /v3/chat/completions with a bearer key and model ids like openai/gpt-latest or anthropic/claude-sonnet-latest. Streaming over SSE is documented; the chat page does not document a tools parameter, so tool calling is unconfirmed. Older Eden AI pages show a /v3/llm path; the current docs and OpenAPI spec use /v3. The env var name is ours; the docs name none.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
+    "id": "featherless",
+    "name": "Featherless",
+    "icon": "featherless",
+    "protocol": "openai_chat",
+    "base_url": "https://api.featherless.ai/v1",
+    "key_env": "FEATHERLESS_API_KEY",
+    "signup_url": "https://featherless.ai/account/api-keys",
+    "docs_url": "https://featherless.ai/docs/api-overview-and-common-options",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Docs list paid concurrency-based plans (Basic $10/month, Premium $25/month); a free tier is not mentioned.",
+    "region": "Unknown",
+    "tags": []
+  },
+  {
+    "id": "fireworks",
+    "name": "Fireworks AI",
+    "icon": "fireworks",
+    "protocol": "openai_chat",
+    "base_url": "https://api.fireworks.ai/inference/v1",
+    "key_env": "FIREWORKS_API_KEY",
+    "signup_url": "https://app.fireworks.ai/settings/users/api-keys",
+    "docs_url": "https://docs.fireworks.ai/tools-sdks/openai-compatibility",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "fireworks-ai"
+  },
+  {
+    "id": "friendli",
+    "name": "Friendli",
+    "icon": "friendli",
+    "protocol": "openai_chat",
+    "base_url": "https://api.friendli.ai/serverless/v1",
+    "key_env": "FRIENDLI_API_KEY",
+    "signup_url": "https://friendli.ai/suite/~/setting/keys",
+    "docs_url": "https://friendli.ai/docs/guides/serverless_endpoints/openai_compatibility",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "friendli"
+  },
+  {
+    "id": "gemini",
+    "name": "Google Gemini",
+    "icon": "gemini",
+    "protocol": "gemini",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta",
+    "key_env": "GEMINI_API_KEY",
+    "signup_url": "https://aistudio.google.com/apikey",
+    "docs_url": "https://aistudio.google.com/docs/interactions-overview",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free tier for several models (see the pricing page); some models are paid only. On the free tier, content may be used to improve Google's products.",
+    "region": "US",
+    "tags": [
+      "free"
+    ],
+    "catalog_id": "google",
+    "quirks": {
+      "ratelimit_headers": "none",
+      "images": "native"
+    }
+  },
+  {
+    "id": "gpt4all",
+    "name": "GPT4All",
+    "icon": "gpt4all",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:4891/v1",
+    "key_required": false,
+    "docs_url": "https://docs.gpt4all.io/gpt4all_api_server/home.html",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "GPT4All's local API server listens on port 4891 by default (configurable as API Server Port) with base URL http://localhost:4891/v1. You must enable it in the GPT4All app settings first. The docs mention no authentication.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "groq",
+    "name": "Groq",
+    "icon": "groq",
+    "protocol": "openai_chat",
+    "base_url": "https://api.groq.com/openai/v1",
+    "key_env": "GROQ_API_KEY",
+    "signup_url": "https://console.groq.com/keys",
+    "docs_url": "https://console.groq.com/docs/openai",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free plan with per-model rate limits (see console.groq.com/docs/rate-limits).",
+    "region": "US",
+    "tags": [
+      "free"
+    ],
+    "catalog_id": "groq",
+    "quirks": {
+      "max_tokens_field": "max_completion_tokens",
+      "reasoning": "auto",
+      "ratelimit_headers": "openai"
+    }
+  },
+  {
+    "id": "helicone",
+    "name": "Helicone AI Gateway",
+    "icon": "helicone",
+    "protocol": "openai_chat",
+    "base_url": "https://ai-gateway.helicone.ai",
+    "key_env": "HELICONE_API_KEY",
+    "docs_url": "https://docs.helicone.ai/gateway/overview",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The AI Gateway page uses this base URL with the OpenAI SDK (no /v1 suffix shown) and a Helicone API key. With credits Helicone manages provider keys and charges 0% markup; BYOK is listed as supported. The page does not mention free credits, a /models endpoint or a signup URL. Model ids are plain names such as gpt-4o or claude-sonnet-4. The older proxy mode (https://gateway.helicone.ai with Helicone-Auth and Helicone-Target-Url headers) cannot be expressed in a preset, so it is not offered.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ]
+  },
+  {
+    "id": "huggingface",
+    "name": "Hugging Face Inference Providers",
+    "icon": "huggingface",
+    "protocol": "openai_chat",
+    "base_url": "https://router.huggingface.co/v1",
+    "key_env": "HF_TOKEN",
+    "signup_url": "https://huggingface.co/settings/tokens/new?ownUserPermissions=inference.serverless.write&tokenType=fineGrained",
+    "docs_url": "https://huggingface.co/docs/inference-providers/index",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "Free users get no monthly credits and must purchase credits; PRO gets $2.00 and Team or Enterprise $2.00 per seat per month (pricing page). Requests are routed to a provider serving the model; append :fastest, :cheapest or :provider to the model id to steer routing. Use a fine-grained token with the Make calls to Inference Providers permission.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ],
+    "catalog_id": "huggingface"
+  },
+  {
+    "id": "hunyuan",
+    "name": "Tencent Hunyuan (TokenHub)",
+    "icon": "tencent",
+    "protocol": "openai_chat",
+    "base_url": "https://tokenhub-intl.tencentcloudmaas.com/v1",
+    "key_env": "HUNYUAN_API_KEY",
+    "signup_url": "https://www.tencentcloud.com/document/product/1300/78949",
+    "docs_url": "https://www.tencentcloud.com/document/product/1300/80632",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "Tencent documents a New User Free Trial Package; the amount is not stated in the pages checked. Hunyuan is migrating to TokenHub, which is the endpoint used here. Models must be activated in the console before use (otherwise HTTP 402). Keys do not work across the Singapore and Guangzhou sites. HUNYUAN_API_KEY is the name used by the older Hunyuan examples; TokenHub documents no env var. TokenHub also offers an Anthropic Messages path, but the docs checked do not describe caching or thinking there.",
+    "region": "Singapore",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (Guangzhou)",
+        "base_url": "https://tokenhub.tencentcloudmaas.com/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "tencent-tokenhub",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "hyperbolic",
+    "name": "Hyperbolic",
+    "icon": "hyperbolic",
+    "protocol": "openai_chat",
+    "base_url": "https://api.hyperbolic.ai/inference/v1",
+    "key_env": "HYPERBOLIC_API_KEY",
+    "signup_url": "https://app.hyperbolic.ai/settings/api-keys",
+    "docs_url": "https://hyperbolic.ai/docs/inference/overview.md",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "Free Tier accounts can use inference after phone verification, which adds a $1 credit. Otherwise a Pro upgrade needs a one-time deposit of at least $5.",
+    "region": "Unknown",
+    "tags": []
+  },
+  {
+    "id": "infomaniak",
+    "name": "Infomaniak AI Services",
+    "icon": "infomaniak",
+    "protocol": "openai_chat",
+    "base_url": "https://api.infomaniak.com/2/ai/{product_id}/openai/v1",
+    "key_env": "INFOMANIAK_API_KEY",
+    "signup_url": "https://www.infomaniak.com/en/hosting/ai-services",
+    "docs_url": "https://www.infomaniak.com/en/support/faq/2845/quick-start-guide-llm-api",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "One million free credits to test the service for one month; a credit card is required to start using the API. Infomaniak states end-to-end processing in Switzerland, which is outside the EU, so this preset is not tagged eu. Create an API token and copy the product id from the AI Services product. The env var name is not documented by the provider.",
+    "region": "Switzerland",
+    "tags": [],
+    "catalog_id": "infomaniak",
+    "params": [
+      {
+        "id": "product_id",
+        "label": "AI Services product ID",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "ionos",
+    "name": "IONOS AI Model Hub",
+    "icon": "ionos",
+    "protocol": "openai_chat",
+    "base_url": "https://openai.inference.de-txl.ionos.com/v1",
+    "key_env": "IONOS_API_TOKEN",
+    "signup_url": "https://dcd.ionos.com",
+    "docs_url": "https://docs.ionos.com/cloud/ai/ai-model-hub/governance-and-compliance/data-handling",
+    "checked": "2026-11-21",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier; billing is usage-based per token. Tokens are created in the Data Center Designer under Management, Token Manager. IONOS states data processing is confined within Germany.",
+    "region": "EU",
+    "tags": [
+      "eu"
+    ]
+  },
+  {
+    "id": "iteracompute",
+    "name": "IteraCompute",
+    "icon": "iteracompute",
+    "protocol": "openai_chat",
+    "base_url": "https://api.iteracompute.com/v1",
+    "key_env": "ITERACOMPUTE_API_KEY",
+    "docs_url": "https://iteracompute.com/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Base URL confirmed working by the maintainer. The docs site was unreachable on the check date.",
+    "region": "Unknown",
+    "catalog_id": "iteracompute",
+    "quirks": {
+      "cost_field": "cost",
+      "stream_usage": true
+    }
+  },
+  {
+    "id": "jan",
+    "name": "Jan",
+    "icon": "jan",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:1337/v1",
+    "key_required": false,
+    "docs_url": "https://docs.jan.ai/desktop/api-server",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "Jan's local API server defaults to 127.0.0.1 port 1337 with base path /v1, and you must start the server in Jan first. An API key is optional: leave the key field empty in Jan to disable authentication, otherwise save it with Add key (optional).",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "kilo",
+    "name": "Kilo Gateway",
+    "icon": "kilo",
+    "protocol": "openai_chat",
+    "base_url": "https://ai-gateway.kilo.ai/api/v1",
+    "key_env": "KILO_API_KEY",
+    "signup_url": "https://app.kilo.ai",
+    "docs_url": "https://kilo.ai/docs/gateway/authentication",
+    "checked": "2026-11-20",
+    "free_tier": "free_models",
+    "free_tier_note": "Free models are identified by a :free suffix in the model id (for example minimax/minimax-m2.1:free). The Kilo service accepts requests to them without a key (tracked by IP address and limited to 200 per hour per IP), but LampCode only contacts a provider that has a key saved, so save a Kilo key even to use :free models; every other model needs a Kilo API key. The base URL comes from the Kilo Gateway API reference; the Kilo marketing page shows a different one (https://api.kilo.ai/api/gateway) in a code sample. BYOK is supported with no Kilo markup. The docs checked do not state a region.",
+    "region": "Unknown",
+    "tags": [
+      "free",
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "free_suffix": ":free",
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
+    "id": "koboldcpp",
+    "name": "KoboldCpp",
+    "icon": "koboldcpp",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:5001/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/LostRuins/koboldcpp/blob/concedo/README.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "KoboldCpp serves on port 5001 by default; its OpenAI-compatible API is at http://localhost:5001/v1. The --password launch flag requires clients to send an API key: save it with Add key (optional) if you set one.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "lemonade",
+    "name": "Lemonade Server (AMD)",
+    "icon": "lemonade",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:13305/v1",
+    "key_required": false,
+    "key_env": "LEMONADE_API_KEY",
+    "docs_url": "https://github.com/lemonade-sdk/lemonade/blob/main/README.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "The Lemonade README documents http://localhost:13305/v1 as the OpenAI-compatible base URL (some examples there use /api/v1, which is also documented). Optional LEMONADE_API_KEY on the server (sent as a bearer token): save it with Add key (optional) if you set one. LampCode also reads this variable from its own environment if it is set there.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "litellm",
+    "name": "LiteLLM Proxy",
+    "icon": "litellm",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:4000/v1",
+    "key_required": false,
+    "key_env": "LITELLM_API_KEY",
+    "docs_url": "https://docs.litellm.ai/docs/proxy/docker_quick_start",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "Self-hosted proxy on your machine; the models behind it are billed by whichever providers you configure in it. The quickstart listens on port 4000 and calls http://localhost:4000/v1/chat/completions. The docs say the master key is required in the compose setup and clients send a key (virtual key or master key) as a bearer token: save it as this provider's key if your proxy enforces one (the env var name is ours; LiteLLM documents none for clients). For a proxy on another host or port, change the base URL or use Add server.",
+    "region": "Local",
+    "tags": [
+      "local",
+      "router"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "llamacpp",
+    "name": "llama.cpp (llama-server)",
+    "icon": "llamacpp",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:9931/v1",
+    "key_required": false,
+    "key_env": "LLAMA_API_KEY",
+    "docs_url": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "llama-server's current README documents 127.0.0.1:9931 as the default (--port, env LLAMA_ARG_PORT); older releases and many Docker examples use 8080, so change the base URL if yours differs. Optional --api-key (env LLAMA_API_KEY): save it with Add key (optional) if you set one. LampCode also reads this variable from its own environment if it is set there.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "llamafile",
+    "name": "llamafile",
+    "icon": "llamafile",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:8080/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/mozilla-ai/llamafile/blob/main/docs/api.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "In server mode llamafile's default base address is http://127.0.0.1:8080 with OpenAI-compatible APIs under /v1 (inherited from llama-server). Optional --api-key or --api-key-file: save it with Add key (optional) if you set one. Port 8080 is also used by LocalAI and MLX server.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "lmstudio",
+    "name": "LM Studio",
+    "icon": "lmstudio",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:1234/v1",
+    "key_required": false,
+    "docs_url": "https://lmstudio.ai/docs/developer/openai-compat",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "LM Studio's OpenAI-compatible docs use http://localhost:1234/v1 (port 1234). Authentication is off by default and can be enabled under Developers > Server Settings; if you enable it, save the token with Add key (optional). The docs do not call 1234 the default, so change the base URL if you changed the server port.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "localai",
+    "name": "LocalAI",
+    "icon": "localai",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:8080/v1",
+    "key_required": false,
+    "key_env": "LOCALAI_API_KEY",
+    "docs_url": "https://github.com/mudler/LocalAI/blob/master/docs/content/start/quickstart.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "LocalAI listens on port 8080 and serves the OpenAI-compatible API under /v1; authentication is off by default. Optional LOCALAI_API_KEY on the server: save it with Add key (optional) if you set one. LampCode also reads this variable from its own environment if it is set there. Port 8080 is also used by llamafile.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "meta",
+    "name": "Meta Model API (Muse)",
+    "icon": "meta",
+    "protocol": "openai_responses",
+    "base_url": "https://api.meta.ai/v1",
+    "key_env": "MODEL_API_KEY",
+    "signup_url": "https://dev.meta.ai",
+    "docs_url": "https://dev.meta.ai/docs/protocols",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Pay as you go with no minimums; the docs checked describe no free credits. The Responses API is the vendor's recommended protocol (reasoning replay across turns). A contributor mode trades lower prices for training on your content: avoid it for private code.",
+    "region": "US",
+    "tags": [],
+    "catalog_id": "meta",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "minimax",
+    "name": "MiniMax",
+    "icon": "minimax",
+    "protocol": "anthropic",
+    "base_url": "https://api.minimax.io/anthropic",
+    "key_env": "MINIMAX_API_KEY",
+    "signup_url": "https://platform.minimax.io/user-center/basic-information/interface-key",
+    "docs_url": "https://platform.minimax.io/docs/api-reference/text-anthropic-api",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked mention pay-as-you-go balance and the M Plan subscription but no free credits. The Anthropic-compatible endpoint is used because the docs recommend it and document thinking support. temperature and top_p are ignored (fixed values), so temperature is omitted. MINIMAX_API_KEY is the name the docs use for native API samples.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (platform.minimax.cn)",
+        "base_url": "https://api.minimax.cn/anthropic",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "minimax",
+    "quirks": {
+      "temperature": {
+        "rule": "omit"
+      },
+      "reasoning": "none",
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "mistral",
+    "name": "Mistral AI",
+    "icon": "mistral",
+    "protocol": "openai_chat",
+    "base_url": "https://api.mistral.ai/v1",
+    "key_env": "MISTRAL_API_KEY",
+    "signup_url": "https://console.mistral.ai/home?profile_dialog=api-keys",
+    "docs_url": "https://docs.mistral.ai/api/",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free mode is the default workspace plan, with the lowest limits (requests per second, tokens per minute and per month) for evaluation. Codestral models are served from this same endpoint. The default api.mistral.ai endpoint is global: pick the EU region endpoint for processing pinned to the EU.",
+    "region": "Global",
+    "tags": [
+      "free"
+    ],
+    "variants": [
+      {
+        "id": "eu",
+        "name": "EU region (+10%)",
+        "base_url": "https://api.eu.mistral.ai/v1",
+        "region": "EU"
+      },
+      {
+        "id": "us",
+        "name": "US region (+10%, supported models)",
+        "base_url": "https://api.us.mistral.ai/v1",
+        "region": "US"
+      }
+    ],
+    "catalog_id": "mistral",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "mlx-lm",
+    "name": "MLX server (macOS)",
+    "icon": "mlx-lm",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:8080/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/SERVER.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "`mlx_lm.server` starts on port 8080 of localhost and serves /v1/chat/completions and /v1/models. macOS (Apple silicon) only, and untested in LampCode. The documentation mentions no authentication. Port 8080 is also used by llamafile and LocalAI.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "moonshot",
+    "name": "Moonshot AI (Kimi)",
+    "icon": "moonshot",
+    "protocol": "openai_chat",
+    "base_url": "https://api.moonshot.ai/v1",
+    "key_env": "MOONSHOT_API_KEY",
+    "signup_url": "https://platform.kimi.ai/console/api-keys",
+    "docs_url": "https://platform.kimi.ai/docs/guide/agent-support",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "A minimum recharge of $1 is required to use the API; a $5 voucher is granted once cumulative recharge reaches $5. The OpenAI-compatible endpoint is used on purpose: Moonshot also documents an Anthropic-compatible endpoint (https://api.moonshot.ai/anthropic, https://api.moonshot.cn/anthropic in mainland), but its thinking parameters (reasoning_effort) are documented only for the OpenAI endpoint. International and mainland accounts and keys are separate.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (platform.kimi.com)",
+        "base_url": "https://api.moonshot.cn/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "moonshotai",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "nebius",
+    "name": "Nebius Token Factory",
+    "icon": "nebius",
+    "protocol": "openai_chat",
+    "base_url": "https://api.tokenfactory.nebius.com/v1",
+    "key_env": "NEBIUS_API_KEY",
+    "signup_url": "https://tokenfactory.nebius.com/project/api-keys",
+    "docs_url": "https://docs.tokenfactory.nebius.com/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Formerly marketed as Nebius AI Studio; the docs now live under Token Factory. Public endpoints show Region Global and the processing location can change without notice.",
+    "region": "Global",
+    "tags": [],
+    "catalog_id": "nebius"
+  },
+  {
+    "id": "nous",
+    "name": "Nous Portal",
+    "icon": "nous",
+    "protocol": "openai_chat",
+    "base_url": "https://inference-api.nousresearch.com/v1",
+    "key_env": "NOUS_API_KEY",
+    "signup_url": "https://portal.nousresearch.com",
+    "docs_url": "https://portal.nousresearch.com/api/openapi",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked do not state a free tier (the portal links a Promotions page). The official OpenAPI spec lists /chat/completions and /completions with a stream parameter, no tools parameter and no /models path, so native tool calling is not assumed and the model list may not load. The env var name is not documented by the provider.",
+    "region": "Unknown",
+    "tags": [],
+    "quirks": {
+      "tools": "none"
+    }
+  },
+  {
+    "id": "novita",
+    "name": "Novita AI",
+    "icon": "novita",
+    "protocol": "openai_chat",
+    "base_url": "https://api.novita.ai/openai",
+    "key_env": "NOVITA_API_KEY",
+    "signup_url": "https://novita.ai/settings/key-management",
+    "docs_url": "https://docs.novita.ai/guides/llm-api",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "novita-ai"
+  },
+  {
+    "id": "nvidia",
+    "name": "NVIDIA NIM",
+    "icon": "nvidia",
+    "protocol": "openai_chat",
+    "base_url": "https://integrate.api.nvidia.com/v1",
+    "key_env": "NVIDIA_API_KEY",
+    "signup_url": "https://build.nvidia.com/",
+    "docs_url": "https://docs.api.nvidia.com/nim/reference/llm-apis",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Keys come with an NVIDIA Developer Program account (\"Get API Key\" on any model page). Free limits are not stated in the docs.",
+    "region": "US",
+    "catalog_id": "nvidia",
+    "quirks": {
+      "reasoning": "auto",
+      "ratelimit_headers": "none",
+      "model_id": {
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
+    "id": "ollama",
+    "name": "Ollama",
+    "icon": "ollama",
+    "protocol": "ollama",
+    "base_url": "http://127.0.0.1:11434",
+    "key_required": false,
+    "docs_url": "https://docs.ollama.com/faq",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "Runs on your machine. Nothing leaves it.",
+    "region": "Local",
+    "tags": [
+      "local",
+      "free"
+    ],
+    "quirks": {
+      "reasoning": "auto",
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "ollama-cloud",
+    "name": "Ollama Cloud",
+    "icon": "ollama-cloud",
+    "protocol": "ollama",
+    "base_url": "https://ollama.com",
+    "key_env": "OLLAMA_API_KEY",
+    "signup_url": "https://ollama.com/settings/keys",
+    "docs_url": "https://docs.ollama.com/cloud/api",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The cloud docs checked do not state free-tier limits (they point to a Usage page). Ollama states it processes cloud prompts and responses to answer requests and does not use them to train models; no retention period is stated. Cloud models do not currently support structured outputs.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "ollama-cloud"
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "icon": "openai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.openai.com/v1",
+    "key_env": "OPENAI_API_KEY",
+    "signup_url": "https://platform.openai.com/api-keys",
+    "docs_url": "https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "Paid API. The rate-limit guide lists a Free usage tier in allowed regions, but no free usage.",
+    "region": "US",
+    "catalog_id": "openai",
+    "quirks": {
+      "max_tokens_field": "max_completion_tokens",
+      "stream_usage": true,
+      "ratelimit_headers": "openai",
+      "images": "native"
+    }
+  },
+  {
+    "id": "opencode-zen",
+    "name": "OpenCode Zen",
+    "icon": "opencode",
+    "protocol": "openai_chat",
+    "base_url": "https://opencode.ai/inference/openai/v1",
+    "key_env": "OPENCODE_API_KEY",
+    "signup_url": "https://opencode.ai/console",
+    "docs_url": "https://opencode.ai/docs/zen/",
+    "checked": "2026-11-20",
+    "free_tier": "none",
+    "free_tier_note": "Pay-as-you-go: add credits in the OpenCode Console (a 4.6% + $0.31 processing fee applies to each credit purchase). The docs page is titled Console models and calls the service OpenCode Console; this preset keeps the Zen name from the spec. The docs list https://opencode.ai/inference/openai/v1/chat/completions as the endpoint for the Qwen3.8 Max, DeepSeek, MiniMax, GLM, Kimi and Mistral Large 4 models and the free models; GPT, Grok and Muse models are listed on a /responses endpoint and Claude models on a /messages endpoint, so those may not work here. The documented model list is https://opencode.ai/inference/v1/models (not under this base URL), so the model list may not load. The env var name appears only in the docs curl examples. Some providers retain data (OpenAI and Anthropic 30 days, Google up to 55 days, xAI 30 days) and some free models have their own retention or training terms.",
+    "warning": "OpenCode docs: \"Free-tier chat models require OpenCode; use paid models or Go from other clients.\" Free models are not usable from LampCode, so only paid models apply. Page: https://opencode.ai/docs/zen/",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ]
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "icon": "openrouter",
+    "protocol": "openai_chat",
+    "base_url": "https://openrouter.ai/api/v1",
+    "key_env": "OPENROUTER_API_KEY",
+    "signup_url": "https://openrouter.ai/settings/keys",
+    "docs_url": "https://openrouter.ai/docs/api-reference/overview",
+    "checked": "2026-11-20",
+    "free_tier": "free_models",
+    "free_tier_note": "Models ending in :free cost nothing: 20 requests/min and 50/day, or 1000/day after buying 10 credits.",
+    "region": "US",
+    "tags": [
+      "free",
+      "router"
+    ],
+    "variants": [
+      {
+        "id": "eu",
+        "name": "EU routing (Business/Enterprise)",
+        "base_url": "https://eu.openrouter.ai/api/v1",
+        "region": "EU"
+      }
+    ],
+    "catalog_id": "openrouter",
+    "quirks": {
+      "reasoning": "auto",
+      "cost_field": "cost",
+      "extra_headers": {
+        "HTTP-Referer": "https://github.com/Cat-things/lampcode",
+        "X-OpenRouter-Title": "LampCode"
+      },
+      "ratelimit_headers": "simple",
+      "model_id": {
+        "free_suffix": ":free",
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
+    "id": "ovhcloud",
+    "name": "OVHcloud AI Endpoints",
+    "icon": "ovhcloud",
+    "protocol": "openai_chat",
+    "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+    "key_env": "OVH_AI_ENDPOINTS_ACCESS_TOKEN",
+    "signup_url": "https://www.ovhcloud.com/en/public-cloud/ai-endpoints/",
+    "docs_url": "https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-getting-started",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Free-tier terms are not stated. Rate limits: anonymous 2 requests per minute per IP and per model; with an API key 400 requests per minute per project and model. Keys from Public Cloud projects in Discovery mode (no payment method) cannot use the service. OVHcloud states AI Endpoints are hosted and run in the European Union (product page) with zero data retention beyond billing data.",
+    "region": "EU",
+    "tags": [
+      "eu"
+    ],
+    "catalog_id": "ovhcloud"
+  },
+  {
+    "id": "parasail",
+    "name": "Parasail",
+    "icon": "parasail",
+    "protocol": "openai_chat",
+    "base_url": "https://api.parasail.io/v1",
+    "key_env": "PARASAIL_API_KEY",
+    "signup_url": "https://www.saas.parasail.io/keys",
+    "docs_url": "https://docs.parasail.io/parasail-docs/quickstart/serverless",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Docs describe pay-per-token serverless; a free tier is not mentioned.",
+    "region": "Unknown",
+    "tags": []
+  },
+  {
+    "id": "perplexity",
+    "name": "Perplexity Orchestrator",
+    "icon": "perplexity",
+    "protocol": "openai_chat",
+    "base_url": "https://api.perplexity.ai/orchestrator/v1",
+    "key_env": "PERPLEXITY_API_KEY",
+    "signup_url": "https://console.perplexity.ai/project/keys",
+    "docs_url": "https://docs.perplexity.ai/getting-started/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier; they mention only sign-up credit and say to buy API credits before calling the API. Uses the Orchestrator API (Chat Completions format); features depend on the model. Sonar Chat Completions support ended on September 27, 2026 per the Sonar page, and the Agent API at /v1 uses the OpenAI Responses format, which this preset does not use.",
+    "region": "Unknown",
+    "tags": []
+  },
+  {
+    "id": "pollinations",
+    "name": "Pollinations",
+    "icon": "pollinations",
+    "protocol": "openai_chat",
+    "base_url": "https://gen.pollinations.ai/v1",
+    "key_env": "POLLINATIONS_API_KEY",
+    "signup_url": "https://enter.pollinations.ai/keys",
+    "docs_url": "https://gen.pollinations.ai/docs",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The API docs require a secret key for generation (\"Use a secret key from enter.pollinations.ai for generation requests\") and describe no anonymous or free text access, so this preset is not keyless. Requests draw from your account balance; no free tier is documented. Chat is POST /v1/chat/completions. Model listing endpoints need no key. The docs examples use POLLINATIONS_API_KEY.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ]
+  },
+  {
+    "id": "portkey",
+    "name": "Portkey",
+    "icon": "portkey",
+    "protocol": "openai_chat",
+    "base_url": "https://api.portkey.ai/v1",
+    "key_env": "PORTKEY_API_KEY",
+    "docs_url": "https://portkey.ai/docs/api-reference/inference-api/authentication",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The base URL comes from the Portkey inference API introduction and the key is sent in the x-portkey-api-key header (not Authorization), as in the docs cURL example; $PORTKEY_API_KEY is the variable the example uses. Upstream selection: the Portkey universal API docs (https://portkey.ai/docs/product/ai-gateway/universal-api) route by the model string, for example @anthropic-provider/claude-sonnet-4-5-20250514, where the part before the slash is a provider slug from your Portkey Model Catalog. The x-portkey-provider header appears there only in custom-host examples, so this preset does not send it; type model ids as @provider-slug/model. Saved configs (x-portkey-config) are a separate routing option and are not sent. The pages checked do not document a free tier, a signup URL or a /models endpoint.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ],
+    "quirks": {
+      "auth_header": "x-portkey-api-key"
+    }
+  },
+  {
+    "id": "qianfan",
+    "name": "Baidu Qianfan (ERNIE)",
+    "icon": "baidu",
+    "protocol": "openai_chat",
+    "base_url": "https://api.baiduqianfan.ai/v1",
+    "key_env": "QIANFAN_API_KEY",
+    "signup_url": "https://console.bce.baidu.com/iam/#/iam/apikey/list",
+    "docs_url": "https://intl.cloud.baidu.com/doc/qianfan/index.html",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked do not state a free quota. The docs document no env var; QIANFAN_API_KEY is our name. Keys are bearer tokens (bce-v3/ALTAK-...). The mainland endpoint uses the /v2 path.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (Baidu AI Cloud)",
+        "base_url": "https://qianfan.baidubce.com/v2",
+        "region": "CN"
+      }
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "regolo",
+    "name": "Regolo",
+    "icon": "regolo",
+    "protocol": "openai_chat",
+    "base_url": "https://api.regolo.ai/v1",
+    "key_env": "REGOLO_API_KEY",
+    "signup_url": "https://dashboard.regolo.ai",
+    "docs_url": "https://docs.regolo.ai/getting-started/first-api-call/",
+    "checked": "2026-11-20",
+    "free_tier": "trial_credits",
+    "free_tier_note": "30-day free trial with 1M tokens per day and stricter rate limits; no credit card required (regolo.ai pricing page, not the docs site). Regolo states zero data retention with full European data residency in European data centers (regolo.ai homepage). The env var name is not documented by the provider.",
+    "region": "EU",
+    "tags": [
+      "eu"
+    ],
+    "catalog_id": "regolo-ai"
+  },
+  {
+    "id": "reka",
+    "name": "Reka",
+    "icon": "reka",
+    "protocol": "openai_chat",
+    "base_url": "https://api.reka.ai/v1",
+    "key_env": "REKA_API_KEY",
+    "signup_url": "https://developer.reka.ai/keys",
+    "docs_url": "https://docs.reka.ai/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier. Tool and structured output support is per model: check supported_features from GET /v1/models.",
+    "region": "US",
+    "tags": [],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "requesty",
+    "name": "Requesty",
+    "icon": "requesty",
+    "protocol": "openai_chat",
+    "base_url": "https://router.requesty.ai/v1",
+    "key_env": "REQUESTY_API_KEY",
+    "signup_url": "https://app.requesty.ai/sign-up",
+    "docs_url": "https://docs.requesty.ai/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "free_models",
+    "free_tier_note": "Free models need no credit card and are free for now (pricing may change). Limits apply across all free models combined: new organizations get 200 requests per day and 20 per minute, paying organizations 1,000 per day and 60 per minute (free models page, https://docs.requesty.ai/features/free-models). Model ids: a bare name such as gpt-6-luna lets Requesty pick the provider, provider/model pins one provider, policy/name uses a routing policy from your dashboard. The docs do not state a region for the default endpoint.",
+    "region": "Unknown",
+    "tags": [
+      "free",
+      "router"
+    ],
+    "variants": [
+      {
+        "id": "eu",
+        "name": "EU endpoint (Frankfurt)",
+        "base_url": "https://router.eu.requesty.ai/v1",
+        "region": "EU"
+      }
+    ]
+  },
+  {
+    "id": "sambanova",
+    "name": "SambaNova Cloud",
+    "icon": "sambanova",
+    "protocol": "openai_chat",
+    "base_url": "https://api.sambanova.ai/v1",
+    "key_env": "SAMBANOVA_API_KEY",
+    "signup_url": "https://cloud.sambanova.ai/apis",
+    "docs_url": "https://docs.sambanova.ai/",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "sambanova"
+  },
+  {
+    "id": "scaleway",
+    "name": "Scaleway Generative APIs",
+    "icon": "scaleway",
+    "protocol": "openai_chat",
+    "base_url": "https://api.scaleway.ai/v1",
+    "key_env": "SCW_SECRET_KEY",
+    "signup_url": "https://console.scaleway.com/",
+    "docs_url": "https://www.scaleway.com/en/docs/generative-apis/faq/",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Free Tier for Serverless: up to 1,000,000 tokens for token-billed models, then billed per million tokens (FAQ); the FAQ does not state whether it renews or what signup conditions apply. All Serverless models are hosted in a data center in Paris, France (FAQ). Zero Data Retention by default per the data privacy page, except that full requests may be stored up to two weeks when a request triggers an error or misuse.",
+    "region": "EU",
+    "tags": [
+      "free",
+      "eu"
+    ],
+    "catalog_id": "scaleway"
+  },
+  {
+    "id": "scoutcode",
+    "name": "ScoutCode",
+    "icon": "scoutcode",
+    "protocol": "openai_chat",
+    "base_url": "https://scoutcode.dev/v1",
+    "key_env": "SCOUTCODE_API_KEY",
+    "signup_url": "https://scoutcode.dev/account",
+    "docs_url": "https://scoutcode.dev/terms",
+    "checked": "2026-11-20",
+    "free_tier": "free_models",
+    "free_tier_note": "ScoutCode serves free models with per-day and per-minute limits that the server sets and may change (the numbers are not published in the sources checked). LampCode reads the x-scoutcode-free-* response headers to show what is left. The key is your own, created at scoutcode.dev/account, and is sent as a Bearer token. The env var name SCOUTCODE_API_KEY is the one ScoutCode's own README documents. LampCode never sends the guest header that marks ScoutCode's desktop app and never reuses its OAuth client.",
+    "region": "Unknown",
+    "tags": [
+      "free"
+    ],
+    "warning": "From the ScoutCode terms: \"Some free models may log prompts or use them to improve their models\" and \"ScoutCode may send any request to a different model or provider than the one you selected\". Do not send code or data you would not give a third party. Terms: https://scoutcode.dev/terms",
+    "quirks": {
+      "reasoning": "auto",
+      "ratelimit_headers": "scoutcode"
+    }
+  },
+  {
+    "id": "sglang",
+    "name": "SGLang",
+    "icon": "sglang",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:30000/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/sgl-project/sglang/blob/main/docs/docs/advanced_features/server_arguments.mdx",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "`python -m sglang.launch_server` defaults to host 127.0.0.1 and port 30000, with the OpenAI-compatible API under /v1. Optional --api-key (default none): save it with Add key (optional) if you set one.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "siliconflow",
+    "name": "SiliconFlow",
+    "icon": "siliconflow",
+    "protocol": "openai_chat",
+    "base_url": "https://api.siliconflow.com/v1",
+    "key_env": "SILICONFLOW_API_KEY",
+    "signup_url": "https://cloud.siliconflow.com/account/ak",
+    "docs_url": "https://docs.siliconflow.com/en/userguide/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The quickstart does not say which models are free or whether credits are granted; limits and pricing are on the Models page. The docs document no env var; SILICONFLOW_API_KEY is our name. The .com and .cn sites use separate consoles and keys.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (siliconflow.cn)",
+        "base_url": "https://api.siliconflow.cn/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "siliconflow",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "stepfun",
+    "name": "StepFun",
+    "icon": "stepfun",
+    "protocol": "openai_chat",
+    "base_url": "https://api.stepfun.ai/v1",
+    "key_env": "STEPFUN_API_KEY",
+    "signup_url": "https://platform.stepfun.ai/interface-key",
+    "docs_url": "https://platform.stepfun.ai/docs/en/quickstart/overview",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked do not mention free credits. The docs document no env var; STEPFUN_API_KEY is our name. International and mainland platforms use separate accounts and keys.",
+    "region": "Unknown",
+    "tags": [],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (platform.stepfun.com)",
+        "base_url": "https://api.stepfun.com/v1",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "stepfun-ai",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "tabbyapi",
+    "name": "TabbyAPI (ExLlama)",
+    "icon": "tabbyapi",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:5000/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/theroyallab/tabbyAPI/blob/main/config_sample.yml",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "TabbyAPI's config_sample.yml sets host 127.0.0.1 and port 5000, and it serves OpenAI-compatible routes under /v1. Authentication is ON by default (disable_auth: false), so requests fail with 401 until you use Add key (optional) and save the key from TabbyAPI's api_tokens.yml. Port 5000 is also used by text-generation-webui.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "textgen-webui",
+    "name": "text-generation-webui",
+    "icon": "textgen-webui",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:5000/v1",
+    "key_required": false,
+    "docs_url": "https://github.com/oobabooga/text-generation-webui/blob/main/docs/12%20-%20OpenAI%20API.md",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "The OpenAI-compatible API is off until you start the UI with --api. It then serves http://127.0.0.1:5000/v1 (change with --api-port or OPENEDAI_PORT). Optional --api-key: save it with Add key (optional) if you set one. Port 5000 is also used by TabbyAPI.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "together",
+    "name": "Together AI",
+    "icon": "together",
+    "protocol": "openai_chat",
+    "base_url": "https://api.together.ai/v1",
+    "key_env": "TOGETHER_API_KEY",
+    "signup_url": "https://api.together.ai/settings/projects/~current/api-keys",
+    "docs_url": "https://docs.together.ai/docs/openai-api-compatibility",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "togetherai"
+  },
+  {
+    "id": "upstage",
+    "name": "Upstage Solar",
+    "icon": "upstage",
+    "protocol": "openai_chat",
+    "base_url": "https://api.upstage.ai/v1",
+    "key_env": "UPSTAGE_API_KEY",
+    "signup_url": "https://console.upstage.ai/api-keys",
+    "docs_url": "https://console.upstage.ai/docs/capabilities/chat",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked describe pay-as-you-go and prepaid credits and state no free credits. Reasoning traces stream in delta.reasoning. A Korea-only endpoint (kr.api.upstage.ai) exists but is a Closed Beta requiring separate authorization, so it is not shipped. The env var name is a placeholder in the docs.",
+    "region": "Global",
+    "tags": [],
+    "catalog_id": "upstage",
+    "quirks": {
+      "reasoning": "reasoning"
+    }
+  },
+  {
+    "id": "venice",
+    "name": "Venice",
+    "icon": "venice",
+    "protocol": "openai_chat",
+    "base_url": "https://api.venice.ai/api/v1",
+    "key_env": "VENICE_API_KEY",
+    "signup_url": "https://venice.ai/settings/api",
+    "docs_url": "https://docs.venice.ai/overview/getting-started",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs checked state no free tier. Venice says it does not store or log prompt and response content for normal inference; for Anonymous models the model provider can still see prompt content. Processing location is not stated.",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "venice"
+  },
+  {
+    "id": "vercel-ai-gateway",
+    "name": "Vercel AI Gateway",
+    "icon": "vercel",
+    "protocol": "openai_chat",
+    "base_url": "https://ai-gateway.vercel.sh/v1",
+    "key_env": "AI_GATEWAY_API_KEY",
+    "signup_url": "https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys",
+    "docs_url": "https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions",
+    "checked": "2026-11-20",
+    "free_tier": "free_tier",
+    "free_tier_note": "Every Vercel team gets a monthly free credit that starts at the first AI Gateway request. It covers a subset of models only (not the full catalog), with lower per-model rate limits than the paid tier (429 when exceeded). Buying AI Gateway Credits moves the team to the paid tier and the monthly free credit no longer applies. The pricing page does not state the credit amount. Tokens are billed at provider list price with no markup, also with BYOK (BYOK needs purchased credits). You need a Vercel account to create the key, not a project. Model ids look like anthropic/claude-opus-5.",
+    "region": "Unknown",
+    "tags": [
+      "free",
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "vendor_prefix": true
+      }
+    }
+  },
+  {
+    "id": "vertex",
+    "name": "Google Vertex AI",
+    "icon": "vertex",
+    "protocol": "vertex",
+    "base_url": "https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}",
+    "key_env": "VERTEX_SERVICE_ACCOUNT_JSON",
+    "signup_url": "https://console.cloud.google.com/iam-admin/serviceaccounts",
+    "docs_url": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/locations",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Billed through a Google Cloud project; the docs pages checked state no free tier for service-account access. The secret is the service account key file (JSON). Google documents GOOGLE_APPLICATION_CREDENTIALS as a file path, so LampCode uses its own VERTEX_SERVICE_ACCOUNT_JSON variable, which holds the JSON contents.",
+    "region": "Regional (you choose)",
+    "tags": [],
+    "variants": [
+      {
+        "id": "global",
+        "name": "Global endpoint",
+        "base_url": "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global",
+        "region": "Global"
+      },
+      {
+        "id": "eu",
+        "name": "EU multi-region endpoint",
+        "base_url": "https://aiplatform.eu.rep.googleapis.com/v1/projects/{project}/locations/eu",
+        "region": "EU"
+      }
+    ],
+    "catalog_id": "google-vertex",
+    "quirks": {
+      "ratelimit_headers": "none",
+      "images": "native"
+    },
+    "params": [
+      {
+        "id": "project",
+        "label": "Google Cloud project ID",
+        "required": true
+      },
+      {
+        "id": "region",
+        "label": "Region (for example us-central1)",
+        "required": true
+      }
+    ]
+  },
+  {
+    "id": "vllm",
+    "name": "vLLM",
+    "icon": "vllm",
+    "protocol": "openai_chat",
+    "base_url": "http://127.0.0.1:8000/v1",
+    "key_required": false,
+    "key_env": "VLLM_API_KEY",
+    "docs_url": "https://docs.vllm.ai/en/latest/cli/serve/",
+    "checked": "2026-11-20",
+    "free_tier": "local",
+    "free_tier_note": "`vllm serve` listens on port 8000 by default and serves the OpenAI-compatible API under /v1. Optional --api-key (env VLLM_API_KEY): save it with Add key (optional) if you set one. LampCode also reads this variable from its own environment if it is set there.",
+    "region": "Local",
+    "tags": [
+      "local"
+    ],
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "xai",
+    "name": "xAI (Grok)",
+    "icon": "xai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.x.ai/v1",
+    "key_env": "XAI_API_KEY",
+    "signup_url": "https://console.x.ai/team/default/api-keys",
+    "docs_url": "https://docs.x.ai/docs/guides/chat-completions",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "The docs list no free credits; rate limits start at Tier 0 and rise with cumulative spend. Chat Completions is documented as a legacy endpoint (new features ship on the Responses API first).",
+    "region": "US",
+    "tags": [],
+    "variants": [
+      {
+        "id": "us",
+        "name": "US-only processing (+10%)",
+        "base_url": "https://us.api.x.ai/v1",
+        "region": "US"
+      }
+    ],
+    "catalog_id": "xai",
+    "quirks": {
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "zai",
+    "name": "Z.ai (Zhipu GLM)",
+    "icon": "zai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.z.ai/api/paas/v4",
+    "key_env": "ZAI_API_KEY",
+    "signup_url": "https://z.ai/manage-apikey/apikey-list",
+    "docs_url": "https://docs.z.ai/guides/overview/quick-start",
+    "checked": "2026-11-20",
+    "free_tier": "free_models",
+    "free_tier_note": "The pricing page lists GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash at no charge. The docs document no env var; ZAI_API_KEY is our name. Standard API keys are separate from Coding Plan keys (see the Z.ai Coding Plan preset). The OpenAI-compatible /paas/v4 endpoint is used on purpose: thinking (reasoning_content, reasoning_effort) and context caching are documented only there, and api.z.ai/api/anthropic is documented as a Coding Plan endpoint.",
+    "region": "Unknown",
+    "tags": [
+      "free"
+    ],
+    "variants": [
+      {
+        "id": "cn",
+        "name": "Mainland China (Zhipu BigModel)",
+        "base_url": "https://open.bigmodel.cn/api/paas/v4",
+        "region": "CN"
+      }
+    ],
+    "catalog_id": "zai",
+    "quirks": {
+      "reasoning": "reasoning_content",
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "zai-coding-plan",
+    "name": "Z.ai Coding Plan",
+    "icon": "zai",
+    "protocol": "openai_chat",
+    "base_url": "https://api.z.ai/api/coding/paas/v4",
+    "key_env": "ZAI_CODING_API_KEY",
+    "signup_url": "https://z.ai/manage-apikey/apikey-list",
+    "docs_url": "https://docs.z.ai/devpack/quick-start",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Subscription plan with its own dedicated endpoint. Coding Plan keys are not interchangeable with standard API keys. See the warning above before adding a key. The docs document no env var; ZAI_CODING_API_KEY is our name. A mainland endpoint is not documented in the pages checked. The Anthropic-compatible endpoint (https://api.z.ai/api/anthropic) is also a Coding Plan endpoint; the OpenAI-compatible one is used because it is the one with documented thinking and caching.",
+    "warning": "Z.ai usage policy: \"GLM Coding Plan may only be used within officially supported tools and products.\" \"Violations of the Usage Rules may trigger risk control measures, including rate limiting, account freezing, or other restrictions.\" \"Accounts with more than three violations may be banned.\" Policy: https://docs.z.ai/devpack/usage-policy",
+    "region": "Unknown",
+    "tags": [],
+    "catalog_id": "zai-coding-plan",
+    "quirks": {
+      "reasoning": "reasoning_content",
+      "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "zenmux",
+    "name": "ZenMux",
+    "icon": "zenmux",
+    "protocol": "openai_chat",
+    "base_url": "https://zenmux.ai/api/v1",
+    "key_env": "ZENMUX_API_KEY",
+    "signup_url": "https://zenmux.ai/platform/pay-as-you-go",
+    "docs_url": "https://zenmux.ai/docs/guide/quickstart",
+    "checked": "2026-11-20",
+    "free_tier": "unknown",
+    "free_tier_note": "Pay As You Go API keys are created after topping up a prepaid balance (account sign-in at https://zenmux.ai/login); the Builder Plan starts at $20/month. The quickstart mentions no free models or credits. Model ids use provider/model-name, for example google/gemini-3.1-pro-preview. The quickstart curl examples read ZENMUX_API_KEY.",
+    "region": "Unknown",
+    "tags": [
+      "router"
+    ],
+    "quirks": {
+      "model_id": {
+        "vendor_prefix": true
+      }
+    }
+  }
+]

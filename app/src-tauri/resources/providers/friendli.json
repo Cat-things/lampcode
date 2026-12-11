@@ -1,0 +1,15 @@
+{
+  "id": "friendli",
+  "name": "Friendli",
+  "icon": "friendli",
+  "protocol": "openai_chat",
+  "base_url": "https://api.friendli.ai/serverless/v1",
+  "key_env": "FRIENDLI_API_KEY",
+  "signup_url": "https://friendli.ai/suite/~/setting/keys",
+  "docs_url": "https://friendli.ai/docs/guides/serverless_endpoints/openai_compatibility",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "friendli"
+}

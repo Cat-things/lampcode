@@ -4,13 +4,17 @@ import { errorText } from "../../lib/format";
 import { useSettings } from "../../settings/SettingsProvider";
 import { orderProviders, useAppData } from "../../state/AppData";
 import { KeyDialog } from "./KeyDialog";
-import { savedKey } from "./keys";
+import { hasStoredKey } from "./keys";
 import { ProviderIcon } from "./ProviderIcon";
 
 type Menu = { provider: ProviderView; x: number; y: number };
 
 export function usable(p: ProviderView) {
   return p.configured && !p.disabled;
+}
+
+export function isEuHosted(p: ProviderView) {
+  return p.euHosted;
 }
 
 /**
@@ -22,14 +26,18 @@ export function ProviderRail({
   selected,
   onToggle,
   label = "Providers",
+  euOnly = false,
 }: {
   selected: string[];
   onToggle: (id: string) => void;
   label?: string;
+  /** Show only providers tagged `eu` (documented as processing in the EU). */
+  euOnly?: boolean;
 }) {
   const { providers, reloadProviders, setView } = useAppData();
-  const { settings, update } = useSettings();
+  const { settings, update, edit } = useSettings();
   const ordered = orderProviders(providers, settings.providerOrder);
+  const visible = euOnly ? ordered.filter(isEuHosted) : ordered;
   const [menu, setMenu] = useState<Menu | null>(null);
   const [keyFor, setKeyFor] = useState<ProviderView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,16 +61,14 @@ export function ProviderRail({
   }
 
   function toggleDisabled(p: ProviderView) {
-    const set = new Set(settings.disabledProviders);
-    if (set.has(p.id)) set.delete(p.id);
-    else set.add(p.id);
-    return update({ disabledProviders: [...set] });
+    return edit({ kind: "disabled", providerId: p.id, disabled: !settings.disabledProviders.includes(p.id) });
   }
 
   return (
     <div className="flex flex-col items-center gap-1.5">
       <ul aria-label={label} className="flex flex-col items-center gap-1.5">
-        {ordered.map((p, i) => {
+        {visible.map((p) => {
+          const i = ordered.indexOf(p);
           const on = selected.includes(p.id);
           const state = p.disabled ? "disabled" : p.configured ? "ready" : "not configured";
           return (
@@ -118,17 +124,18 @@ export function ProviderRail({
           menu={menu}
           onClose={() => setMenu(null)}
           items={[
-            ...(menu.provider.key === "notNeeded"
-              ? []
-              : [
-                  {
-                    label: menu.provider.key === "missing" ? "Add key..." : "Replace key...",
-                    run: () => {
-                      setMenu(null);
-                      setKeyFor(menu.provider);
-                    },
-                  },
-                ]),
+            {
+              label:
+                menu.provider.key === "notNeeded"
+                  ? "Add key (optional)..."
+                  : menu.provider.key === "missing"
+                    ? "Add key..."
+                    : "Replace key...",
+              run: () => {
+                setMenu(null);
+                setKeyFor(menu.provider);
+              },
+            },
             {
               label: "Edit...",
               run: () => {
@@ -136,7 +143,7 @@ export function ProviderRail({
                 setView({ kind: "providers", providerId: menu.provider.id });
               },
             },
-            ...(savedKey(menu.provider.key) && savedKey(menu.provider.key)?.source !== "Env"
+            ...(hasStoredKey(menu.provider.key)
               ? [{ label: "Remove key", run: () => act(() => commands.keyDelete(menu.provider.id)) }]
               : []),
             {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { commands, type ProviderView_Serialize as ProviderView } from "../../ipc/bindings";
 import { errorText } from "../../lib/format";
+import { ProviderWarning } from "./ProviderWarning";
 
 /** Paste a key once. It goes straight to the backend key store and is never shown again. */
 export function KeyDialog({ provider, onClose, onSaved }: { provider: ProviderView; onClose: () => void; onSaved: () => void }) {
@@ -52,6 +53,7 @@ export function KeyDialog({ provider, onClose, onSaved }: { provider: ProviderVi
             </>
           )}
         </p>
+        <ProviderWarning text={provider.warning} />
         {provider.signupUrl && (
           <p className="mt-2 text-ink-faint">
             Get a key at <span className="select-all text-ink-muted">{provider.signupUrl}</span>

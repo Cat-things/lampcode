@@ -9,8 +9,8 @@ import { formatContext, formatPrice } from "../../lib/format";
 import { IconEye, IconStar, IconTool } from "../../lib/icons";
 import { useSettings } from "../../settings/SettingsProvider";
 import { useAppData } from "../../state/AppData";
-import { ProviderRail, usable } from "../providers/Rail";
-import { SORTS, filterModels, loadSpeeds, modelKey, sortModels, type SortKey } from "./sortModels";
+import { ProviderRail, isEuHosted, usable } from "../providers/Rail";
+import { SORTS, filterModels, isTextModel, loadSpeeds, mediaOutputs, modelKey, sortModels, type SortKey } from "./sortModels";
 
 /** Providers whose live list was already requested this app session. */
 const fetchedLive = new Set<string>();
@@ -18,6 +18,8 @@ const fetchedLive = new Set<string>();
 export function headroom(info: RateLimitInfo | undefined): number | null {
   if (!info) return null;
   const parts: number[] = [];
+  // Nothing left means no headroom, even when the limit itself is not reported.
+  if (info.requestsRemaining === 0 || info.tokensRemaining === 0) parts.push(0);
   if (info.requestsLimit && info.requestsRemaining != null) parts.push(info.requestsRemaining / info.requestsLimit);
   if (info.tokensLimit && info.tokensRemaining != null) parts.push(info.tokensRemaining / info.tokensLimit);
   return parts.length ? Math.max(0, Math.min(1, Math.min(...parts))) : null;
@@ -89,13 +91,15 @@ export function PickerPanel({
   onClose: () => void;
 }) {
   const { providers } = useAppData();
-  const { settings, update } = useSettings();
+  const { settings, edit } = useSettings();
   const ready = providers.filter(usable);
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [limits, setLimits] = useState<Record<string, RateLimitInfo>>({});
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("cheapest");
   const [freeOnly, setFreeOnly] = useState(false);
+  const [euOnly, setEuOnly] = useState(false);
+  const [mediaOnly, setMediaOnly] = useState(false);
   const [filter, setFilter] = useState<string[]>([]);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const panel = useRef<HTMLDivElement>(null);
@@ -135,16 +139,32 @@ export function PickerPanel({
   }, [readyIds]);
 
   const favorites = useMemo(() => new Set(settings.favoriteModels), [settings.favoriteModels]);
+  const euIds = useMemo(() => new Set(providers.filter(isEuHosted).map((p) => p.id)), [providers]);
   const shown = useMemo(
-    () => sortModels(filterModels(models, { query, freeOnly, providers: filter }), sort, { favorites, speed: loadSpeeds() }),
-    [models, query, freeOnly, filter, sort, favorites],
+    () =>
+      sortModels(
+        filterModels(euOnly ? models.filter((m) => euIds.has(m.providerId)) : models, {
+          query,
+          freeOnly,
+          providers: filter,
+          media: mediaOnly,
+        }),
+        sort,
+        { favorites, speed: loadSpeeds() },
+      ),
+    [models, query, freeOnly, euOnly, euIds, filter, sort, favorites, mediaOnly],
   );
+  const noEuProvider = euOnly && !ready.some(isEuHosted);
+  // Azure chat requests name one of the user's deployments, which no API lists: the search text
+  // is offered as a deployment name instead.
+  const deploymentHosts = ready.filter(
+    (p) =>
+      p.protocol === "azure" && (filter.length === 0 || filter.includes(p.id)) && (!euOnly || isEuHosted(p)) && !mediaOnly,
+  );
+  const typed = query.trim();
 
   function toggleFavorite(key: string) {
-    const next = new Set(settings.favoriteModels);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    void update({ favoriteModels: [...next] });
+    void edit({ kind: "favorite", model: key, favorite: !settings.favoriteModels.includes(key) });
   }
 
   const listId = "model-list";
@@ -160,6 +180,7 @@ export function PickerPanel({
         <ProviderRail
           label="Filter by provider"
           selected={filter}
+          euOnly={euOnly}
           onToggle={(id) => setFilter((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))}
         />
       </div>
@@ -205,7 +226,31 @@ export function PickerPanel({
           >
             Free only
           </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={euOnly}
+            onClick={() => setEuOnly((f) => !f)}
+            className="h-8 rounded-md border border-line-strong px-2 whitespace-nowrap aria-checked:border-ok aria-checked:text-ok"
+          >
+            EU hosted
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mediaOnly}
+            title="Models that generate images or video. They can not answer a chat."
+            onClick={() => setMediaOnly((f) => !f)}
+            className="h-8 rounded-md border border-line-strong px-2 whitespace-nowrap aria-checked:border-ok aria-checked:text-ok"
+          >
+            Image/Video
+          </button>
         </div>
+        {mediaOnly && (
+          <p className="border-b border-line px-3 py-1.5 text-xs text-ink-faint">
+            Image and video models are listed for reference. Only models that write text can answer a chat.
+          </p>
+        )}
         {ready.length === 0 ? (
           <p className="p-6 text-ink-muted">No provider is set up yet. Add a key on the Providers page, or start Ollama.</p>
         ) : (
@@ -231,20 +276,24 @@ export function PickerPanel({
               const key = modelKey(m);
               const selected = value?.providerId === m.providerId && value.modelId === m.id;
               const provider = providers.find((p) => p.id === m.providerId);
+              const chat = isTextModel(m);
+              const pick = () => chat && onPick({ providerId: m.providerId, modelId: m.id });
               return (
                 <li
                   key={key}
                   role="option"
                   aria-selected={selected}
+                  aria-disabled={!chat || undefined}
+                  title={chat ? undefined : "Generates media, not text: it can not answer a chat."}
                   tabIndex={-1}
-                  onClick={() => onPick({ providerId: m.providerId, modelId: m.id })}
+                  onClick={pick}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      onPick({ providerId: m.providerId, modelId: m.id });
+                      pick();
                     }
                   }}
-                  className="group flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-surface-3 focus:bg-surface-3 aria-selected:bg-surface-3"
+                  className="group flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-surface-3 focus:bg-surface-3 aria-selected:bg-surface-3 aria-disabled:cursor-default aria-disabled:opacity-60"
                 >
                   <button
                     type="button"
@@ -264,6 +313,16 @@ export function PickerPanel({
                       {provider?.name ?? m.providerId} · {m.id}
                     </span>
                   </span>
+                  {mediaOutputs(m).map((kind) => (
+                    <span
+                      key={kind}
+                      aria-label={kind === "image" ? "Generates images" : "Generates video"}
+                      title={kind === "image" ? "Generates images" : "Generates video"}
+                      className="rounded bg-surface-3 px-1.5 py-0.5 text-xs font-bold tracking-wide text-ink-muted"
+                    >
+                      {kind === "image" ? "IMAGE" : "VIDEO"}
+                    </span>
+                  ))}
                   {m.free ? (
                     <span className="rounded bg-ok/15 px-1.5 py-0.5 text-xs font-bold tracking-wide text-ok">FREE</span>
                   ) : m.pricingKnown ? (
@@ -292,8 +351,36 @@ export function PickerPanel({
                 </li>
               );
             })}
-            {shown.length === 0 && <li className="p-4 text-ink-muted">No models match.</li>}
+            {typed &&
+              deploymentHosts.map((p) => (
+                <li
+                  key={`deployment-${p.id}`}
+                  role="option"
+                  aria-selected={false}
+                  tabIndex={-1}
+                  onClick={() => onPick({ providerId: p.id, modelId: typed })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onPick({ providerId: p.id, modelId: typed });
+                    }
+                  }}
+                  className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-surface-3 focus:bg-surface-3"
+                >
+                  {`Use deployment ${typed} on ${p.name}`}
+                </li>
+              ))}
+            {shown.length === 0 && !(typed && deploymentHosts.length > 0) && (
+              <li className="p-4 text-ink-muted">
+                {noEuProvider ? "No EU hosted provider is set up. Turn off EU hosted to see every model." : "No models match."}
+              </li>
+            )}
           </ul>
+        )}
+        {deploymentHosts.length > 0 && !typed && (
+          <p className="border-t border-line px-3 py-1.5 text-xs text-ink-faint">
+            {deploymentHosts.map((p) => p.name).join(", ")}: type your deployment name in the search box to use it.
+          </p>
         )}
         {loadErrors.length > 0 && (
           <p className="border-t border-line px-3 py-1.5 text-xs text-ink-faint">

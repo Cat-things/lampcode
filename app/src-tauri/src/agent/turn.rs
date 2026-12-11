@@ -1,6 +1,7 @@
 //! One chat turn: store the user message, stream the model's answer to the UI,
 //! store the answer with usage and cost.
 
+use crate::agent::hop::CeptionKind;
 use crate::providers::{
     ChatEvent, ChatMessage, ChatRequest, Provider, ProviderError, RateLimitInfo, Role, ToolCall, Usage,
 };
@@ -47,6 +48,11 @@ pub enum SessionEvent {
         message: String,
         saved: Option<StoredMessage>,
     },
+    /// The recursion guard stopped the request: the UI shows the Provider-ception card.
+    ProviderCeption {
+        kind: CeptionKind,
+        hops: u32,
+    },
 }
 
 pub struct TurnInput<'a> {
@@ -59,6 +65,9 @@ pub struct TurnInput<'a> {
     /// doesn't report it.
     pub prices: Option<(f64, f64)>,
     pub cancel: CancellationToken,
+    /// The provider key, so an error that echoes it back is scrubbed even when the key has no
+    /// recognisable shape (see `ProviderError::display_scrubbed`).
+    pub secret: Option<age::secrecy::SecretString>,
 }
 
 fn history(stored: &[StoredMessage]) -> Vec<ChatMessage> {
@@ -74,6 +83,43 @@ fn history(stored: &[StoredMessage]) -> Vec<ChatMessage> {
             tool_call_id: m.tool_call_id.clone(),
         })
         .collect()
+}
+
+/// The guard (or another check) refused to start this turn. The user's message is still saved,
+/// so the transcript and the composer's text are not lost.
+pub async fn record_refused(
+    db: &Db,
+    session_id: &str,
+    user_text: &str,
+    emit: &(dyn Fn(SessionEvent) + Send + Sync),
+) -> Result<(), String> {
+    let err = |e: crate::storage::StorageError| crate::security::redact(&e.to_string()).into_owned();
+    let session = db.session(session_id).await.map_err(err)?.ok_or("session not found")?;
+    if session.title.is_empty() {
+        let title: String = user_text.lines().next().unwrap_or("").chars().take(60).collect();
+        db.rename_session(session_id, &title).await.map_err(err)?;
+    }
+    let user = db
+        .append_message(
+            session_id,
+            StoredMessage {
+                id: String::new(),
+                role: Role::User,
+                content: user_text.to_string(),
+                reasoning: None,
+                tool_calls: vec![],
+                tool_call_id: None,
+                model: None,
+                usage: None,
+                cost: None,
+                error: None,
+                created_at: 0,
+            },
+        )
+        .await
+        .map_err(err)?;
+    emit(SessionEvent::UserSaved { message: user });
+    Ok(())
 }
 
 pub fn turn_cost(usage: &Usage, prices: Option<(f64, f64)>) -> Option<f64> {
@@ -235,8 +281,18 @@ pub async fn run_turn(
             });
             Ok(saved)
         }
+        Err(ProviderError::Ception(c)) => {
+            emit(SessionEvent::ProviderCeption {
+                kind: c.kind,
+                hops: c.hops,
+            });
+            Err(ProviderError::Ception(c).display_redacted())
+        }
         Err(e) => {
-            let msg = e.display_redacted();
+            let msg = {
+                use age::secrecy::ExposeSecret;
+                e.display_scrubbed(input.secret.as_ref().map(|k| k.expose_secret()))
+            };
             stored.error = Some(msg.clone());
             // Keep what arrived so the transcript matches what the user saw.
             let saved = if stored.content.is_empty() && stored.reasoning.is_none() {

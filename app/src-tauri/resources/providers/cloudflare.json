@@ -1,0 +1,25 @@
+{
+  "id": "cloudflare",
+  "name": "Cloudflare Workers AI",
+  "icon": "cloudflare",
+  "protocol": "cloudflare",
+  "base_url": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+  "key_env": "CLOUDFLARE_API_KEY",
+  "signup_url": "https://developers.cloudflare.com/workers-ai/get-started/rest-api/",
+  "docs_url": "https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/",
+  "checked": "2026-11-20",
+  "free_tier": "free_tier",
+  "free_tier_note": "10,000 Neurons per day at no charge on Workers Free (cannot go beyond it; upgrade to Workers Paid for more), resets daily at 00:00 UTC. Some models require Workers Paid or prepaid AI Gateway credits. The OpenAI-compatible page documents /chat/completions (most text models), /embeddings and /responses (GPT-OSS only, non-streaming); it does not document a /models endpoint, so the model list may not load and model ids (for example @cf/meta/llama-3.1-8b-instruct) may need to be typed. Tool calling depends on the model (look for the function calling property in the Workers AI model catalog).",
+  "region": "Unknown",
+  "tags": [
+    "free"
+  ],
+  "catalog_id": "cloudflare-workers-ai",
+  "params": [
+    {
+      "id": "account_id",
+      "label": "Cloudflare account ID",
+      "required": true
+    }
+  ]
+}

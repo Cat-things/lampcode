@@ -13,12 +13,21 @@ export function provider(id: string, over: Partial<ProviderView> = {}): Provider
     checked: "2026-11-20",
     freeTier: "free_tier",
     freeTierNote: "",
+    warning: null,
     region: "US",
     tags: [],
     key: { set: { source: "Keychain", masked: "gsk...ABCD" } },
     configured: true,
+    params: [],
     disabled: false,
+    keylessRemote: false,
+    keylessEnabled: false,
+    variants: [],
+    host: `api.${id}.example`,
+    euHosted: false,
+    variant: null,
     userPack: false,
+    paramError: null,
     ...over,
   };
 }
@@ -38,6 +47,7 @@ export function model(providerId: string, id: string, over: Partial<ModelEntry> 
     reasoning: false,
     released: "2026-01-01",
     live: true,
+    outputModalities: null,
     ...over,
   };
 }

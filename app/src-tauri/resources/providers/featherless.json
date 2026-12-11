@@ -1,0 +1,15 @@
+{
+  "id": "featherless",
+  "name": "Featherless",
+  "icon": "featherless",
+  "protocol": "openai_chat",
+  "base_url": "https://api.featherless.ai/v1",
+  "key_env": "FEATHERLESS_API_KEY",
+  "signup_url": "https://featherless.ai/account/api-keys",
+  "docs_url": "https://featherless.ai/docs/api-overview-and-common-options",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "Docs list paid concurrency-based plans (Basic $10/month, Premium $25/month); a free tier is not mentioned.",
+  "region": "Unknown",
+  "tags": []
+}

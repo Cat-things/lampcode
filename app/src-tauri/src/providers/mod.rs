@@ -2,13 +2,21 @@
 //! stream of [`ChatEvent`]s; presets add per-provider quirks on top.
 
 pub mod adapters;
+pub mod add_server;
+pub mod aws_creds;
 pub mod catalog;
+pub mod chain;
+pub mod creds;
+pub mod detect;
+pub mod health;
 pub mod hub;
+pub mod packs;
 pub mod preset;
 pub mod quirks;
 pub mod ratelimit;
 pub mod sse;
 pub mod text_tools;
+pub mod wizard;
 
 use crate::security::redact;
 use async_trait::async_trait;
@@ -132,6 +140,9 @@ pub struct ModelInfo {
     /// USD per 1M tokens, when the provider's model list includes it.
     pub price_in: Option<f64>,
     pub price_out: Option<f64>,
+    /// Lowercase output modalities, when the provider's model list states them.
+    #[serde(default)]
+    pub output_modalities: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -152,6 +163,9 @@ pub enum ProviderError {
     Cancelled,
     #[error("no API key set for {0}")]
     NoKey(String),
+    /// The recursion guard refused the request (see `agent::hop`).
+    #[error("{0}")]
+    Ception(crate::agent::hop::ProviderCeption),
     #[error("{0}")]
     Other(String),
 }
@@ -166,6 +180,17 @@ impl ProviderError {
         } else {
             s
         }
+    }
+
+    /// Like [`display_redacted`](Self::display_redacted), and also removes `secret` itself. The
+    /// pattern based redaction only knows key shapes it has seen; a server that echoes back a key
+    /// in any other shape is still scrubbed here.
+    pub fn display_scrubbed(&self, secret: Option<&str>) -> String {
+        let mut text = self.to_string();
+        if let Some(k) = secret.map(str::trim).filter(|k| !k.is_empty()) {
+            text = text.replace(k, "[REDACTED]");
+        }
+        ProviderError::Other(text).display_redacted()
     }
 
     pub fn from_status(status: u16, body: &str, retry_after: Option<u64>) -> Self {

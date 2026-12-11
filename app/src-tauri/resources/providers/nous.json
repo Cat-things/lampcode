@@ -1,0 +1,18 @@
+{
+  "id": "nous",
+  "name": "Nous Portal",
+  "icon": "nous",
+  "protocol": "openai_chat",
+  "base_url": "https://inference-api.nousresearch.com/v1",
+  "key_env": "NOUS_API_KEY",
+  "signup_url": "https://portal.nousresearch.com",
+  "docs_url": "https://portal.nousresearch.com/api/openapi",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "free_tier_note": "The docs checked do not state a free tier (the portal links a Promotions page). The official OpenAPI spec lists /chat/completions and /completions with a stream parameter, no tools parameter and no /models path, so native tool calling is not assumed and the model list may not load. The env var name is not documented by the provider.",
+  "region": "Unknown",
+  "tags": [],
+  "quirks": {
+    "tools": "none"
+  }
+}

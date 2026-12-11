@@ -1,0 +1,15 @@
+{
+  "id": "baseten",
+  "name": "Baseten",
+  "icon": "baseten",
+  "protocol": "openai_chat",
+  "base_url": "https://inference.baseten.co/v1",
+  "key_env": "BASETEN_API_KEY",
+  "signup_url": "https://app.baseten.co/settings/api_keys",
+  "docs_url": "https://docs.baseten.co/development/model-apis/overview",
+  "checked": "2026-11-20",
+  "free_tier": "unknown",
+  "region": "Unknown",
+  "tags": [],
+  "catalog_id": "baseten"
+}

@@ -213,3 +213,20 @@ body {
     width: 1.2em;
   }
 }
+
+.ception-dot {
+  animation: ception-run 2.4s linear infinite;
+}
+@keyframes ception-run {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(300px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ception-dot {
+    animation: none;
+  }
+}
