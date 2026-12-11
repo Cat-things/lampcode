@@ -379,7 +379,7 @@ async fn prepare(
     let mut req = match decision {
         Decision::Run => return Ok(Prepared::Run { tool, args }),
         Decision::Deny(why) => return Ok(Prepared::Done(ToolOutput::err(why))),
-        Decision::Ask(req) => req,
+        Decision::Ask(req) => *req,
     };
     req.id = uuid::Uuid::new_v4().to_string();
     req.call_id = call.id.clone();

@@ -84,7 +84,7 @@ pub struct ApprovalReq {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Decision {
     Run,
-    Ask(ApprovalReq),
+    Ask(Box<ApprovalReq>),
     Deny(String),
 }
 
@@ -148,7 +148,7 @@ pub fn suggest_prefix(cmd: &str) -> String {
 }
 
 fn ask(kind: ApprovalKind, danger: Option<String>, always: Option<AllowRule>) -> Decision {
-    Decision::Ask(ApprovalReq {
+    Decision::Ask(Box::new(ApprovalReq {
         id: String::new(),
         call_id: String::new(),
         tool: String::new(),
@@ -156,7 +156,7 @@ fn ask(kind: ApprovalKind, danger: Option<String>, always: Option<AllowRule>) ->
         danger,
         always,
         provider: String::new(),
-    })
+    }))
 }
 
 pub const PLAN_DENIED: &str = "Plan mode is read-only. Describe the change in your plan instead of making it.";
