@@ -1,0 +1,45 @@
+---
+// An honest comparison against a category, not against named products.
+const rows: [string, string, string][] = [
+  ["Account to get started", "None", "Required"],
+  ["Where your API keys live", "Your OS keychain", "Often on the vendor's servers"],
+  ["Usage analytics", "None", "Usually on, sometimes opt-out"],
+  ["Who sees your prompts", "Only the provider you pick", "The vendor, then its model provider"],
+  ["Choice of model", "80+ providers, local models, your own endpoints", "The vendor's list"],
+  ["Works with no internet", "Yes, with a local model", "No"],
+  ["Free to use", "Yes, with free tiers or local models", "Free trial, then a subscription"],
+  ["Source code", "MIT licensed", "Usually closed"],
+];
+---
+<section class="section" id="compare">
+  <div class="wrap">
+    <div class="section-head" data-reveal>
+      <h2 class="t-h1">How it's different</h2>
+      <p class="t-lede">Compared with the typical hosted coding agent. Not every product fits every row, but most fit most of them.</p>
+    </div>
+    <div class="card table-card">
+      <table>
+        <caption class="sr-only">LampCode compared with a typical hosted coding agent</caption>
+        <thead>
+          <tr><th scope="col"><span class="sr-only">Topic</span></th><th scope="col" class="us">LampCode</th><th scope="col">Typical hosted agent</th></tr>
+        </thead>
+        <tbody>
+          {rows.map(([topic, us, them]) => (
+            <tr><th scope="row">{topic}</th><td class="us">{us}</td><td>{them}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<style>
+  .table-card { padding: 0; overflow-x: auto; border-radius: var(--r-lg); }
+  table { width: 100%; border-collapse: collapse; min-width: 560px; }
+  th, td { text-align: left; padding: 16px 20px; border-top: 1px solid var(--line); vertical-align: top; font-size: 15.5px; }
+  thead th { border-top: 0; font-size: 14px; font-weight: 620; color: var(--ink-faint); }
+  thead th.us { color: var(--beam); }
+  tbody th { font-weight: 560; color: var(--ink); width: 32%; }
+  td { color: var(--ink-muted); }
+  td.us { color: var(--ink); background: color-mix(in srgb, var(--beam) 5%, transparent); }
+</style>

@@ -1,0 +1,68 @@
+---
+import Icon from "./Icon.astro";
+import { latestRelease, releasesUrl, repoUrl, aurUrl, formatSize } from "../lib/release";
+import { site } from "../../site.config.mjs";
+
+const release = await latestRelease();
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const scriptUrl = new URL(`${base}/install.sh`, site.url).href;
+const oneLiner = `curl -fsSL ${scriptUrl} | sh`;
+const downloads = release
+  ? [
+      release.windows && { label: "Windows installer", file: release.windows, icon: "windows" as const },
+      release.appimage && { label: "Linux AppImage", file: release.appimage, icon: "linux" as const },
+      release.deb && { label: "Debian / Ubuntu (.deb)", file: release.deb, icon: "linux" as const },
+      release.rpm && { label: "Fedora / openSUSE (.rpm)", file: release.rpm, icon: "linux" as const },
+    ].filter(Boolean) as { label: string; file: { url: string; size: number }; icon: "windows" | "linux" }[]
+  : [];
+---
+<section class="section download" id="download">
+  <div class="dots" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="section-head center" data-reveal>
+      <h2 class="t-h1">Turn it on</h2>
+      <p class="t-lede">
+        {release
+          ? `Version ${release.version}. No sign-up screen, because there's nothing to sign up for.`
+          : "The first public release is on its way. Until then you can build it from source in a few minutes."}
+      </p>
+    </div>
+
+    {release ? (
+      <ul class="dl-grid">
+        {downloads.map((d) => (
+          <li><a class="dl card" href={d.file.url}><Icon name={d.icon} size={22} /><span class="dl-label">{d.label}</span><span class="t-small">{formatSize(d.file.size)}</span></a></li>
+        ))}
+        {aurUrl && <li><a class="dl card" href={aurUrl}><Icon name="linux" size={22} /><span class="dl-label">Arch Linux (AUR)</span><span class="t-small">lampcode-bin</span></a></li>}
+      </ul>
+    ) : (
+      <div class="cta-row">
+        <a class="btn btn-primary" href={releasesUrl}>Watch for the first release</a>
+        <a class="btn btn-secondary" href={`${repoUrl}#readme`}><Icon name="github" />Build from source</a>
+      </div>
+    )}
+
+    <div class="oneliner">
+      <h3 class="t-h3">Linux in one line</h3>
+      <div class="codeblock">
+        <code><span class="prompt">$ </span>{oneLiner}</code>
+        <button class="copy-btn" type="button" data-copy={oneLiner} aria-label="Copy install command">
+          <Icon name="copy" class="i-copy" size={16} /><Icon name="check" class="i-check" size={16} />
+        </button>
+      </div>
+      <p class="t-small">It downloads the AppImage from GitHub, checks its SHA-256 against the release checksums, and installs it to <code>~/.local</code>. Piping a script into a shell is a trust call, so <a href={`${base}/install.sh`}>read the script first</a>. It's short.</p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .download { isolation: isolate; overflow: hidden; }
+  .center { text-align: center; justify-items: center; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: var(--s3); justify-content: center; }
+  .dl-grid { list-style: none; padding: 0; margin: 0 auto; max-width: 960px; display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+  .dl { display: grid; gap: 6px; padding: var(--s6); text-decoration: none; height: 100%; }
+  .dl-label { font-weight: 620; color: var(--ink); }
+  .oneliner { max-width: 760px; margin: var(--s16) auto 0; display: grid; gap: var(--s3); }
+  .oneliner a { color: var(--beam); }
+  .oneliner p code { font-size: 13px; }
+</style>

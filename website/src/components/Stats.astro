@@ -1,0 +1,58 @@
+---
+import { counts } from "../lib/providers";
+// Only numbers we can stand behind: counted from providers.json at build time.
+const stats = [
+  { value: counts.total, label: "providers built in, each checked against its official docs" },
+  { value: counts.free, label: "with a free tier or free models" },
+  { value: counts.local, label: "local servers found automatically on this machine" },
+  { value: 0, label: "accounts, analytics calls, or LampCode servers" },
+];
+---
+<section class="stats" aria-label="LampCode in numbers">
+  <div class="wrap">
+    <dl class="grid" data-reveal>
+      {stats.map((s) => (
+        <div class="stat">
+          <dt class="sr-only">{s.label}</dt>
+          <dd class="num" data-count={s.value}>{s.value}</dd>
+          <dd class="label t-small">{s.label}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</section>
+
+<script>
+  const nums = [...document.querySelectorAll<HTMLElement>("[data-count]")];
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduce) {
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        io.unobserve(e.target);
+        const el = e.target as HTMLElement;
+        const end = Number(el.dataset.count);
+        if (!end) continue;
+        const start = performance.now();
+        const tick = (t: number) => {
+          const p = Math.min(1, (t - start) / 900);
+          el.textContent = String(Math.round(end * (1 - Math.pow(1 - p, 3))));
+          if (p < 1) requestAnimationFrame(tick);
+        };
+        el.textContent = "0";
+        requestAnimationFrame(tick);
+      }
+    }, { threshold: 0.5 });
+    nums.forEach((n) => io.observe(n));
+  }
+</script>
+
+<style>
+  .stats { padding: var(--s16) 0; }
+  .grid { margin: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--s8) var(--s6); }
+  @media (min-width: 860px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+  .stat { display: grid; gap: var(--s2); padding-top: var(--s4); border-top: 1px solid var(--line-strong); }
+  .stat dd { margin: 0; }
+  .num { font-size: clamp(40px, 5vw, 60px); line-height: 1; font-weight: 720; font-variation-settings: "wdth" 110; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .label { max-width: 26ch; }
+</style>

@@ -50,8 +50,9 @@ All text pairs below meet WCAG AA (4.5:1) for body text; ratios were computed, n
 | `--tint-eu` | `#AEB8FF` | 10.06 | `#3D4BC4` | 6.47 |
 | `--tint-local` | `#E2AEF0` | 10.46 | `#8A3AA3` | 6.04 |
 | `--tint-router` | `#D9CFB4` | 12.26 | `#6B5E3A` | 5.91 |
+| `--danger` | `#FF8A8A` | 7.25 (surface-2) | `#B42318` | 6.57 (white) |
 
-Chips use the tint at 100% for text and 12% for the chip fill. Tints never carry meaning alone: every chip also has a text label.
+`--danger` is used only for the Yolo mode warning rule. Chips use the tint at 100% for text and 12% for the chip fill. Tints never carry meaning alone: every chip also has a text label.
 
 ### Light mode
 
@@ -77,20 +78,20 @@ Banned: anything in the amber/orange family (`#f5a524` and neighbours), rainbow 
 Two families, both SIL OFL, self-hosted as subset WOFF2 from `website/public/fonts/` (latin + latin-ext), `font-display: swap`, preloaded. No CDN.
 
 - **Mona Sans** (variable: `wght` 200-900, `wdth` 75-125): display and body.
-- **Monaspace Neon** (variable `wght`): code, commands, `kbd`, the install one-liner. Nowhere else; no mono for small labels or stats.
+- **Monaspace Neon** (static Regular, loaded after the page load event so it never delays the first paint): code, commands, `kbd`, the install one-liner. Nowhere else; no mono for small labels or stats.
 
 Headlines use the width axis as part of the voice: display sizes are set slightly wide (`wdth` 112) and heavy, body is normal width. That wide-heavy setting is the type signature; don't add italics or colored words inside headlines.
 
 | Token | Size / line-height | Weight | Width | Tracking | Use |
 |---|---|---|---|---|---|
-| `display` | clamp(44px, 7vw, 88px) / 0.98 | 760 | 112 | -0.035em | hero headline only |
+| `display` | clamp(44px, 6vw, 80px) / 0.98 | 760 | 112 | -0.035em | hero headline only |
 | `h1` | clamp(36px, 4.6vw, 56px) / 1.04 | 720 | 110 | -0.03em | section titles |
 | `h2` | 28px / 1.15 | 660 | 104 | -0.02em | sub-sections, big cards |
 | `h3` | 20px / 1.3 | 620 | 100 | -0.01em | card titles |
 | `body-lg` | 19px / 1.6 | 400 | 100 | 0 | hero lede, section intros |
 | `body` | 16px / 1.65 | 400 | 100 | 0 | default |
 | `small` | 14px / 1.5 | 450 | 100 | 0.005em | captions, footer |
-| `code` | 14.5px / 1.55 | 450 | n/a | 0 | Monaspace Neon |
+| `code` | 14.5px / 1.55 | 400 | n/a | 0 | Monaspace Neon |
 
 Rules: sentence case everywhere (no all-caps labels, no tracked-out eyebrows). Body measure max 68ch; lede max 54ch. Numbers in the stats row use `font-variant-numeric: tabular-nums`.
 

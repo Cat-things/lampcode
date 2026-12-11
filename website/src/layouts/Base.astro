@@ -1,0 +1,222 @@
+---
+import "../styles/global.css";
+import monaUrl from "../assets/fonts/mona-sans.woff2?url";
+import monoUrl from "../assets/fonts/monaspace-neon-regular.woff2?url";
+import Logo from "../components/Logo.astro";
+import Icon from "../components/Icon.astro";
+import { repoUrl, releasesUrl } from "../lib/release";
+
+interface Props { title?: string; description?: string; nav?: boolean }
+const {
+  title = "LampCode: free models, no account, nothing phones home",
+  description = "A desktop AI coding agent that talks to the model provider you pick and nobody else. Free models, local models, 80+ providers, no account, no telemetry.",
+  nav = true,
+} = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const og = new URL(`${base}/og.png`, Astro.site);
+const year = new Date().getFullYear();
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
+    <link rel="preload" href={monaUrl} as="font" type="font/woff2" crossorigin />
+    <meta name="theme-color" content="#0d1017" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={og} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="sitemap" href={`${base}/sitemap-index.xml`} />
+    <script is:inline>
+      // Theme before first paint; stored only in this browser.
+      (function () {
+        var d = document.documentElement;
+        d.classList.add("js");
+        try {
+          var t = localStorage.getItem("lampcode-theme");
+          if (t === "light" || t === "dark") d.dataset.theme = t;
+          else if (matchMedia("(prefers-color-scheme: light)").matches) d.dataset.theme = "light";
+        } catch (e) {}
+      })();
+    </script>
+    <script is:inline define:vars={{ monoUrl }}>
+      // Load the code font after everything else, so it never delays the first paint.
+      addEventListener("load", function () {
+        if (!("FontFace" in window)) return;
+        var f = new FontFace("Monaspace Neon", "url(" + monoUrl + ") format('woff2')", { weight: "400", display: "swap" });
+        f.load().then(function (loaded) { document.fonts.add(loaded); }).catch(function () {});
+      });
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    {nav && (
+      <header class="nav" data-nav>
+        <div class="wrap nav-inner">
+          <a class="brand" href={`${base}/`} aria-label="LampCode home" data-logo>
+            <Logo size={26} />
+            <span>LampCode</span>
+          </a>
+          <nav class="nav-links" aria-label="Main">
+            <a href={`${base}/#privacy`}>Privacy</a>
+            <a href={`${base}/#providers`}>Providers</a>
+            <a href={`${base}/#features`}>Features</a>
+            <a href={`${base}/#faq`}>FAQ</a>
+          </nav>
+          <div class="nav-actions">
+            <a class="icon-btn" href={repoUrl} aria-label="Source code on GitHub"><Icon name="github" /></a>
+            <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch to light theme">
+              <Icon name="sun" class="i-sun" /><Icon name="moon" class="i-moon" />
+            </button>
+            <a class="btn btn-primary nav-cta" href={`${base}/#download`}>Download</a>
+          </div>
+        </div>
+      </header>
+    )}
+    <main id="main"><slot /></main>
+    <footer class="footer">
+      <div class="wrap">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <a class="brand" href={`${base}/`}><Logo size={24} /><span>LampCode</span></a>
+            <p class="t-small">A desktop coding agent that keeps the lights off everywhere you didn't point it.</p>
+          </div>
+          <div>
+            <h2 class="footer-h">Product</h2>
+            <ul>
+              <li><a href={`${base}/#download`}>Download</a></li>
+              <li><a href={`${base}/#providers`}>Providers</a></li>
+              <li><a href={releasesUrl}>Release notes</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2 class="footer-h">Project</h2>
+            <ul>
+              <li><a href={repoUrl}>Source code</a></li>
+              <li><a href={`${repoUrl}/blob/main/LICENSE`}>MIT license</a></li>
+              <li><a href={`${repoUrl}/issues`}>Report a bug</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2 class="footer-h">Trust</h2>
+            <ul>
+              <li><a href={`${base}/privacy`}>Privacy</a></li>
+              <li><a href={`${base}/security`}>Security</a></li>
+              <li><a href={`${base}/install.sh`}>Install script</a></li>
+            </ul>
+          </div>
+        </div>
+        <p class="t-small legal">
+          © {year} Lamp Studios. Model and company names on this site belong to their owners and are used only to say which services LampCode can connect to. LampCode is not affiliated with or endorsed by any of them.
+        </p>
+      </div>
+    </footer>
+    <div class="toast" role="status" aria-live="polite" data-toast></div>
+    <div class="sr-only" aria-live="polite" data-announce></div>
+
+    <script>
+      // Theme toggle
+      const root = document.documentElement;
+      const toggle = document.querySelector<HTMLButtonElement>("[data-theme-toggle]");
+      const syncLabel = () => toggle?.setAttribute("aria-label", root.dataset.theme === "light" ? "Switch to dark theme" : "Switch to light theme");
+      syncLabel();
+      toggle?.addEventListener("click", () => {
+        root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+        try { localStorage.setItem("lampcode-theme", root.dataset.theme); } catch {}
+        syncLabel();
+      });
+
+      // Nav condenses after 24px of scroll
+      const nav = document.querySelector("[data-nav]");
+      const onScroll = () => nav?.classList.toggle("is-condensed", scrollY > 24);
+      addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+
+      // Scroll reveals, once per section
+      const io = new IntersectionObserver((entries) => {
+        for (const e of entries) if (e.isIntersecting) { e.target.classList.add("is-in"); io.unobserve(e.target); }
+      }, { rootMargin: "0px 0px -10% 0px" });
+      document.querySelectorAll("[data-reveal]").forEach((el) => io.observe(el));
+
+      // Copy buttons
+      const announce = document.querySelector("[data-announce]");
+      document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(btn.dataset.copy ?? ""); } catch { return; }
+          btn.dataset.copied = "";
+          if (announce) announce.textContent = "Copied";
+          setTimeout(() => { delete btn.dataset.copied; if (announce) announce.textContent = ""; }, 1600);
+        });
+      });
+
+      // Toast helper
+      const toastEl = document.querySelector<HTMLElement>("[data-toast]");
+      (window as any).lampToast = (text: string) => {
+        if (!toastEl) return;
+        toastEl.textContent = text;
+        toastEl.classList.add("is-on");
+        setTimeout(() => toastEl.classList.remove("is-on"), 4200);
+      };
+
+      // Easter egg: click the logo five times quickly. Only on the home page,
+      // where the logo would otherwise reload the page it's already on.
+      const logo = document.querySelector<HTMLAnchorElement>("[data-logo]");
+      const onHome = !!logo && logo.pathname.replace(/\/$/, "") === location.pathname.replace(/\/$/, "");
+      let clicks = 0, timer = 0;
+      logo?.addEventListener("click", (ev) => {
+        if (!onHome) return;
+        ev.preventDefault();
+        clicks += 1;
+        clearTimeout(timer);
+        timer = window.setTimeout(() => (clicks = 0), 1200);
+        if (clicks === 1) window.scrollTo({ top: 0 });
+        if (clicks >= 5) {
+          clicks = 0;
+          document.dispatchEvent(new CustomEvent("lamp:provider-ception"));
+        }
+      });
+    </script>
+    <style>
+      .nav { position: sticky; top: 0; z-index: 50; background: var(--nav-glass); backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); border-bottom: 1px solid transparent; transition: border-color var(--dur-4) var(--ease-out); }
+      .nav.is-condensed { border-bottom-color: var(--line); }
+      .nav-inner { height: 64px; display: flex; align-items: center; gap: var(--s8); transition: height var(--dur-4) var(--ease-out); }
+      .nav.is-condensed .nav-inner { height: 52px; }
+      .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 680; font-variation-settings: "wdth" 108; letter-spacing: -0.02em; font-size: 18px; color: var(--ink); }
+      .nav-links { display: none; gap: var(--s6); }
+      .nav-links a { text-decoration: none; color: var(--ink-muted); font-size: 15px; transition: color var(--dur-1) var(--ease-out); }
+      .nav-links a:hover { color: var(--ink); }
+      .nav-actions { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
+      .icon-btn { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--ink-muted); background: transparent; border: 1px solid transparent; cursor: pointer; transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out); }
+      .icon-btn:hover { color: var(--ink); background: var(--surface-2); }
+      .icon-btn :global(.i-moon) { display: none; }
+      :global(:root[data-theme="light"]) .icon-btn :global(.i-sun) { display: none; }
+      :global(:root[data-theme="light"]) .icon-btn :global(.i-moon) { display: block; }
+      .nav-cta { height: 36px; padding: 0 14px; font-size: 14px; }
+      @media (min-width: 860px) { .nav-links { display: flex; } }
+      @media (max-width: 420px) { .nav-cta { display: none; } }
+
+      .footer { border-top: 1px solid var(--line); padding: var(--s16) 0 var(--s12); background: var(--surface-1); }
+      .footer-grid { display: grid; gap: var(--s8); grid-template-columns: 1fr 1fr; }
+      .footer-brand { grid-column: 1 / -1; display: grid; gap: var(--s3); max-width: 36ch; }
+      @media (min-width: 860px) { .footer-grid { grid-template-columns: 2fr 1fr 1fr 1fr; } .footer-brand { grid-column: auto; } }
+      .footer-h { font-size: 14px; font-weight: 620; margin: 0 0 var(--s3); color: var(--ink); }
+      .footer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+      .footer ul a { color: var(--ink-muted); text-decoration: none; font-size: 15px; }
+      .footer ul a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+      .legal { margin: var(--s12) 0 0; padding-top: var(--s6); border-top: 1px solid var(--line); max-width: 90ch; }
+
+      .toast { position: fixed; left: 50%; bottom: var(--s6); transform: translate(-50%, 16px); opacity: 0; pointer-events: none; z-index: 80; background: var(--surface-3); color: var(--ink); padding: 12px 18px; border-radius: var(--r-md); box-shadow: var(--shadow-pop); font-weight: 600; transition: opacity var(--dur-3) var(--ease-out), transform var(--dur-3) var(--ease-out); }
+      .toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+    </style>
+  </body>
+</html>
