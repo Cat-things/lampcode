@@ -7,6 +7,8 @@ import { useSettings } from "../../settings/SettingsProvider";
 export const CONFIRM_COPY =
   "This program can edit files, run commands and make git commits in your project folder, under its own settings and hooks. LampCode does not sandbox or limit what it does.";
 export const AIDER_NOTE = "LampCode starts aider with --no-auto-commits so it does not commit on its own.";
+export const STRIX_NOTE =
+  "Strix runs a quick headless security scan of the project folder, with your message as the scan instruction. It needs Docker running and its own model settings (STRIX_LLM and LLM_API_KEY). Only scan code and apps you are allowed to test.";
 export const SHIM_NOTE =
   "This is a script launcher (.cmd or .bat). The confirmation covers the launcher file only, not the script it starts.";
 export const DETECT_COPY = "Detect runs every program it finds on your PATH once with --version. Nothing runs until you press it.";
@@ -149,6 +151,7 @@ export function AgentClisDialog({ onClose }: { onClose: () => void }) {
                     prompt? {CONFIRM_COPY} You will be asked again if its path, version or file contents change.
                   </p>
                   {c.id === "aider" && <p className="mt-1 text-ink-muted">{AIDER_NOTE}</p>}
+                  {c.id === "strix" && <p className="mt-1 text-ink-muted">{STRIX_NOTE}</p>}
                   {/\.(cmd|bat)$/i.test(c.path) && <p className="mt-1 text-ink-muted">{SHIM_NOTE}</p>}
                   {c.authEnv.length > 0 && (
                     <fieldset className="mt-2">
