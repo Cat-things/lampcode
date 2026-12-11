@@ -21,7 +21,7 @@
 </p>
 
 > [!NOTE]
-> **Pre-release.** Providers, the model picker, streaming chat, the agent (file and shell tools), permission modes and approval cards all work today (milestones 1 to 3). Checkpoints with `/undo`, the workspace panel and the Tool Maker are next. No installer has been published yet, so [build from source](#build-from-source) for now.
+> **Pre-release.** Providers, the model picker, streaming chat, the agent (file and shell tools), permission modes, approval cards, checkpoints with `/undo` and the workspace panel all work today (milestones 1 to 4). Provider pooling, context management and the Tool Maker are next. No installer has been published yet, so [build from source](#build-from-source) for now.
 
 ## What it does
 
@@ -30,6 +30,8 @@ You open a project folder, pick a model, and ask for something. The agent reads 
 - 🔌 **Any provider.** 81 presets checked against each provider's own docs: frontier labs, fast open-model hosts, EU clouds, routers, and local servers like Ollama and LM Studio. Anything OpenAI- or Anthropic-compatible plugs in through the custom provider wizard.
 - 💸 **Free first.** The model picker shows price, context size and remaining free quota, with a one-click filter for free models.
 - 🛠️ **A real agent.** Read, write and edit files (atomic multi-edits), gitignore-aware glob and grep, and PowerShell or bash in a real PTY with timeouts, background processes and cancel.
+- ⏪ **Checkpoints and `/undo`.** Every file the agent touches is snapshotted first, outside your `.git`. Undo a turn, or restore to before any earlier one from the timeline.
+- 🗂️ **Workspace panel.** Watch the agent's commands live in a real terminal, review every change as a diff with per-file revert, browse files, make quick edits, and follow the agent's todo list. Toggle with Ctrl+J, resize it, or pop it out.
 - 🤖 **Bring your agent CLIs.** Already have Claude Code, Codex, Gemini CLI, OpenCode, Kilo, Qwen Code, Crush or Aider installed? Chat through them. Strix runs headless security scans of your project.
 
 ## Permission modes

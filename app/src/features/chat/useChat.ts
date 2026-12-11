@@ -37,6 +37,8 @@ export function useChat(sessionId: string | null) {
   const [ception, setCeption] = useState<Ception | null>(null);
   const [approvals, setApprovals] = useState<ApprovalReq[]>([]);
   const [live, setLive] = useState<LiveTools>({});
+  /** Bumps whenever the agent changed files, its todo list or its commands: the panel refreshes. */
+  const [workspaceTick, setWorkspaceTick] = useState(0);
   const activeSession = useRef<string | null>(sessionId);
   /** Set while send() creates a session, so loading it doesn't wipe the turn. */
   const creating = useRef<string | null>(null);
@@ -123,7 +125,12 @@ export function useChat(sessionId: string | null) {
               setStreaming(null);
               setMessages((m) => [...m, ev.message]);
               break;
+            case "filesChanged":
+            case "todos":
+              setWorkspaceTick((n) => n + 1);
+              break;
             case "toolStarted":
+              setWorkspaceTick((n) => n + 1);
               setLive((l) => ({ ...l, [ev.callId]: { name: ev.name, output: "" } }));
               break;
             case "toolOutput":
@@ -135,6 +142,7 @@ export function useChat(sessionId: string | null) {
               });
               break;
             case "toolResult": {
+              setWorkspaceTick((n) => n + 1);
               const id = ev.message.toolCallId;
               setMessages((m) => [...m, ev.message]);
               if (id)
@@ -179,5 +187,5 @@ export function useChat(sessionId: string | null) {
     void commands.approvalRespond(id, a);
   }, []);
 
-  return { messages, streaming, busy, error, ception, approvals, live, send, cancel, answer };
+  return { messages, streaming, busy, error, ception, approvals, live, workspaceTick, send, cancel, answer };
 }
