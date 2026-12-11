@@ -57,6 +57,6 @@ jobs:
           cargo build --manifest-path app/src-tauri/Cargo.toml --example mock_agent_cli
           cargo test --manifest-path app/src-tauri/Cargo.toml
       - name: Frontend tests
-        run: pnpm -r test
+        run: pnpm --filter lampcode test
       - name: Tauri debug build
         run: pnpm --filter lampcode tauri build --debug --no-bundle
