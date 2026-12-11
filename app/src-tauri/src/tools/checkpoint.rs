@@ -220,14 +220,16 @@ impl Checkpoints {
                 Some(bytes) => Some(self.put(&bytes)?),
                 None => None,
             };
-            sqlx::query("INSERT INTO checkpoint_files (checkpoint_id, path, before_blob, after_blob) VALUES (?, ?, ?, ?)")
-                .bind(&id)
-                .bind(&key)
-                .bind(&before)
-                .bind(&before)
-                .execute(pool)
-                .await
-                .map_err(sql_err)?;
+            sqlx::query(
+                "INSERT INTO checkpoint_files (checkpoint_id, path, before_blob, after_blob) VALUES (?, ?, ?, ?)",
+            )
+            .bind(&id)
+            .bind(&key)
+            .bind(&before)
+            .bind(&before)
+            .execute(pool)
+            .await
+            .map_err(sql_err)?;
         }
         Ok(id)
     }
@@ -327,7 +329,10 @@ impl Checkpoints {
     }
 
     async fn revert_from(&self, rows: Vec<CpRow>, from_id: &str, root: &Path) -> Result<RestoreReport, String> {
-        let start = rows.iter().position(|r| r.id == from_id).expect("checked by the caller");
+        let start = rows
+            .iter()
+            .position(|r| r.id == from_id)
+            .expect("checked by the caller");
         let targets: Vec<&CpRow> = rows[start..].iter().filter(|r| !r.undone).collect();
         let mut report = RestoreReport::default();
         let mut seen = HashSet::new();
@@ -415,7 +420,11 @@ impl Checkpoints {
                 path: key,
                 existed_before: before.is_some(),
                 exists_now: now.is_some(),
-                before: if binary { None } else { before.as_deref().and_then(text_of) },
+                before: if binary {
+                    None
+                } else {
+                    before.as_deref().and_then(text_of)
+                },
                 after: if binary { None } else { now.as_deref().and_then(text_of) },
                 binary,
             });
@@ -449,7 +458,9 @@ impl Checkpoints {
         };
         for dir in dirs.flatten() {
             let prefix = dir.file_name().to_string_lossy().into_owned();
-            let Ok(files) = std::fs::read_dir(dir.path()) else { continue };
+            let Ok(files) = std::fs::read_dir(dir.path()) else {
+                continue;
+            };
             for f in files.flatten() {
                 let name = f.file_name().to_string_lossy().into_owned();
                 if !live.contains(&format!("{prefix}{name}")) && std::fs::remove_file(f.path()).is_ok() {
@@ -506,7 +517,13 @@ mod tests {
             let path = self.p(rel);
             let cp = self
                 .cps
-                .snapshot(&self.session, turn, "do things", self.root.path(), std::slice::from_ref(&path))
+                .snapshot(
+                    &self.session,
+                    turn,
+                    "do things",
+                    self.root.path(),
+                    std::slice::from_ref(&path),
+                )
                 .await
                 .unwrap();
             match content {
@@ -535,12 +552,19 @@ mod tests {
         t.agent_writes("turn1", "src/new.rs", Some("fn main() {}\n")).await;
 
         let r = t.cps.undo_last_turn(&t.session, t.root.path()).await.unwrap();
-        assert_eq!(t.read("a.txt").as_deref(), Some("one\n"), "the state before the turn, not after its first edit");
+        assert_eq!(
+            t.read("a.txt").as_deref(),
+            Some("one\n"),
+            "the state before the turn, not after its first edit"
+        );
         assert_eq!(t.read("src/new.rs"), None);
         assert_eq!(r.restored, vec!["a.txt", "src/new.rs"]);
         assert!(r.changed_since.is_empty());
         assert_eq!(r.checkpoints, 1);
-        assert!(t.cps.undo_last_turn(&t.session, t.root.path()).await.is_err(), "nothing left to undo");
+        assert!(
+            t.cps.undo_last_turn(&t.session, t.root.path()).await.is_err(),
+            "nothing left to undo"
+        );
     }
 
     #[tokio::test]
@@ -579,11 +603,19 @@ mod tests {
         let t = setup().await;
         std::fs::create_dir_all(t.p(".git")).unwrap();
         std::fs::write(t.p(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-        let before: Vec<_> = std::fs::read_dir(t.p(".git")).unwrap().flatten().map(|e| e.file_name()).collect();
+        let before: Vec<_> = std::fs::read_dir(t.p(".git"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
         std::fs::write(t.p("a.txt"), "x").unwrap();
         t.agent_writes("t1", "a.txt", Some("y")).await;
         t.cps.undo_last_turn(&t.session, t.root.path()).await.unwrap();
-        let after: Vec<_> = std::fs::read_dir(t.p(".git")).unwrap().flatten().map(|e| e.file_name()).collect();
+        let after: Vec<_> = std::fs::read_dir(t.p(".git"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
         assert_eq!(before, after);
         assert_eq!(t.read(".git/HEAD").as_deref(), Some("ref: refs/heads/main\n"));
     }
@@ -618,7 +650,10 @@ mod tests {
         t.agent_writes("t1", "a.txt", Some("x")).await;
         assert_eq!(t.cps.collect_garbage().await.unwrap(), 0);
         t.db.delete_session(&t.session).await.unwrap();
-        assert!(t.cps.list(&t.session).await.unwrap().is_empty(), "checkpoints go with their session");
+        assert!(
+            t.cps.list(&t.session).await.unwrap().is_empty(),
+            "checkpoints go with their session"
+        );
         assert_eq!(t.cps.collect_garbage().await.unwrap(), 1);
     }
 

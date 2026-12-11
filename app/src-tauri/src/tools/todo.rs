@@ -104,7 +104,11 @@ impl Tool for TodoWrite {
                         format!("{mark} {}", t.content)
                     })
                     .collect();
-                ToolOutput::ok(format!("Todo list updated ({done}/{} done):\n{}", todos.len(), lines.join("\n")))
+                ToolOutput::ok(format!(
+                    "Todo list updated ({done}/{} done):\n{}",
+                    todos.len(),
+                    lines.join("\n")
+                ))
             }
             Err(e) => ToolOutput::err(e),
         }
@@ -138,7 +142,10 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let c = crate::tools::fs::tests::ctx(d.path());
         let out = TodoWrite
-            .run(json!({"todos": [{"content": "a", "status": "completed"}, {"content": "b", "status": "pending"}]}), &c)
+            .run(
+                json!({"todos": [{"content": "a", "status": "completed"}, {"content": "b", "status": "pending"}]}),
+                &c,
+            )
             .await;
         assert!(!out.is_error);
         assert_eq!(out.content, "Todo list updated (1/2 done):\n[x] a\n[ ] b");

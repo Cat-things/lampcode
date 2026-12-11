@@ -230,7 +230,11 @@ pub async fn project_files(db: State<'_, Db>, session_id: String, dir: String) -
             break;
         }
     }
-    out.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    out.sort_by(|a, b| {
+        b.dir
+            .cmp(&a.dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     Ok(out)
 }
 
@@ -301,7 +305,11 @@ pub async fn project_file_write(
 #[tauri::command]
 #[specta::specta]
 pub fn panel_pop_out<R: Runtime>(app: AppHandle<R>, session_id: String) -> Result<(), String> {
-    let short: String = session_id.chars().filter(|c| c.is_ascii_alphanumeric()).take(12).collect();
+    let short: String = session_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(12)
+        .collect();
     let label = format!("panel-{short}");
     if let Some(w) = app.get_webview_window(&label) {
         return w.set_focus().map_err(ui_err);

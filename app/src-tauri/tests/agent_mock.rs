@@ -296,7 +296,11 @@ async fn cancel_while_an_approval_waits_ends_the_turn_cleanly() {
 /// Two calls in one reply: an edit, then a long command. The test cancels once the command is
 /// running.
 fn edit_then_sleep(path: &str) -> Reply {
-    let sleep = if cfg!(windows) { "Start-Sleep -Seconds 60" } else { "sleep 60" };
+    let sleep = if cfg!(windows) {
+        "Start-Sleep -Seconds 60"
+    } else {
+        "sleep 60"
+    };
     let chunk = serde_json::json!({"choices":[{"delta":{"tool_calls":[
         {"index":0,"id":"call_1","type":"function","function":{"name":"write_file",
             "arguments":serde_json::json!({"path": path, "content": "changed\n"}).to_string()}},
@@ -321,7 +325,11 @@ async fn cancel_mid_tool_kills_process_and_keeps_checkpoint() {
             // Cancel as soon as the command is running; remember its process id.
             let mut pid = None;
             for _ in 0..200 {
-                if let Some(s) = shells.list().into_iter().find(|s| s.status() == lampcode_lib::pty::Status::Running) {
+                if let Some(s) = shells
+                    .list()
+                    .into_iter()
+                    .find(|s| s.status() == lampcode_lib::pty::Status::Running)
+                {
                     pid = s.pid;
                     break;
                 }
@@ -335,14 +343,22 @@ async fn cancel_mid_tool_kills_process_and_keeps_checkpoint() {
     let events = run(&h, "change it then wait", cancel, |_| Some(ApprovalAnswer::AllowOnce)).await;
     let pid = watcher.await.unwrap().expect("the command started");
 
-    assert!(started.elapsed() < std::time::Duration::from_secs(30), "cancel did not stop the command");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "cancel did not stop the command"
+    );
     assert!(matches!(events.last(), Some(SessionEvent::Error { .. })), "{events:?}");
     assert!(
-        events.iter().any(|e| matches!(e, SessionEvent::FilesChanged { paths } if paths == &["a.txt"])),
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::FilesChanged { paths } if paths == &["a.txt"])),
         "{events:?}"
     );
     assert!(
-        h.shells.list().iter().all(|s| s.status() != lampcode_lib::pty::Status::Running),
+        h.shells
+            .list()
+            .iter()
+            .all(|s| s.status() != lampcode_lib::pty::Status::Running),
         "no command left running"
     );
     assert!(!process_alive(pid), "pid {pid} is still running");
@@ -382,7 +398,9 @@ async fn todo_write_is_saved_and_sent_to_the_panel() {
     h.server.push(text("Plan ready."));
     let events = run(&h, "plan it", CancellationToken::new(), |_| None).await;
     assert!(
-        events.iter().any(|e| matches!(e, SessionEvent::Todos { todos } if todos.len() == 1)),
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::Todos { todos } if todos.len() == 1)),
         "{events:?}"
     );
     let saved = h.db.todos(&h.session).await.unwrap();
