@@ -480,6 +480,7 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | @astrojs/sitemap (website) | 3.7.6 | yes, clean | |
 | @playwright/test (website, dev only) | 1.65.1 | yes, clean | |
 | Mona Sans / Monaspace Neon fonts (website) | 2.0.27 / 1.400 | n/a (font files) | SIL OFL, self-hosted unmodified, licenses in `website/public/fonts/` |
+| @lobehub/icons-static-svg (website, dev only) | 1.107.0 | n/a (SVG files only, no code) | MIT, marks inlined at build time, notice in THIRD_PARTY_NOTICES.md |
 | chrono (no default features) | 0.4.45 | yes, clean | |
 | uuid (v4) | 1.29.3 | yes, clean | |
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |

@@ -1,18 +1,29 @@
 ---
 import { providers } from "../lib/providers";
-// Plain text names only: no vendor logos are bundled.
-const names = providers.map((p) => p.name);
-const half = Math.ceil(names.length / 2);
-const rows = [names.slice(0, half), names.slice(half)];
+import { monogram, providerLogo } from "../lib/logos";
+// Logo plus name for every provider; providers without a mark get a monogram.
+const items = providers.map((p) => ({ name: p.name, logo: providerLogo(p.id), mono: monogram(p.name) }));
+const half = Math.ceil(items.length / 2);
+const rows = [items.slice(0, half), items.slice(half)];
 ---
 <section class="marquee" aria-label="Some of the providers LampCode connects to">
   {rows.map((row, i) => (
     <div class:list={["row", { reverse: i === 1 }]}>
       <ul class="track">
-        {row.map((n) => <li>{n}</li>)}
+        {row.map((p) => (
+          <li>
+            {p.logo ? <span class="mark" set:html={p.logo} /> : <span class="mark mono" aria-hidden="true">{p.mono}</span>}
+            {p.name}
+          </li>
+        ))}
       </ul>
       <ul class="track" aria-hidden="true">
-        {row.map((n) => <li>{n}</li>)}
+        {row.map((p) => (
+          <li>
+            {p.logo ? <span class="mark" set:html={p.logo} /> : <span class="mark mono">{p.mono}</span>}
+            {p.name}
+          </li>
+        ))}
       </ul>
     </div>
   ))}
@@ -24,7 +35,12 @@ const rows = [names.slice(0, half), names.slice(half)];
   .row { display: flex; width: max-content; }
   .track { display: flex; gap: var(--s3); padding: 0 var(--s3) 0 0; margin: 0; list-style: none; animation: drift 60s linear infinite; }
   .reverse .track { animation-direction: reverse; animation-duration: 70s; }
-  .track li { white-space: nowrap; padding: 8px 16px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-muted); font-weight: 550; font-size: 15px; }
+  .track li { white-space: nowrap; padding: 8px 16px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-muted); font-weight: 550; font-size: 15px;
+    display: inline-flex; align-items: center; gap: 10px; }
+  .mark { inline-size: 22px; block-size: 22px; flex: none; display: inline-grid; place-items: center; color: var(--ink); }
+  .mark :global(svg) { inline-size: 100%; block-size: 100%; }
+  .mark.mono { border-radius: 6px; background: var(--surface-1); border: 1px solid var(--line); color: var(--ink-muted);
+    font-size: 10px; font-weight: 700; letter-spacing: 0.02em; }
   @keyframes drift { to { transform: translateX(-100%); } }
   @media (prefers-reduced-motion: reduce) {
     .marquee { mask-image: none; }
