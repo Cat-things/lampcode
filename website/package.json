@@ -13,6 +13,7 @@
     "astro": "7.4.13"
   },
   "devDependencies": {
+    "@lobehub/icons-static-svg": "1.107.0",
     "@playwright/test": "1.65.1"
   }
 }

@@ -219,7 +219,7 @@ lampcode/
   - User decisions (2026-11-21): **option 2**, a normal preset on `https://scoutcode.dev/v1`, **API key only**. **Never send the guest header** (`x-scoutcode-desktop-guest`) and never claim to be the desktop app; `docs/scoutcode-provider.md` carries a note asking Gentra about third-party guest use. **Logo**: bundle ScoutCode's SVG with MIT attribution (THIRD_PARTY_NOTICES.md). **Contrib**: doc only, no `contrib/scoutcode-pr/` (the optional `scout serve` idea is described in the doc).
   - Gentra's answers (2026-12-11): third-party guest use identified by a client header is fine; ScoutCode will add ACP support rather than `scout serve`. LampCode stays key-only until the server accepts `x-scoutcode-client` for guest requests (then guest mode sends `x-scoutcode-client: lampcode`, never the desktop guest header). An ACP agent backend for ScoutCode joins the roadmap once ScoutCode ships ACP. Details in `docs/scoutcode-provider.md`.
   - Deviations from the file list: there is no `adapters/scoutcode.rs`. The preset uses the `openai_chat` adapter plus a `scoutcode` rate-limit style for the quota headers; `/v1/free` is not polled. `X-LampCode-Hop` is not sent over HTTP: every agent backend LampCode starts is a subprocess (marker in `LAMPCODE_HOP`), and provider requests, including ScoutCode's API, are provider hops. The header name stays reserved in `agent/hop.rs` for a future HTTP agent backend.
-- [x] CLI backends: detect `claude codex gemini opencode kilo qwen crush aider` on PATH, show resolved path + `--version`, confirm before first use, run as subprocess with hop env var.
+- [x] CLI backends: detect `claude codex gemini opencode kilo qwen crush aider strix` on PATH, show resolved path + `--version`, confirm before first use, run as subprocess with hop env var.
 - [x] Provider-ception card (exact copy from §2.9) with animated loop diagram (static under reduced motion) + one-time "🏆 Turtles all the way down" toast.
 - [x] Tests: `mock_loop_lampcode_scout_lampcode_is_blocked`, `fourth_hop_refused`, `self_routing_chain_fails_validation`, `no_code_references_scoutcode_config` (greps `app/` for `.scoutcode`, allows only this test file and docs). **Milestone 2.5 done.**
 
@@ -493,6 +493,7 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | grep-searcher / grep-regex / grep-matcher | 0.1.18 / 0.1.15 / 0.1.10 | yes, clean | ripgrep's search core |
 | portable-pty (+ filedescriptor, serial2, shared_library) | 0.9.0 | yes, clean | PTY per shell command |
 | similar | 3.2.1 | yes, clean | unified diffs for approval cards |
+| @lobehub/icons-static-svg (website, dev only) | 1.107.0 | n/a (SVG files only, no code) | MIT, marks inlined at build time, notice in THIRD_PARTY_NOTICES.md |
 | chrono (no default features) | 0.4.45 | yes, clean | |
 | uuid (v4) | 1.29.3 | yes, clean | |
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |
