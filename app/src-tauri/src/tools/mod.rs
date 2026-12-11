@@ -1,9 +1,11 @@
 //! Agent tools (spec 3.2). Each tool declares its [`Effect`] before it runs, so the permission
 //! layer can decide (and the approval card can show the real command or diff) first.
 
+pub mod checkpoint;
 pub mod fs;
 pub mod search;
 pub mod shell;
+pub mod todo;
 
 use crate::providers::ToolSpec;
 use crate::pty::Shells;
@@ -119,6 +121,7 @@ pub fn builtin() -> Vec<Arc<dyn Tool>> {
         Arc::new(shell::Shell),
         Arc::new(shell::ShellOutput),
         Arc::new(shell::ShellKill),
+        Arc::new(todo::TodoWrite),
     ]
 }
 

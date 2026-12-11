@@ -276,6 +276,27 @@ impl Db {
         Ok(())
     }
 
+    /// The agent's todo list for a session (empty when it never wrote one).
+    pub async fn todos(&self, id: &str) -> Result<Vec<crate::tools::todo::Todo>, StorageError> {
+        let raw: Option<String> = sqlx::query_scalar("SELECT todos FROM sessions WHERE id = ?")
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(db_err)?;
+        Ok(raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default())
+    }
+
+    pub async fn set_todos(&self, id: &str, todos: &[crate::tools::todo::Todo]) -> Result<(), StorageError> {
+        let raw = serde_json::to_string(todos).unwrap_or_else(|_| "[]".into());
+        sqlx::query("UPDATE sessions SET todos = ? WHERE id = ?")
+            .bind(raw)
+            .bind(id)
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+        Ok(())
+    }
+
     pub async fn allow_rules(&self, id: &str) -> Result<Vec<AllowRule>, StorageError> {
         let raw: Option<String> = sqlx::query_scalar("SELECT allow_rules FROM sessions WHERE id = ?")
             .bind(id)

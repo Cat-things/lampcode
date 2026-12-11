@@ -64,6 +64,10 @@ pub fn run() {
             hub.set_enabled_keyless(settings.remote_optin);
             hub.set_variants(settings.provider_variant);
             hub.refresh_allowlist(&keys, &settings.disabled_providers);
+            app.manage(std::sync::Arc::new(tools::checkpoint::Checkpoints::new(
+                db.clone(),
+                data_dir.join("checkpoints"),
+            )));
             app.manage(db);
             app.manage(keys);
             app.manage(hub);

@@ -75,6 +75,15 @@ pub enum SessionEvent {
     ApprovalResolved {
         id: String,
     },
+    /// The agent replaced its todo list.
+    Todos {
+        todos: Vec<crate::tools::todo::Todo>,
+    },
+    /// The agent changed these files (keys relative to the project); a checkpoint holds their
+    /// earlier contents.
+    FilesChanged {
+        paths: Vec<String>,
+    },
 }
 
 pub struct TurnInput<'a> {
@@ -235,7 +244,7 @@ pub(crate) async fn save_user(
     model: &ModelRef,
     user_text: &str,
     emit: &(dyn Fn(SessionEvent) + Send + Sync),
-) -> Result<(), String> {
+) -> Result<StoredMessage, String> {
     let err = |e: crate::storage::StorageError| crate::security::redact(&e.to_string()).into_owned();
     let session = db.session(session_id).await.map_err(err)?.ok_or("session not found")?;
     if session.title.is_empty() {
@@ -265,8 +274,8 @@ pub(crate) async fn save_user(
         )
         .await
         .map_err(err)?;
-    emit(SessionEvent::UserSaved { message: user });
-    Ok(())
+    emit(SessionEvent::UserSaved { message: user.clone() });
+    Ok(user)
 }
 
 /// Run one turn. Returns the stored assistant message. Errors and

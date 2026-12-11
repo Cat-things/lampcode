@@ -221,6 +221,19 @@ impl Session {
         super::clean(&self.out.lock().unwrap().text)
     }
 
+    /// Raw output, terminal escapes included, from absolute offset `from` (for the Terminal
+    /// tab, which renders escapes itself). Returns the text, the offset to ask for next, and
+    /// whether output between `from` and the returned text was dropped to stay under the cap.
+    pub fn raw_since(&self, from: usize) -> (String, usize, bool) {
+        let o = self.out.lock().unwrap();
+        let gap = from < o.dropped;
+        let mut start = from.saturating_sub(o.dropped).min(o.text.len());
+        while !o.text.is_char_boundary(start) {
+            start += 1;
+        }
+        (o.text[start..].to_string(), o.dropped + o.text.len(), gap)
+    }
+
     /// Output since the last call, cleaned.
     pub fn take_new(&self) -> String {
         let mut o = self.out.lock().unwrap();

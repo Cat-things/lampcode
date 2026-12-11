@@ -278,14 +278,24 @@ User decision (2026-11-20): image and video models "both, staged". Milestone 2.5
 
 ### Task 4.1: Checkpoints + /undo
 **Files:** `tools/checkpoint.rs`. **Produces:** `Checkpoints::snapshot(turn_id, paths)`, `undo_last_turn()`, `restore(checkpoint_id)`, `list()`.
-- [ ] Tests: undo restores modified + deletes created files; works in a non-git dir; user's `.git` untouched.
+- [x] Tests: undo restores modified + deletes created files; works in a non-git dir; user's `.git` untouched.
 
 ### Task 4.2: Right panel tabs
 **Files:** `features/workspace/{Panel,Terminal,Changes,Files,Editor,Todo}.tsx`.
-- [ ] Toggleable/resizable/pop-out panel; Terminal (xterm.js attached to agent PTYs), Changes (per-file diff via CodeMirror merge view + revert), Files tree, Editor, Todo (fed by `todo_write`, which lands here). Checkpoint timeline UI.
+- [x] Toggleable/resizable/pop-out panel; Terminal (xterm.js attached to agent PTYs), Changes (per-file diff via CodeMirror merge view + revert), Files tree, Editor, Todo (fed by `todo_write`, which lands here). Checkpoint timeline UI.
 
 ### Task 4.3: Cancel safety
-- [ ] Test `cancel_mid_tool_kills_process_and_keeps_checkpoint`. **Milestone 4 done.**
+- [x] Test `cancel_mid_tool_kills_process_and_keeps_checkpoint`. **Milestone 4 done.**
+
+### Milestone 4 notes (2026-12-11)
+- **Deviation: no `gix`.** Checkpoints use a content-addressed store (SHA-256 named blobs under `<app data>/checkpoints/objects`) indexed in SQLite (`checkpoints`, `checkpoint_files`), instead of a shadow git repository. Same guarantees (outside the project's `.git`, works without git, deduplicated) without compiling gix's large crate tree. Unreferenced blobs are collected when sessions are deleted; "Delete everything" removes the store.
+- One checkpoint per agent turn, created before its first file change; the first snapshot of a path in a turn wins. A call whose snapshot fails is not run. `/undo` reverts the newest checkpoint not yet undone (repeat to go further back); the timeline's "Restore to before" reverts a checkpoint and every later one. Restores report files changed since the agent wrote them (compared with the hash recorded after each write).
+- Only the file tools are checkpointed. Files a shell command changes are not tracked (that would need a full project snapshot before every command); the Changes tab and SECURITY.md say so.
+- Undo, restore and per-file revert refuse to run while a turn is in progress.
+- `todo_write` is read-only (offered in Plan mode); the loop stores the list on the session (`sessions.todos`) and emits `Todos`. Edits emit `FilesChanged`, which refreshes the panel.
+- The Terminal tab is a read-only view of the agent's own PTY sessions (raw output, redacted, polled while a command runs), with Stop. An interactive user terminal is not part of this milestone.
+- The pop-out window (`panel-*` label, `?panel=<session>`) has no chat event stream, so it refreshes every 2 s.
+- The panel (CodeMirror, xterm) is lazy-loaded: the main bundle stays at its M3 size.
 
 ## Milestone 5: Pooling
 
@@ -493,6 +503,9 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | grep-searcher / grep-regex / grep-matcher | 0.1.18 / 0.1.15 / 0.1.10 | yes, clean | ripgrep's search core |
 | portable-pty (+ filedescriptor, serial2, shared_library) | 0.9.0 | yes, clean | PTY per shell command |
 | similar | 3.2.1 | yes, clean | unified diffs for approval cards |
+| sha2 | 0.10.9 | yes, clean (RustCrypto, already in the tree via age) | checkpoint blob names |
+| @xterm/xterm / @xterm/addon-fit | 6.0.0 / 0.11.0 | yes, clean | Terminal tab |
+| codemirror, @codemirror/* (state, view, language, language-data, merge and their deps), @lezer/* | 6.x / 1.x | yes, clean (49 packages grepped) | Editor and diff view; languages load on demand |
 | @lobehub/icons-static-svg (website, dev only) | 1.107.0 | n/a (SVG files only, no code) | MIT, marks inlined at build time, notice in THIRD_PARTY_NOTICES.md |
 | chrono (no default features) | 0.4.45 | yes, clean | |
 | uuid (v4) | 1.29.3 | yes, clean | |
