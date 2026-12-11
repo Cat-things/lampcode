@@ -15,7 +15,8 @@ use crate::security::danger::DangerList;
 use crate::security::guard::Guard;
 use crate::storage::sessions::{StoredMessage, ToolMeta};
 use crate::storage::{Db, ModelRef};
-use crate::tools::{self, Tool, ToolCtx, ToolOutput};
+use crate::tools::checkpoint::{Checkpoints, path_key};
+use crate::tools::{self, Effect, Tool, ToolCtx, ToolOutput};
 use futures_util::future::join_all;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -68,6 +69,14 @@ pub struct AgentInput<'a> {
     pub env: Vec<(String, String)>,
     pub shells: Arc<Shells>,
     pub approvals: Arc<Approvals>,
+    /// Where file changes are snapshotted before they happen.
+    pub checkpoints: Arc<Checkpoints>,
+}
+
+/// The user message a turn answers: its checkpoint is keyed and labelled by it.
+struct Turn {
+    id: String,
+    label: String,
 }
 
 type Emit<'a> = &'a (dyn Fn(SessionEvent) + Send + Sync);
@@ -79,7 +88,11 @@ fn store_err(e: crate::storage::StorageError) -> String {
 /// Run one user message through the agent loop.
 pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(), String> {
     let db = input.db;
-    save_user(db, input.session_id, &input.model, &input.user_text, emit).await?;
+    let user = save_user(db, input.session_id, &input.model, &input.user_text, emit).await?;
+    let turn = Turn {
+        id: user.id,
+        label: user.content,
+    };
     let guard = match Guard::new(&input.project, &input.deny_patterns) {
         Ok(g) => Arc::new(g),
         Err(e) => {
@@ -203,7 +216,16 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             env: Arc::new(input.env.clone()),
             on_output: Arc::new(|_| {}),
         };
-        let results = run_calls(&input, &session_id, &all_tools, &calls, &ctx, emit).await?;
+        let results = run_calls(&input, &session_id, &turn, &all_tools, &calls, &ctx, emit).await?;
+        for (call, out) in calls.iter().zip(&results) {
+            if call.name == "todo_write" && !out.is_error {
+                let args = serde_json::from_str(&call.arguments).unwrap_or_default();
+                if let Ok(todos) = tools::todo::parse_todos(&args) {
+                    db.set_todos(input.session_id, &todos).await.map_err(store_err)?;
+                    emit(SessionEvent::Todos { todos });
+                }
+            }
+        }
         for (call, out) in calls.iter().zip(results) {
             let name = call.name.clone();
             let msg = StoredMessage {
@@ -247,7 +269,12 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
 /// One call, checked and ready, or already answered.
 enum Prepared {
     Done(ToolOutput),
-    Run { tool: Arc<dyn Tool>, args: Value },
+    Run {
+        tool: Arc<dyn Tool>,
+        args: Value,
+        /// Files the call will change, snapshotted first.
+        edits: Vec<PathBuf>,
+    },
 }
 
 const CANCELLED: &str = "Cancelled by the user before this ran.";
@@ -256,6 +283,7 @@ const CANCELLED: &str = "Cancelled by the user before this ran.";
 async fn run_calls(
     input: &AgentInput<'_>,
     session_id: &str,
+    turn: &Turn,
     all: &[Arc<dyn Tool>],
     calls: &[ToolCall],
     ctx: &ToolCtx,
@@ -272,10 +300,10 @@ async fn run_calls(
         }
         match prepare(input, session_id, all, call, ctx, emit).await? {
             Prepared::Done(o) => out[i] = Some(o),
-            Prepared::Run { tool, args } if tool.read_only() => batch.push((i, tool, args)),
-            Prepared::Run { tool, args } => {
+            Prepared::Run { tool, args, .. } if tool.read_only() => batch.push((i, tool, args)),
+            Prepared::Run { tool, args, edits } => {
                 flush(&mut batch, &mut out, calls, ctx, emit).await;
-                out[i] = Some(run_one(&tool, args, &calls[i], ctx, emit).await);
+                out[i] = Some(run_edit(input, session_id, turn, &tool, args, &edits, &calls[i], ctx, emit).await);
             }
         }
     }
@@ -284,6 +312,43 @@ async fn run_calls(
         .into_iter()
         .map(|o| o.unwrap_or_else(|| ToolOutput::err(CANCELLED)))
         .collect())
+}
+
+/// Run a call that may change files: snapshot them first (no snapshot, no change), then record
+/// what the call left behind and tell the UI.
+#[allow(clippy::too_many_arguments)]
+async fn run_edit(
+    input: &AgentInput<'_>,
+    session_id: &str,
+    turn: &Turn,
+    tool: &Arc<dyn Tool>,
+    args: Value,
+    edits: &[PathBuf],
+    call: &ToolCall,
+    ctx: &ToolCtx,
+    emit: Emit<'_>,
+) -> ToolOutput {
+    if edits.is_empty() || ctx.cancel.is_cancelled() {
+        return run_one(tool, args, call, ctx, emit).await;
+    }
+    let root = ctx.guard.root();
+    let checkpoint = match input
+        .checkpoints
+        .snapshot(session_id, &turn.id, &turn.label, root, edits)
+        .await
+    {
+        Ok(id) => id,
+        Err(e) => return ToolOutput::err(format!("Could not save a checkpoint, so nothing was changed: {e}")),
+    };
+    let out = run_one(tool, args, call, ctx, emit).await;
+    // Recorded even when the call failed: it may have changed some files before failing. A
+    // failure here only weakens the "changed since" note on a later restore; the snapshot that
+    // makes undo work is already saved, so the call's result stands.
+    let _ = input.checkpoints.record_after(&checkpoint, root, edits).await;
+    emit(SessionEvent::FilesChanged {
+        paths: edits.iter().map(|p| path_key(root, p)).collect(),
+    });
+    out
 }
 
 async fn flush(
@@ -368,6 +433,10 @@ async fn prepare(
     let session = db.session(session_id).await.map_err(store_err)?;
     let mode = session.map(|s| s.mode).unwrap_or_default();
     let allow = db.allow_rules(session_id).await.map_err(store_err)?;
+    let edits: Vec<PathBuf> = match &effect {
+        Effect::Edit(checks) => checks.iter().map(|c| c.path.clone()).collect(),
+        _ => Vec::new(),
+    };
     let decision = permissions::decide(
         mode,
         &effect,
@@ -377,7 +446,7 @@ async fn prepare(
         },
     );
     let mut req = match decision {
-        Decision::Run => return Ok(Prepared::Run { tool, args }),
+        Decision::Run => return Ok(Prepared::Run { tool, args, edits }),
         Decision::Deny(why) => return Ok(Prepared::Done(ToolOutput::err(why))),
         Decision::Ask(req) => *req,
     };
@@ -405,12 +474,12 @@ async fn prepare(
     emit(SessionEvent::ApprovalResolved { id });
     Ok(match answer {
         None => Prepared::Done(ToolOutput::err(CANCELLED)),
-        Some(ApprovalAnswer::AllowOnce) => Prepared::Run { tool, args },
+        Some(ApprovalAnswer::AllowOnce) => Prepared::Run { tool, args, edits },
         Some(ApprovalAnswer::AlwaysAllow) => {
             if let Some(rule) = always {
                 db.add_allow_rule(session_id, rule).await.map_err(store_err)?;
             }
-            Prepared::Run { tool, args }
+            Prepared::Run { tool, args, edits }
         }
         Some(ApprovalAnswer::Deny) => Prepared::Done(ToolOutput::err("The user denied this.")),
         Some(ApprovalAnswer::DenyWithFeedback { feedback }) => Prepared::Done(ToolOutput::err(format!(

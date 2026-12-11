@@ -12,6 +12,7 @@ use lampcode_lib::pty::Shells;
 use lampcode_lib::security::danger::DangerList;
 use lampcode_lib::security::net::{Allowlist, GuardedClient};
 use lampcode_lib::storage::{Db, ModelRef};
+use lampcode_lib::tools::checkpoint::Checkpoints;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use support::mock_server::{MockServer, Reply};
@@ -51,6 +52,9 @@ struct Harness {
     session: String,
     project: tempfile::TempDir,
     approvals: Arc<Approvals>,
+    shells: Arc<Shells>,
+    checkpoints: Arc<Checkpoints>,
+    _store: tempfile::TempDir,
 }
 
 async fn harness(mode: Mode) -> Harness {
@@ -60,12 +64,16 @@ async fn harness(mode: Mode) -> Harness {
     let p = db.upsert_project(&project.path().display().to_string()).await.unwrap();
     let session = db.create_session(Some(&p.id), None).await.unwrap().id;
     db.set_session_mode(&session, mode).await.unwrap();
+    let store = tempfile::tempdir().unwrap();
     Harness {
         server,
+        checkpoints: Arc::new(Checkpoints::new(db.clone(), store.path().join("objects"))),
         db,
         session,
         project,
         approvals: Arc::new(Approvals::default()),
+        shells: Arc::new(Shells::default()),
+        _store: store,
     }
 }
 
@@ -107,8 +115,9 @@ async fn run(
             deny_patterns: vec![],
             danger: DangerList::new(&[], &[]).unwrap(),
             env: std::env::vars().collect(),
-            shells: Arc::new(Shells::default()),
+            shells: Arc::clone(&h.shells),
             approvals: Arc::clone(&h.approvals),
+            checkpoints: Arc::clone(&h.checkpoints),
         },
         &emit,
     )
@@ -282,4 +291,100 @@ async fn cancel_while_an_approval_waits_ends_the_turn_cleanly() {
         .expect("the call still gets a result");
     assert!(tool.content.starts_with("Cancelled"), "{}", tool.content);
     assert_eq!(h.server.seen().len(), 1, "no further model call after cancel");
+}
+
+/// Two calls in one reply: an edit, then a long command. The test cancels once the command is
+/// running.
+fn edit_then_sleep(path: &str) -> Reply {
+    let sleep = if cfg!(windows) { "Start-Sleep -Seconds 60" } else { "sleep 60" };
+    let chunk = serde_json::json!({"choices":[{"delta":{"tool_calls":[
+        {"index":0,"id":"call_1","type":"function","function":{"name":"write_file",
+            "arguments":serde_json::json!({"path": path, "content": "changed\n"}).to_string()}},
+        {"index":1,"id":"call_2","type":"function","function":{"name":"shell",
+            "arguments":serde_json::json!({"command": sleep}).to_string()}}
+    ]},"finish_reason":"tool_calls"}]});
+    Reply::sse(&[&chunk.to_string(), "[DONE]"])
+}
+
+#[tokio::test]
+async fn cancel_mid_tool_kills_process_and_keeps_checkpoint() {
+    let h = harness(Mode::Auto).await;
+    let file = h.project.path().join("a.txt");
+    std::fs::write(&file, "original\n").unwrap();
+    h.server.push(edit_then_sleep("a.txt"));
+
+    let cancel = CancellationToken::new();
+    let watcher = {
+        let cancel = cancel.clone();
+        let shells = Arc::clone(&h.shells);
+        tokio::spawn(async move {
+            // Cancel as soon as the command is running; remember its process id.
+            let mut pid = None;
+            for _ in 0..200 {
+                if let Some(s) = shells.list().into_iter().find(|s| s.status() == lampcode_lib::pty::Status::Running) {
+                    pid = s.pid;
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            cancel.cancel();
+            pid
+        })
+    };
+    let started = std::time::Instant::now();
+    let events = run(&h, "change it then wait", cancel, |_| Some(ApprovalAnswer::AllowOnce)).await;
+    let pid = watcher.await.unwrap().expect("the command started");
+
+    assert!(started.elapsed() < std::time::Duration::from_secs(30), "cancel did not stop the command");
+    assert!(matches!(events.last(), Some(SessionEvent::Error { .. })), "{events:?}");
+    assert!(
+        events.iter().any(|e| matches!(e, SessionEvent::FilesChanged { paths } if paths == &["a.txt"])),
+        "{events:?}"
+    );
+    assert!(
+        h.shells.list().iter().all(|s| s.status() != lampcode_lib::pty::Status::Running),
+        "no command left running"
+    );
+    assert!(!process_alive(pid), "pid {pid} is still running");
+    // Both calls got results, so the next turn's history is valid.
+    let stored = h.db.messages(&h.session).await.unwrap();
+    assert_eq!(stored.iter().filter(|m| m.role == Role::Tool).count(), 2);
+
+    assert_eq!(read(&file), "changed\n");
+    let report = h
+        .checkpoints
+        .undo_last_turn(&h.session, h.project.path())
+        .await
+        .unwrap();
+    assert_eq!(report.restored, vec!["a.txt"]);
+    assert_eq!(read(&file), "original\n", "/undo still works after the cancel");
+}
+
+fn process_alive(pid: u32) -> bool {
+    if cfg!(windows) {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
+    } else {
+        std::path::Path::new(&format!("/proc/{pid}")).exists()
+    }
+}
+
+#[tokio::test]
+async fn todo_write_is_saved_and_sent_to_the_panel() {
+    let h = harness(Mode::Plan).await;
+    h.server.push(tool_call(
+        "todo_write",
+        serde_json::json!({"todos": [{"content": "read the code", "status": "in_progress"}]}),
+    ));
+    h.server.push(text("Plan ready."));
+    let events = run(&h, "plan it", CancellationToken::new(), |_| None).await;
+    assert!(
+        events.iter().any(|e| matches!(e, SessionEvent::Todos { todos } if todos.len() == 1)),
+        "{events:?}"
+    );
+    let saved = h.db.todos(&h.session).await.unwrap();
+    assert_eq!(saved[0].content, "read the code");
 }

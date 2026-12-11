@@ -16,6 +16,7 @@ use crate::providers::preset::Preset;
 use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, WizardSaveInput};
 use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
 use crate::pty::Shells;
+use crate::tools::checkpoint::Checkpoints;
 use crate::security::danger::{self, DangerList, DangerRule};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
@@ -31,6 +32,8 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Wry};
 use tauri_specta::{Builder, collect_commands};
 use tokio_util::sync::CancellationToken;
+
+mod workspace;
 
 /// Path of the generated bindings, relative to `src-tauri/`.
 pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
@@ -791,6 +794,7 @@ async fn session_delete(
     db: State<'_, Db>,
     turns: State<'_, Turns>,
     agent: State<'_, AgentState>,
+    cps: State<'_, Arc<Checkpoints>>,
     session_id: String,
 ) -> Result<(), String> {
     let running = turns.0.lock().unwrap().remove(&session_id);
@@ -798,7 +802,10 @@ async fn session_delete(
         t.cancel();
     }
     agent.kill_session(&session_id);
-    db.delete_session(&session_id).await.map_err(ui_err)
+    db.delete_session(&session_id).await.map_err(ui_err)?;
+    // The session's checkpoints went with it; drop the file copies only they referred to.
+    let _ = cps.collect_garbage().await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -899,6 +906,7 @@ async fn chat_send(
     keys: State<'_, KeyStore>,
     turns: State<'_, Turns>,
     agent: State<'_, AgentState>,
+    cps: State<'_, Arc<Checkpoints>>,
     session_id: String,
     model: ModelRef,
     text: String,
@@ -994,6 +1002,7 @@ async fn chat_send(
                 env: agent_cli::scrubbed_env(std::env::vars().collect(), &hub.secret_env_names()),
                 shells: agent.shells(&session_id),
                 approvals: Arc::clone(&agent.approvals),
+                checkpoints: Arc::clone(&cps),
             };
             let _ = run_agent_turn(input, &emit).await;
         }
@@ -1063,9 +1072,12 @@ async fn sessions_delete_all(
     db: State<'_, Db>,
     turns: State<'_, Turns>,
     agent: State<'_, AgentState>,
+    cps: State<'_, Arc<Checkpoints>>,
 ) -> Result<(), String> {
     stop_everything(&turns, &agent);
-    db.delete_all_sessions().await.map_err(ui_err)
+    db.delete_all_sessions().await.map_err(ui_err)?;
+    let _ = cps.collect_garbage().await;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -1124,10 +1136,12 @@ async fn delete_everything(
     hub: State<'_, Hub>,
     turns: State<'_, Turns>,
     agent: State<'_, AgentState>,
+    cps: State<'_, Arc<Checkpoints>>,
 ) -> Result<(), String> {
     stop_everything(&turns, &agent);
     let key_result = keys.wipe(&hub.provider_ids());
     db.wipe_all().await.map_err(ui_err)?;
+    cps.destroy().map_err(ui_err)?;
     hub.set_params(Default::default());
     hub.set_enabled_keyless(Default::default());
     hub.set_variants(Default::default());
@@ -1146,6 +1160,19 @@ fn chat_cancel(turns: State<'_, Turns>, session_id: String) {
 pub fn builder() -> Builder<Wry> {
     Builder::<Wry>::new().commands(collect_commands![
         app_info::<Wry>,
+        workspace::checkpoints_list,
+        workspace::checkpoint_undo,
+        workspace::checkpoint_restore,
+        workspace::changes_list,
+        workspace::change_revert,
+        workspace::session_todos,
+        workspace::shells_list,
+        workspace::shell_read,
+        workspace::shell_stop,
+        workspace::project_files,
+        workspace::project_file_read,
+        workspace::project_file_write,
+        workspace::panel_pop_out::<Wry>,
         key_set,
         key_delete,
         key_preview,

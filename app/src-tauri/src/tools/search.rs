@@ -18,6 +18,15 @@ const MAX_MATCH_LINE: usize = 300;
 
 /// Walk `base`, honoring ignore files (even outside a git repository) unless `include_ignored`.
 pub fn walker(base: &Path, include_ignored: bool) -> ignore::Walk {
+    builder(base, include_ignored).build()
+}
+
+/// The entries of `base` down to `depth` levels, gitignore respected (the Files tree).
+pub fn walker_depth(base: &Path, depth: usize) -> ignore::Walk {
+    builder(base, false).max_depth(Some(depth)).build()
+}
+
+fn builder(base: &Path, include_ignored: bool) -> ignore::WalkBuilder {
     let mut b = ignore::WalkBuilder::new(base);
     b.hidden(false)
         .git_global(false)
@@ -28,7 +37,7 @@ pub fn walker(base: &Path, include_ignored: bool) -> ignore::Walk {
         .require_git(false)
         .follow_links(false)
         .filter_entry(|e| e.file_name() != ".git");
-    b.build()
+    b
 }
 
 fn rel(guard: &Guard, p: &Path) -> String {

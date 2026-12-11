@@ -348,6 +348,8 @@ mod tests {
             tables(&db).await,
             [
                 "allowlist_log",
+                "checkpoint_files",
+                "checkpoints",
                 "messages",
                 "messages_fts",
                 "projects",

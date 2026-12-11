@@ -53,6 +53,7 @@ grep-regex = "0.1.15"
 grep-matcher = "0.1.10"
 portable-pty = "0.9.0"
 similar = "3.2.1"
+sha2 = "0.10.9"
 
 
 # Keep debug builds small: line tables still give usable backtraces,

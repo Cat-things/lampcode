@@ -9,6 +9,29 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	checkpointsList: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<CheckpointInfo[]>("checkpoints_list", { sessionId }, options),
+	/**  `/undo`: put back the files the agent's last turn changed. */
+	checkpointUndo: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<RestoreReport>("checkpoint_undo", { sessionId }, options),
+	/**  Timeline: put every file back the way it was before checkpoint `checkpoint_id`. */
+	checkpointRestore: (sessionId: string, checkpointId: string, options?: InvokeOptions) => __TAURI_INVOKE<RestoreReport>("checkpoint_restore", { sessionId, checkpointId }, options),
+	changesList: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<FileChange_Serialize[]>("changes_list", { sessionId }, options),
+	/**  Changes tab: put one file back the way it was before the agent first changed it. */
+	changeRevert: (sessionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("change_revert", { sessionId, path }, options),
+	sessionTodos: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<Todo[]>("session_todos", { sessionId }, options),
+	/**  The agent's commands in this chat, oldest first. Finished foreground commands are not kept. */
+	shellsList: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<ShellInfo_Serialize[]>("shells_list", { sessionId }, options),
+	/**  Terminal tab: output of one of the agent's commands from offset `from`. */
+	shellRead: (sessionId: string, shellId: string, from: number, options?: InvokeOptions) => __TAURI_INVOKE<ShellChunk>("shell_read", { sessionId, shellId, from }, options),
+	/**  Terminal tab: stop one of the agent's commands (and everything it started). */
+	shellStop: (sessionId: string, shellId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("shell_stop", { sessionId, shellId }, options),
+	/**  Files tab: one folder's entries (folders first), skipping what `.gitignore` excludes. */
+	projectFiles: (sessionId: string, dir: string, options?: InvokeOptions) => __TAURI_INVOKE<FileEntry[]>("project_files", { sessionId, dir }, options),
+	/**  Editor: open a project file. */
+	projectFileRead: (sessionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<FileText_Serialize>("project_file_read", { sessionId, path }, options),
+	/**  Editor: save a project file (the user's own edit; not checkpointed). */
+	projectFileWrite: (sessionId: string, path: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_file_write", { sessionId, path, text }, options),
+	/**  Open the workspace panel of a chat in its own window. */
+	panelPopOut: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("panel_pop_out", { sessionId }, options),
 	/**  The frontend sends a key once, here; it never gets the full key back. */
 	keySet: (providerId: string, key: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("key_set", { providerId, key }, options),
 	keyDelete: (providerId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("key_delete", { providerId }, options),
@@ -303,6 +326,17 @@ export type Chain = {
 	steps: ModelRef[],
 };
 
+/**  One checkpoint, for the timeline. */
+export type CheckpointInfo = {
+	id: string,
+	turnId: string,
+	/**  The first line of the message that started the turn. */
+	label: string,
+	createdAt: number | null,
+	undone: boolean,
+	files: string[],
+};
+
 /**  What the user agreed to for one binary path. */
 export type Confirmation = {
 	version: string,
@@ -365,6 +399,38 @@ export type DetectedServer_Serialize = {
 	authRequired: boolean,
 };
 
+/**
+ *  One file the session's agent changed, with its contents before the session's first change
+ *  and now. Text is None for a missing or binary file.
+ */
+export type FileChange = FileChange_Serialize | FileChange_Deserialize;
+
+/**
+ *  One file the session's agent changed, with its contents before the session's first change
+ *  and now. Text is None for a missing or binary file.
+ */
+export type FileChange_Deserialize = {
+	path: string,
+	before?: string | null,
+	after?: string | null,
+	existedBefore: boolean,
+	existsNow: boolean,
+	binary: boolean,
+};
+
+/**
+ *  One file the session's agent changed, with its contents before the session's first change
+ *  and now. Text is None for a missing or binary file.
+ */
+export type FileChange_Serialize = {
+	path: string,
+	before: string | null,
+	after: string | null,
+	existedBefore: boolean,
+	existsNow: boolean,
+	binary: boolean,
+};
+
 /**  A file change, for approval cards and the transcript. */
 export type FileDiff = {
 	/**  Project-relative when inside the project. */
@@ -373,6 +439,33 @@ export type FileDiff = {
 	added: number,
 	removed: number,
 	created: boolean,
+};
+
+export type FileEntry = {
+	name: string,
+	/**  Relative to the project, `/` separators. */
+	path: string,
+	dir: boolean,
+};
+
+export type FileText = FileText_Serialize | FileText_Deserialize;
+
+export type FileText_Deserialize = {
+	path: string,
+	/**  None for binary, non-UTF-8 or oversized files. */
+	text?: string | null,
+	size: number,
+	/**  Why there is no text, when there is none. */
+	note?: string | null,
+};
+
+export type FileText_Serialize = {
+	path: string,
+	/**  None for binary, non-UTF-8 or oversized files. */
+	text: string | null,
+	size: number,
+	/**  Why there is no text, when there is none. */
+	note: string | null,
 };
 
 export type FreeTier = "none" | "free_tier" | "free_models" | "trial_credits" | "local" | 
@@ -726,6 +819,19 @@ export type RateLimitInfo_Serialize = {
 	resetSecs: number | null,
 };
 
+/**  What a restore did. */
+export type RestoreReport = {
+	/**  Files written back or removed. */
+	restored: string[],
+	/**
+	 *  Files that had been changed since the agent last wrote them (by hand or by a command).
+	 *  They were restored too; the list is there so the user knows what was overwritten.
+	 */
+	changedSince: string[],
+	/**  Checkpoints that are now undone. */
+	checkpoints: number,
+};
+
 export type Role = "user" | "assistant" | 
 /**  Result of a tool call, answering `tool_call_id`. */
 "tool";
@@ -751,7 +857,14 @@ export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessa
 /**  An agent step ended with tool calls; the turn goes on. */
 { type: "stepSaved"; message: StoredMessage_Deserialize } | { type: "toolStarted"; callId: string; name: string } | 
 /**  Live output of a running tool (shell). */
-{ type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Deserialize } | { type: "approvalRequested"; request: ApprovalReq_Deserialize } | { type: "approvalResolved"; id: string };
+{ type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Deserialize } | { type: "approvalRequested"; request: ApprovalReq_Deserialize } | { type: "approvalResolved"; id: string } | 
+/**  The agent replaced its todo list. */
+{ type: "todos"; todos: Todo[] } | 
+/**
+ *  The agent changed these files (keys relative to the project); a checkpoint holds their
+ *  earlier contents.
+ */
+{ type: "filesChanged"; paths: string[] };
 
 /**  Streamed to the frontend while a turn runs. */
 export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null } | 
@@ -760,7 +873,14 @@ export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage
 /**  An agent step ended with tool calls; the turn goes on. */
 { type: "stepSaved"; message: StoredMessage_Serialize } | { type: "toolStarted"; callId: string; name: string } | 
 /**  Live output of a running tool (shell). */
-{ type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Serialize } | { type: "approvalRequested"; request: ApprovalReq_Serialize } | { type: "approvalResolved"; id: string };
+{ type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Serialize } | { type: "approvalRequested"; request: ApprovalReq_Serialize } | { type: "approvalResolved"; id: string } | 
+/**  The agent replaced its todo list. */
+{ type: "todos"; todos: Todo[] } | 
+/**
+ *  The agent changed these files (keys relative to the project); a checkpoint holds their
+ *  earlier contents.
+ */
+{ type: "filesChanged"; paths: string[] };
 
 export type SessionSummary = SessionSummary_Serialize | SessionSummary_Deserialize;
 
@@ -905,6 +1025,39 @@ export type Settings_Serialize = {
 	dangerExtra: DangerRule[],
 };
 
+export type ShellChunk = {
+	/**  Raw terminal output (escapes included), redacted. */
+	text: string,
+	/**  Offset to pass next time. */
+	next: number,
+	/**  Older output was dropped to stay under the size cap. */
+	gap: boolean,
+};
+
+export type ShellInfo = ShellInfo_Serialize | ShellInfo_Deserialize;
+
+export type ShellInfo_Deserialize = {
+	id: string,
+	command: string,
+	/**  Unix milliseconds. */
+	startedAt: number | null,
+	running: boolean,
+	/**  None while running or when killed. */
+	exitCode?: number | null,
+	killed: boolean,
+};
+
+export type ShellInfo_Serialize = {
+	id: string,
+	command: string,
+	/**  Unix milliseconds. */
+	startedAt: number | null,
+	running: boolean,
+	/**  None while running or when killed. */
+	exitCode: number | null,
+	killed: boolean,
+};
+
 export type StoredMessage = StoredMessage_Serialize | StoredMessage_Deserialize;
 
 export type StoredMessage_Deserialize = {
@@ -948,6 +1101,13 @@ export type StoredMessage_Serialize = {
 export type Tag = "free" | "eu" | "local" | "router";
 
 export type Theme = "dark" | "light" | "system";
+
+export type Todo = {
+	content: string,
+	status: TodoStatus,
+};
+
+export type TodoStatus = "pending" | "in_progress" | "completed";
 
 export type ToolCall = {
 	id: string,
