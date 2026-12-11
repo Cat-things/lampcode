@@ -25,6 +25,7 @@ const msg = (role: "user" | "assistant", content: string, over: Partial<StoredMe
   usage: null,
   cost: null,
   error: null,
+  tool: null,
   createdAt: 1,
   ...over,
 });

@@ -264,7 +264,11 @@ impl Db {
                         obj.insert(k, v);
                     }
                 }
-                *s = serde_json::from_value(value).map_err(|_| invalid())?;
+                let next: Settings = serde_json::from_value(value).map_err(|_| invalid())?;
+                // Rules the agent compiles on every turn must compile now, not fail a chat later.
+                crate::security::danger::DangerList::new(&next.danger_disabled, &next.danger_extra)?;
+                crate::security::guard::validate_patterns(&next.deny_patterns)?;
+                *s = next;
                 Ok(s.clone())
             },
             on_saved,

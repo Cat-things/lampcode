@@ -228,25 +228,34 @@ lampcode/
 ### Task 3.1: Sensitive file guard + danger list
 **Files:** `security/guard.rs`, `security/danger.rs`.
 **Produces:** `Guard::check_path(&Path) -> PathVerdict { Allowed, NeedsSecretApproval(reason), OutsideProject }` (canonicalizes, resolves symlinks, case-insensitive on Windows); `danger::matches(cmd: &str, rules) -> Option<DangerRule>`.
-- [ ] Tests: each default pattern from §0.6; `guard_blocks_case_and_symlink_variants`; user deny list addition; `.gitignore` respected by walker. Danger: each item from §3.3 incl. `curl x | sh`, `sudo`, `del /s`, `git push -f`.
+- [x] Tests: each default pattern from §0.6; `guard_blocks_case_and_symlink_variants`; user deny list addition; `.gitignore` respected by walker. Danger: each item from §3.3 incl. `curl x | sh`, `sudo`, `del /s`, `git push -f`.
 
 ### Task 3.2: Tools: fs + search
 **Files:** `tools/{mod,fs,search}.rs`. **Produces:** `trait Tool { fn spec(&self) -> ToolSpec; async fn run(&self, args: Value, ctx: &ToolCtx) -> ToolOutput; fn effect(&self, args) -> Effect /*Read|Edit(paths)|Exec(cmd)*/ }`.
-- [ ] `read_file` (ranges), `write_file`, `edit_file` (fails on 0 / >1 matches with counts), `multi_edit` (atomic: all or none), `list_dir`, `glob`, `grep` (ignore + grep-searcher).
-- [ ] Tests: edit 0/1/2 matches, multi_edit rollback, `read_binary_file_is_summarized`, `read_file_over_cap_is_truncated`, glob respects gitignore.
+- [x] `read_file` (ranges), `write_file`, `edit_file` (fails on 0 / >1 matches with counts), `multi_edit` (atomic: all or none), `list_dir`, `glob`, `grep` (ignore + grep-searcher).
+- [x] Tests: edit 0/1/2 matches, multi_edit rollback, `read_binary_file_is_summarized`, `read_file_over_cap_is_truncated`, glob respects gitignore.
 
 ### Task 3.3: PTY shell tool
 **Files:** `pty/{mod,session}.rs`, `tools/shell.rs`.
-- [ ] bash on Linux, PowerShell on Windows, via portable-pty; timeout, streamed output events, background processes with ids, process-tree kill.
-- [ ] Tests: echo round-trip, timeout kills, background list/kill.
+- [x] bash on Linux, PowerShell on Windows, via portable-pty; timeout, streamed output events, background processes with ids, process-tree kill.
+- [x] Tests: echo round-trip, timeout kills, background list/kill.
 
 ### Task 3.4: Agent loop with tools + permissions + approval cards
 **Files:** `agent/{loop,prompt,permissions}.rs`, `features/chat/{ToolBlock,ApprovalCard,DiffCard}.tsx`.
 **Produces:** `permissions::decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision { Run, Ask(ApprovalReq), Deny(reason) }`; modes `Ask | AcceptEdits | Plan | Auto | Yolo`.
-- [ ] Tests (table-driven): every mode × {read, edit in project, edit outside, safe cmd, danger cmd, secret file} → expected decision; Yolo still blocks secret files and non-allowlisted hosts.
-- [ ] Loop: parallel tool calls, cancel token everywhere, tool output wrapped `<untrusted_tool_output tool=…>` + system prompt rule; Approval card shows exact command/full diff, cwd, Allow once / Always allow (prefix-scoped) / Deny / Deny with feedback. Yolo enable dialog + red banner.
-- [ ] Integration: `agent_edits_file_after_approval_against_mock`, `plan_mode_rejects_write`.
-- [ ] Settings > Privacy > Network shows live allowlist + blocked log; "Export all data", "Delete all sessions", "Delete everything (keys included)", per-session delete. **Milestone 3 done.**
+- [x] Tests (table-driven): every mode × {read, edit in project, edit outside, safe cmd, danger cmd, secret file} → expected decision; Yolo still blocks secret files and non-allowlisted hosts.
+- [x] Loop: parallel tool calls, cancel token everywhere, tool output wrapped `<untrusted_tool_output tool=…>` + system prompt rule; Approval card shows exact command/full diff, cwd, Allow once / Always allow (prefix-scoped) / Deny / Deny with feedback. Yolo enable dialog + red banner.
+- [x] Integration: `agent_edits_file_after_approval_against_mock`, `plan_mode_rejects_write`.
+- [x] Settings > Privacy > Network shows live allowlist + blocked log; "Export all data", "Delete all sessions", "Delete everything (keys included)", per-session delete. **Milestone 3 done.**
+
+### Milestone 3 notes (2026-12-11)
+- Deviations from the file list: the loop lives in `agent/agent_loop.rs` (`loop` is a Rust keyword). `pty/session.rs` holds one command per pseudo-terminal; there is no long-lived interactive shell yet (the M4 Terminal tab will attach to these sessions).
+- Tool names: `read_file`, `write_file`, `edit_file`, `multi_edit`, `list_dir`, `glob`, `grep`, `shell`, `shell_output`, `shell_kill`. Shell output is ANSI-stripped and redacted before the model sees it; commands get `NO_COLOR`, `PAGER=cat`, `GIT_TERMINAL_PROMPT=0`.
+- Agent mode applies to sessions in a project folder; chats without one stay plain chat, and agent CLIs stay their own agents.
+- `decide()` results: secret paths ask in every mode (Yolo included) with no "Always allow"; Plan denies edits and commands and is offered read-only tools only; reads outside the project ask except in Yolo; edits outside the project and commands outside it are danger items.
+- Windows ConPTY: portable-pty creates it with `PSEUDOCONSOLE_INHERIT_CURSOR`, so ConPTY asks for the cursor position (`ESC[6n`) before the program runs; the reader answers `ESC[1;1R`, or every command hangs until its timeout.
+- Commands are not bound by the outbound allowlist (documented in SECURITY.md); a per-process network sandbox is out of scope until the Tool Maker sandbox work in M7.5.
+- Tool results are stored raw and wrapped as `<untrusted_tool_output>` when history is sent, so the transcript UI shows clean text. Stored messages go through `redact()`, so a key-shaped string in a file reaches the model redacted on later steps.
 
 ## Milestone 3.5: Image and video generation (agent tool)
 
@@ -480,6 +489,10 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | @astrojs/sitemap (website) | 3.7.6 | yes, clean | |
 | @playwright/test (website, dev only) | 1.65.1 | yes, clean | |
 | Mona Sans / Monaspace Neon fonts (website) | 2.0.27 / 1.400 | n/a (font files) | SIL OFL, self-hosted unmodified, licenses in `website/public/fonts/` |
+| ignore / globset | 0.4.35 / 0.4.22 | yes, clean | gitignore-aware walking for glob/grep |
+| grep-searcher / grep-regex / grep-matcher | 0.1.18 / 0.1.15 / 0.1.10 | yes, clean | ripgrep's search core |
+| portable-pty (+ filedescriptor, serial2, shared_library) | 0.9.0 | yes, clean | PTY per shell command |
+| similar | 3.2.1 | yes, clean | unified diffs for approval cards |
 | chrono (no default features) | 0.4.45 | yes, clean | |
 | uuid (v4) | 1.29.3 | yes, clean | |
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |

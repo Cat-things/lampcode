@@ -99,6 +99,16 @@ fn glob(pattern: &str) -> Result<globset::Glob, String> {
         .map_err(|e| format!("bad pattern `{pattern}`: {e}"))
 }
 
+/// Check user deny-list entries before they are saved.
+pub fn validate_patterns(patterns: &[String]) -> Result<(), String> {
+    for p in patterns.iter().filter(|p| !p.trim().is_empty()) {
+        for g in expand(p) {
+            glob(&g)?;
+        }
+    }
+    Ok(())
+}
+
 /// The globs one deny-list entry compiles to.
 fn expand(pattern: &str) -> Vec<String> {
     let p = pattern.trim().replace('\\', "/");

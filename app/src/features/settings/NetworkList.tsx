@@ -7,7 +7,19 @@ export function NetworkList() {
   const [status, setStatus] = useState<NetworkStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    commands.networkStatus().then(setStatus, (e) => setError(errorText(e)));
+    // Live: refresh while the page is open, so new blocks show up as they happen.
+    let alive = true;
+    const load = () =>
+      commands.networkStatus().then(
+        (s) => alive && setStatus(s),
+        (e) => alive && setError(errorText(e)),
+      );
+    void load();
+    const timer = window.setInterval(() => void load(), 3000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
   }, []);
   if (error)
     return (
