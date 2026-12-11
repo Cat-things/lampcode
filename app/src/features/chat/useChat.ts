@@ -2,6 +2,8 @@ import { Channel } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commands,
+  type ApprovalAnswer,
+  type ApprovalReq_Serialize as ApprovalReq,
   type CeptionKind,
   type ModelRef,
   type SessionEvent_Deserialize,
@@ -21,12 +23,20 @@ export type Streaming = {
 
 export type Ception = { kind: CeptionKind; hops: number };
 
+/** Tools running right now, by call id, with their live output. */
+export type LiveTools = Record<string, { name: string; output: string }>;
+
+/** Keep live output bounded: the full result arrives with the tool result. */
+const LIVE_CAP = 20_000;
+
 export function useChat(sessionId: string | null) {
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [streaming, setStreaming] = useState<Streaming | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ception, setCeption] = useState<Ception | null>(null);
+  const [approvals, setApprovals] = useState<ApprovalReq[]>([]);
+  const [live, setLive] = useState<LiveTools>({});
   const activeSession = useRef<string | null>(sessionId);
   /** Set while send() creates a session, so loading it doesn't wipe the turn. */
   const creating = useRef<string | null>(null);
@@ -37,6 +47,8 @@ export function useChat(sessionId: string | null) {
     setStreaming(null);
     setError(null);
     setCeption(null);
+    setApprovals([]);
+    setLive({});
     if (!sessionId) {
       setMessages([]);
       return;
@@ -107,6 +119,37 @@ export function useChat(sessionId: string | null) {
               setStreaming(null);
               setCeption({ kind: ev.kind, hops: ev.hops });
               break;
+            case "stepSaved":
+              setStreaming(null);
+              setMessages((m) => [...m, ev.message]);
+              break;
+            case "toolStarted":
+              setLive((l) => ({ ...l, [ev.callId]: { name: ev.name, output: "" } }));
+              break;
+            case "toolOutput":
+              setLive((l) => {
+                const cur = l[ev.callId];
+                if (!cur) return l;
+                const output = (cur.output + ev.text).slice(-LIVE_CAP);
+                return { ...l, [ev.callId]: { ...cur, output } };
+              });
+              break;
+            case "toolResult": {
+              const id = ev.message.toolCallId;
+              setMessages((m) => [...m, ev.message]);
+              if (id)
+                setLive((l) => {
+                  const { [id]: _done, ...rest } = l;
+                  return rest;
+                });
+              break;
+            }
+            case "approvalRequested":
+              setApprovals((a) => [...a, ev.request]);
+              break;
+            case "approvalResolved":
+              setApprovals((a) => a.filter((r) => r.id !== ev.id));
+              break;
             default:
               break;
           }
@@ -119,6 +162,8 @@ export function useChat(sessionId: string | null) {
       } finally {
         creating.current = null;
         setBusy(false);
+        setApprovals([]);
+        setLive({});
       }
       return sid;
     },
@@ -129,5 +174,10 @@ export function useChat(sessionId: string | null) {
     if (activeSession.current) void commands.chatCancel(activeSession.current);
   }, []);
 
-  return { messages, streaming, busy, error, ception, send, cancel };
+  const answer = useCallback((id: string, a: ApprovalAnswer) => {
+    setApprovals((list) => list.filter((r) => r.id !== id));
+    void commands.approvalRespond(id, a);
+  }, []);
+
+  return { messages, streaming, busy, error, ception, approvals, live, send, cancel, answer };
 }

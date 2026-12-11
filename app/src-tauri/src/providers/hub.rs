@@ -222,6 +222,11 @@ impl Hub {
     }
 
     /// Every provider that came from the user's pack folder (added servers included).
+    /// Every provider id a key could be saved under.
+    pub fn provider_ids(&self) -> Vec<String> {
+        self.registry.read().unwrap().all().map(|p| p.id.clone()).collect()
+    }
+
     pub fn user_presets(&self) -> Vec<Preset> {
         let reg = self.registry.read().unwrap();
         reg.all()

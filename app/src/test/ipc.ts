@@ -14,6 +14,9 @@ export const DEFAULT_SETTINGS: Settings_Serialize = {
   providerParams: {},
   agentCliConfirmed: {},
   achievements: [],
+  denyPatterns: [],
+  dangerDisabled: [],
+  dangerExtra: [],
 };
 
 type Handler = (cmd: string, args: Record<string, unknown>) => unknown;

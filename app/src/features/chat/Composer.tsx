@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ModelRef } from "../../ipc/bindings";
 import { IconSend, IconStop } from "../../lib/icons";
 import { ModelPicker } from "../models/ModelPicker";
@@ -9,7 +9,9 @@ export function Composer({
   busy,
   onSend,
   onCancel,
+  extra,
 }: {
+  extra?: ReactNode;
   model: ModelRef | null;
   onModel: (m: ModelRef) => void;
   busy: boolean;
@@ -68,7 +70,10 @@ export function Composer({
         className="block max-h-60 w-full resize-none bg-transparent px-2 py-1.5 outline-none placeholder:text-ink-faint"
       />
       <div className="mt-1 flex items-center justify-between gap-2">
-        <ModelPicker value={model} onChange={onModel} />
+        <div className="flex min-w-0 items-center gap-2">
+          <ModelPicker value={model} onChange={onModel} />
+          {extra}
+        </div>
         {busy ? (
           <button
             type="button"

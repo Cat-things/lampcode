@@ -1,8 +1,10 @@
 pub mod agent;
 pub mod ipc;
 pub mod providers;
+pub mod pty;
 pub mod security;
 pub mod storage;
+pub mod tools;
 
 use providers::catalog::Catalog;
 use providers::hub::Hub;
@@ -66,6 +68,7 @@ pub fn run() {
             app.manage(keys);
             app.manage(hub);
             app.manage(ipc::Turns::default());
+            app.manage(ipc::AgentState::default());
             app.manage(ipc::PendingImport::default());
             // One scan at startup (loopback only); after that only the Rescan button probes.
             if app.state::<Hub>().start_scan() {
@@ -74,8 +77,14 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Commands the agent started must not outlive the app.
+            if let tauri::RunEvent::Exit = event {
+                app.state::<ipc::AgentState>().kill_all();
+            }
+        });
 }
 
 #[cfg(test)]

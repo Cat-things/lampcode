@@ -53,6 +53,28 @@ pub enum SessionEvent {
         kind: CeptionKind,
         hops: u32,
     },
+    /// An agent step ended with tool calls; the turn goes on.
+    StepSaved {
+        message: StoredMessage,
+    },
+    ToolStarted {
+        call_id: String,
+        name: String,
+    },
+    /// Live output of a running tool (shell).
+    ToolOutput {
+        call_id: String,
+        text: String,
+    },
+    ToolResult {
+        message: StoredMessage,
+    },
+    ApprovalRequested {
+        request: crate::agent::permissions::ApprovalReq,
+    },
+    ApprovalResolved {
+        id: String,
+    },
 }
 
 pub struct TurnInput<'a> {
@@ -70,14 +92,18 @@ pub struct TurnInput<'a> {
     pub secret: Option<age::secrecy::SecretString>,
 }
 
-fn history(stored: &[StoredMessage]) -> Vec<ChatMessage> {
+pub(crate) fn history(stored: &[StoredMessage]) -> Vec<ChatMessage> {
     stored
         .iter()
         // Failed turns with no text would only confuse the model.
         .filter(|m| !(m.role == Role::Assistant && m.content.is_empty() && m.tool_calls.is_empty()))
         .map(|m| ChatMessage {
             role: m.role,
-            content: m.content.clone(),
+            content: match (&m.role, &m.tool) {
+                (Role::Tool, Some(t)) => crate::agent::prompt::wrap_untrusted(&t.name, t.is_error, &m.content),
+                (Role::Tool, None) => crate::agent::prompt::wrap_untrusted("tool", false, &m.content),
+                _ => m.content.clone(),
+            },
             reasoning: m.reasoning.clone(),
             tool_calls: m.tool_calls.clone(),
             tool_call_id: m.tool_call_id.clone(),
@@ -113,6 +139,7 @@ pub async fn record_refused(
                 usage: None,
                 cost: None,
                 error: None,
+                tool: None,
                 created_at: 0,
             },
         )
@@ -122,81 +149,17 @@ pub async fn record_refused(
     Ok(())
 }
 
-pub fn turn_cost(usage: &Usage, prices: Option<(f64, f64)>) -> Option<f64> {
-    usage
-        .cost
-        .or_else(|| prices.map(|(i, o)| (usage.input as f64 * i + usage.output as f64 * o) / 1_000_000.0))
-}
-
-#[derive(Default)]
-struct Partial {
-    text: String,
-    reasoning: String,
-    calls: BTreeMap<u32, ToolCall>,
-    usage: Option<Usage>,
-}
-
-/// Run one turn. Returns the stored assistant message. Errors and
-/// cancellation still store whatever text arrived, marked with `error`.
-pub async fn run_turn(
-    input: TurnInput<'_>,
+/// Stream one model reply to the UI. Returns what arrived and how the stream ended.
+pub(crate) async fn stream_reply(
+    provider: &dyn Provider,
+    req: ChatRequest,
+    cancel: CancellationToken,
+    provider_id: &str,
     emit: &(dyn Fn(SessionEvent) + Send + Sync),
-) -> Result<StoredMessage, String> {
-    let db = input.db;
-    let err = |e: crate::storage::StorageError| crate::security::redact(&e.to_string()).into_owned();
-    let session = db
-        .session(input.session_id)
-        .await
-        .map_err(err)?
-        .ok_or("session not found")?;
-    if session.title.is_empty() {
-        let title: String = input.user_text.lines().next().unwrap_or("").chars().take(60).collect();
-        db.rename_session(input.session_id, &title).await.map_err(err)?;
-    }
-    if session.model.as_ref() != Some(&input.model) {
-        db.set_session_model(input.session_id, &input.model)
-            .await
-            .map_err(err)?;
-    }
-    let user = db
-        .append_message(
-            input.session_id,
-            StoredMessage {
-                id: String::new(),
-                role: Role::User,
-                content: input.user_text.clone(),
-                reasoning: None,
-                tool_calls: vec![],
-                tool_call_id: None,
-                model: None,
-                usage: None,
-                cost: None,
-                error: None,
-                created_at: 0,
-            },
-        )
-        .await
-        .map_err(err)?;
-    emit(SessionEvent::UserSaved { message: user });
-
-    let messages = history(&db.messages(input.session_id).await.map_err(err)?);
-    let req = ChatRequest {
-        model: input.model.model_id.clone(),
-        system: Some(SYSTEM_PROMPT.into()),
-        messages,
-        max_tokens: None,
-        temperature: None,
-        tools: vec![],
-    };
-    let message_id = uuid::Uuid::new_v4().to_string();
-    emit(SessionEvent::Started {
-        message_id: message_id.clone(),
-        model: input.model.clone(),
-    });
-
+) -> (Partial, Result<String, ProviderError>) {
     let mut p = Partial::default();
     let outcome: Result<String, ProviderError> = async {
-        let mut stream = input.provider.chat_stream(req, input.cancel.clone()).await?;
+        let mut stream = provider.chat_stream(req, cancel).await?;
         let mut stop = String::from("eof");
         while let Some(ev) = stream.next().await {
             match ev? {
@@ -233,7 +196,7 @@ pub async fn run_turn(
                 }
                 ChatEvent::RateLimit(info) => {
                     emit(SessionEvent::RateLimit {
-                        provider_id: input.model.provider_id.clone(),
+                        provider_id: provider_id.to_string(),
                         info,
                     });
                 }
@@ -247,6 +210,97 @@ pub async fn run_turn(
     }
     .await;
 
+    (p, outcome)
+}
+
+pub fn turn_cost(usage: &Usage, prices: Option<(f64, f64)>) -> Option<f64> {
+    usage
+        .cost
+        .or_else(|| prices.map(|(i, o)| (usage.input as f64 * i + usage.output as f64 * o) / 1_000_000.0))
+}
+
+#[derive(Default)]
+pub(crate) struct Partial {
+    pub text: String,
+    pub reasoning: String,
+    pub calls: BTreeMap<u32, ToolCall>,
+    pub usage: Option<Usage>,
+}
+
+/// Store the user's message (naming the session after its first line and recording the model),
+/// then tell the UI. Shared by plain chat turns and agent turns.
+pub(crate) async fn save_user(
+    db: &Db,
+    session_id: &str,
+    model: &ModelRef,
+    user_text: &str,
+    emit: &(dyn Fn(SessionEvent) + Send + Sync),
+) -> Result<(), String> {
+    let err = |e: crate::storage::StorageError| crate::security::redact(&e.to_string()).into_owned();
+    let session = db.session(session_id).await.map_err(err)?.ok_or("session not found")?;
+    if session.title.is_empty() {
+        let title: String = user_text.lines().next().unwrap_or("").chars().take(60).collect();
+        db.rename_session(session_id, &title).await.map_err(err)?;
+    }
+    if session.model.as_ref() != Some(model) {
+        db.set_session_model(session_id, model).await.map_err(err)?;
+    }
+    let user = db
+        .append_message(
+            session_id,
+            StoredMessage {
+                id: String::new(),
+                role: Role::User,
+                content: user_text.to_string(),
+                reasoning: None,
+                tool_calls: vec![],
+                tool_call_id: None,
+                model: None,
+                usage: None,
+                cost: None,
+                error: None,
+                tool: None,
+                created_at: 0,
+            },
+        )
+        .await
+        .map_err(err)?;
+    emit(SessionEvent::UserSaved { message: user });
+    Ok(())
+}
+
+/// Run one turn. Returns the stored assistant message. Errors and
+/// cancellation still store whatever text arrived, marked with `error`.
+pub async fn run_turn(
+    input: TurnInput<'_>,
+    emit: &(dyn Fn(SessionEvent) + Send + Sync),
+) -> Result<StoredMessage, String> {
+    let db = input.db;
+    let err = |e: crate::storage::StorageError| crate::security::redact(&e.to_string()).into_owned();
+    save_user(db, input.session_id, &input.model, &input.user_text, emit).await?;
+    let messages = history(&db.messages(input.session_id).await.map_err(err)?);
+    let req = ChatRequest {
+        model: input.model.model_id.clone(),
+        system: Some(SYSTEM_PROMPT.into()),
+        messages,
+        max_tokens: None,
+        temperature: None,
+        tools: vec![],
+    };
+    let message_id = uuid::Uuid::new_v4().to_string();
+    emit(SessionEvent::Started {
+        message_id: message_id.clone(),
+        model: input.model.clone(),
+    });
+
+    let (p, outcome) = stream_reply(
+        input.provider,
+        req,
+        input.cancel.clone(),
+        &input.model.provider_id,
+        emit,
+    )
+    .await;
     let cost = p.usage.as_ref().and_then(|u| turn_cost(u, input.prices));
     let mut stored = StoredMessage {
         id: message_id,
@@ -259,6 +313,7 @@ pub async fn run_turn(
         usage: p.usage,
         cost,
         error: None,
+        tool: None,
         created_at: 0,
     };
     match outcome {
@@ -342,6 +397,7 @@ mod tests {
             usage: None,
             cost: None,
             error: None,
+            tool: None,
             created_at: 1,
         };
         let h = history(&[mk(Role::User, "a"), mk(Role::Assistant, ""), mk(Role::User, "b")]);

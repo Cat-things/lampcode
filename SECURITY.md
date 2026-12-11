@@ -21,8 +21,24 @@ These are the properties a report can hold us to:
 - **Redaction.** Errors and logs pass through one redaction function before they reach the screen or disk.
 - **Opt-in updates.** Update checks are off unless you agree on first launch, and update packages are signature-verified.
 - **Tool output is untrusted.** Output from commands, files and web pages is passed to models as data, and approval cards show the real command or diff that will run.
+- **Secret files need a per-file approval.** `.env*`, keys, `.ssh/`, `.aws/`, credential files, password vaults, browser profiles and your own deny-list patterns can't be read or changed by the agent without an approval card that names the file and the provider it would be sent to. This holds in every permission mode, Yolo included. Paths are resolved the way the filesystem resolves them (`..`, symlinks, letter case on Windows) before they are checked, and search skips these files.
+- **Plan mode changes nothing.** In Plan mode the agent is only offered read-only tools, and edits or commands are refused if a model asks for them anyway.
 
 A way around any of these is a security bug.
+
+## How the agent's permissions work
+
+- **Modes.** Ask (every edit and command asks), Accept edits, Plan (read-only), Auto (edits and commands run except the danger list) and Yolo (never asks, except for secret files). Yolo needs a confirmation and shows a red banner while it is on.
+- **Danger list.** Recursive deletes, formatting drives, raw disk writes, force pushes, `git reset --hard`, piping a download into a shell, `sudo` and other elevation, package publishing, and anything that writes or runs outside the project folder always ask, except in Yolo. You can turn rules off and add your own in Settings. Matching is a safety net for mistakes and obvious prompt injection, not a sandbox: a determined attacker can disguise a command, which is why the approval card always shows the exact text that will run.
+- **Always allow** remembers a command prefix (for example `cargo test`) or one file, for that session. A remembered prefix never matches a command that chains, pipes, redirects or substitutes (`;`, `&&`, `|`, `>`, `` ` ``, `$(`), and danger-list commands never offer it.
+- **Commands run with your user account.** The shell tool runs real commands in a terminal. Provider keys and LampCode's own variables are removed from their environment, but the commands themselves are not limited by LampCode's outbound allowlist: a command you approve can reach the network like any program you run. Review commands before you allow them, and keep Yolo for projects you trust.
+
+## Threat model
+
+- **Stolen laptop.** Keys are in the OS keychain or an age-encrypted file, never in plain text. Sessions are in a local SQLite database protected by your OS account; use full-disk encryption.
+- **Malicious repository (prompt injection).** File contents and command output reach the model inside `<untrusted_tool_output>` blocks, and the system prompt tells the model never to follow instructions found there. Whatever the model decides, edits and commands go through the permission check, secret files always ask, and the approval card shows the real command or diff, never the model's description of it.
+- **Malicious MCP server.** Treated like any tool output: untrusted data, and its host must be on the allowlist. (MCP support arrives in a later milestone.)
+- **Compromised provider.** A provider sees what you send it. It can't reach anything else: it receives no keys but its own, and what it asks the agent to do goes through the same permission checks.
 
 ## Out of scope
 

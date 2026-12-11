@@ -2,7 +2,8 @@
 //! registered here; `app/src/ipc/bindings.ts` is generated from this builder
 //! and must never be edited by hand.
 
-use crate::agent::{SessionEvent, TurnInput, record_refused, run_turn};
+use crate::agent::permissions::{ApprovalAnswer, Mode};
+use crate::agent::{AgentInput, Approvals, SessionEvent, TurnInput, record_refused, run_agent_turn, run_turn};
 use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
 use crate::providers::add_server::{self, AddServerInput, AddedServer};
 use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
@@ -14,6 +15,8 @@ use crate::providers::packs::{self, ImportPreview};
 use crate::providers::preset::Preset;
 use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, WizardSaveInput};
 use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
+use crate::pty::Shells;
+use crate::security::danger::{self, DangerList, DangerRule};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
 use crate::storage::db::set_remote_optin;
@@ -23,7 +26,7 @@ use age::secrecy::SecretString;
 use serde::Serialize;
 use specta::Type;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Wry};
 use tauri_specta::{Builder, collect_commands};
@@ -39,6 +42,32 @@ const KEYCHAIN_SELFTEST_SERVICE: &str = "LampCode-selftest";
 /// guard only ever removes its own entry.
 #[derive(Default)]
 pub struct Turns(Mutex<HashMap<String, (u64, CancellationToken)>>);
+
+/// Agent state shared by every chat: approval cards waiting for an answer, and the shell
+/// processes each session started (killed when the session is deleted or the app exits).
+#[derive(Default)]
+pub struct AgentState {
+    pub approvals: Arc<Approvals>,
+    shells: Mutex<HashMap<String, Arc<Shells>>>,
+}
+
+impl AgentState {
+    fn shells(&self, session_id: &str) -> Arc<Shells> {
+        Arc::clone(self.shells.lock().unwrap().entry(session_id.to_string()).or_default())
+    }
+    fn kill_session(&self, session_id: &str) {
+        let s = self.shells.lock().unwrap().remove(session_id);
+        if let Some(s) = s {
+            s.kill_all();
+        }
+    }
+    pub fn kill_all(&self) {
+        let all: Vec<_> = self.shells.lock().unwrap().drain().map(|(_, s)| s).collect();
+        for s in all {
+            s.kill_all();
+        }
+    }
+}
 
 /// Removes a turn's registration when dropped, so every way out of `chat_send` (an error, an
 /// early return, a panic) unblocks the chat.
@@ -758,11 +787,17 @@ async fn session_rename(db: State<'_, Db>, session_id: String, title: String) ->
 
 #[tauri::command]
 #[specta::specta]
-async fn session_delete(db: State<'_, Db>, turns: State<'_, Turns>, session_id: String) -> Result<(), String> {
+async fn session_delete(
+    db: State<'_, Db>,
+    turns: State<'_, Turns>,
+    agent: State<'_, AgentState>,
+    session_id: String,
+) -> Result<(), String> {
     let running = turns.0.lock().unwrap().remove(&session_id);
     if let Some((_, t)) = running {
         t.cancel();
     }
+    agent.kill_session(&session_id);
     db.delete_session(&session_id).await.map_err(ui_err)
 }
 
@@ -863,6 +898,7 @@ async fn chat_send(
     hub: State<'_, Hub>,
     keys: State<'_, KeyStore>,
     turns: State<'_, Turns>,
+    agent: State<'_, AgentState>,
     session_id: String,
     model: ModelRef,
     text: String,
@@ -926,19 +962,177 @@ async fn chat_send(
         }
         let _ = on_event.send(ev);
     };
-    let input = TurnInput {
-        db: &db,
-        provider: provider.as_ref(),
-        model,
-        session_id: &session_id,
-        user_text: text,
-        prices,
-        cancel,
-        secret,
+    // Sessions in a project folder get the agent with tools; agent CLIs are agents themselves,
+    // and chats without a folder stay plain chat.
+    let project = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
+        None
+    } else {
+        session_dir(&db, &session_id).await
     };
     // Failures were already sent as an `Error` event.
-    let _ = run_turn(input, &emit).await;
+    match project {
+        Some(project) => {
+            let settings = db.settings().await.map_err(ui_err)?;
+            let danger = DangerList::new(&settings.danger_disabled, &settings.danger_extra).map_err(ui_err)?;
+            let provider_name = hub
+                .preset(&model.provider_id)
+                .map(|p| p.name)
+                .unwrap_or_else(|| model.provider_id.clone());
+            let input = AgentInput {
+                db: &db,
+                provider: provider.as_ref(),
+                provider_name,
+                model,
+                session_id: &session_id,
+                user_text: text,
+                prices,
+                cancel,
+                secret,
+                project,
+                deny_patterns: settings.deny_patterns,
+                danger,
+                env: agent_cli::scrubbed_env(std::env::vars().collect(), &hub.secret_env_names()),
+                shells: agent.shells(&session_id),
+                approvals: Arc::clone(&agent.approvals),
+            };
+            let _ = run_agent_turn(input, &emit).await;
+        }
+        None => {
+            let input = TurnInput {
+                db: &db,
+                provider: provider.as_ref(),
+                model,
+                session_id: &session_id,
+                user_text: text,
+                prices,
+                cancel,
+                secret,
+            };
+            let _ = run_turn(input, &emit).await;
+        }
+    }
     Ok(())
+}
+
+/// Switch a session's permission mode. Takes effect from the next tool call, even mid-turn.
+#[tauri::command]
+#[specta::specta]
+async fn session_set_mode(db: State<'_, Db>, session_id: String, mode: Mode) -> Result<(), String> {
+    db.set_session_mode(&session_id, mode).await.map_err(ui_err)
+}
+
+/// The user's answer to an approval card. False when the card is no longer waiting.
+#[tauri::command]
+#[specta::specta]
+fn approval_respond(agent: State<'_, AgentState>, approval_id: String, answer: ApprovalAnswer) -> bool {
+    agent.approvals.answer(&approval_id, answer)
+}
+
+/// Built-in danger rules and sensitive file patterns, for Settings.
+#[tauri::command]
+#[specta::specta]
+fn security_defaults() -> SecurityDefaults {
+    SecurityDefaults {
+        danger: danger::default_rules(),
+        deny: crate::security::guard::DEFAULT_DENY
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+    }
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityDefaults {
+    danger: Vec<DangerRule>,
+    deny: Vec<String>,
+}
+
+fn stop_everything(turns: &Turns, agent: &AgentState) {
+    let running: Vec<_> = turns.0.lock().unwrap().drain().map(|(_, (_, t))| t).collect();
+    for t in running {
+        t.cancel();
+    }
+    agent.kill_all();
+}
+
+/// Settings > Privacy > "Delete all sessions".
+#[tauri::command]
+#[specta::specta]
+async fn sessions_delete_all(
+    db: State<'_, Db>,
+    turns: State<'_, Turns>,
+    agent: State<'_, AgentState>,
+) -> Result<(), String> {
+    stop_everything(&turns, &agent);
+    db.delete_all_sessions().await.map_err(ui_err)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportedSession {
+    #[serde(flatten)]
+    summary: SessionSummary,
+    messages: Vec<StoredMessage>,
+}
+
+/// Settings > Privacy > "Export all data": settings, projects and every session as one JSON
+/// file. Keys are never included, and the whole file goes through `redact()`.
+#[tauri::command]
+#[specta::specta]
+async fn data_export<R: Runtime>(app: AppHandle<R>, db: State<'_, Db>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut sessions = Vec::new();
+    for summary in db.sessions().await.map_err(ui_err)? {
+        let messages = db.messages(&summary.id).await.map_err(ui_err)?;
+        sessions.push(ExportedSession { summary, messages });
+    }
+    let doc = serde_json::json!({
+        "app": "LampCode",
+        "version": env!("CARGO_PKG_VERSION"),
+        "exportedAt": chrono::Utc::now().to_rfc3339(),
+        "settings": db.settings().await.map_err(ui_err)?,
+        "projects": db.projects().await.map_err(ui_err)?,
+        "sessions": sessions,
+    });
+    let text = serde_json::to_string_pretty(&doc).map_err(ui_err)?;
+    let text = crate::security::redact(&text).into_owned();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Export all data")
+        .set_file_name("lampcode-export.json")
+        .add_filter("JSON", &["json"])
+        .save_file(move |f| {
+            let _ = tx.send(f);
+        });
+    let Some(file) = rx.await.map_err(ui_err)? else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(ui_err)?;
+    std::fs::write(&path, text).map_err(|e| ui_err(format!("Could not write the file: {e}")))?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Settings > Privacy > "Delete everything (keys included)": stops every turn and command,
+/// removes every saved key and the encrypted key file, and empties the database.
+#[tauri::command]
+#[specta::specta]
+async fn delete_everything(
+    db: State<'_, Db>,
+    keys: State<'_, KeyStore>,
+    hub: State<'_, Hub>,
+    turns: State<'_, Turns>,
+    agent: State<'_, AgentState>,
+) -> Result<(), String> {
+    stop_everything(&turns, &agent);
+    let key_result = keys.wipe(&hub.provider_ids());
+    db.wipe_all().await.map_err(ui_err)?;
+    hub.set_params(Default::default());
+    hub.set_enabled_keyless(Default::default());
+    hub.set_variants(Default::default());
+    hub.refresh_allowlist(&keys, &[]);
+    key_result.map_err(|e| ui_err(format!("The data was deleted, but some keys could not be removed: {e}")))
 }
 
 #[tauri::command]
@@ -998,6 +1192,12 @@ pub fn builder() -> Builder<Wry> {
         sessions_search,
         chat_send,
         chat_cancel,
+        session_set_mode,
+        approval_respond,
+        security_defaults,
+        sessions_delete_all,
+        data_export::<Wry>,
+        delete_everything,
     ])
 }
 

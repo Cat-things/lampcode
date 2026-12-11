@@ -30,6 +30,8 @@ function Reasoning({ text, live }: { text: string; live?: boolean }) {
 }
 
 export function Message({ message: m }: { message: StoredMessage }) {
+  // A step that only called tools: its tool blocks say everything.
+  if (m.role === "assistant" && !m.content && !m.reasoning && !m.error && m.toolCalls.length > 0) return null;
   if (m.role === "user") {
     return (
       <article aria-label="You" className="ml-auto max-w-[85%] rounded-2xl bg-surface-3 px-4 py-2.5 whitespace-pre-wrap">

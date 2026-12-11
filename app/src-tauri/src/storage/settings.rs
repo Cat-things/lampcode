@@ -163,6 +163,12 @@ pub struct Settings {
     pub agent_cli_confirmed: BTreeMap<String, Confirmation>,
     /// Hidden achievements already shown (so each toast appears once).
     pub achievements: Vec<String>,
+    /// The user's additions to the sensitive file deny list (same format as the defaults).
+    pub deny_patterns: Vec<String>,
+    /// Built-in danger rules the user turned off, by id.
+    pub danger_disabled: Vec<String>,
+    /// The user's own danger rules.
+    pub danger_extra: Vec<crate::security::danger::DangerRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

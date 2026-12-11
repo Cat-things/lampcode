@@ -132,6 +132,24 @@ export const commands = {
 	 */
 	chatSend: (sessionId: string, model: ModelRef, text: string, onEvent: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_send", { sessionId, model, text, onEvent }, options),
 	chatCancel: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("chat_cancel", { sessionId }, options),
+	/**  Switch a session's permission mode. Takes effect from the next tool call, even mid-turn. */
+	sessionSetMode: (sessionId: string, mode: Mode, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_set_mode", { sessionId, mode }, options),
+	/**  The user's answer to an approval card. False when the card is no longer waiting. */
+	approvalRespond: (approvalId: string, answer: ApprovalAnswer, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("approval_respond", { approvalId, answer }, options),
+	/**  Built-in danger rules and sensitive file patterns, for Settings. */
+	securityDefaults: (options?: InvokeOptions) => __TAURI_INVOKE<SecurityDefaults>("security_defaults", undefined, options),
+	/**  Settings > Privacy > "Delete all sessions". */
+	sessionsDeleteAll: (options?: InvokeOptions) => __TAURI_INVOKE<null>("sessions_delete_all", undefined, options),
+	/**
+	 *  Settings > Privacy > "Export all data": settings, projects and every session as one JSON
+	 *  file. Keys are never included, and the whole file goes through `redact()`.
+	 */
+	dataExport: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("data_export", undefined, options),
+	/**
+	 *  Settings > Privacy > "Delete everything (keys included)": stops every turn and command,
+	 *  removes every saved key and the encrypted key file, and empties the database.
+	 */
+	deleteEverything: (options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_everything", undefined, options),
 };
 
 /* Types */
@@ -202,6 +220,13 @@ export type AgentCliInfo_Serialize = {
 	envAllow: string[],
 };
 
+/**  "Always allow" choices, kept per session. */
+export type AllowRule = 
+/**  Commands equal to `prefix`, or `prefix` followed by plain arguments. */
+{ kind: "command"; prefix: string } | 
+/**  One file (project-relative display path, or absolute outside the project). */
+{ kind: "file"; path: string };
+
 export type AllowedHost = {
 	host: string,
 	reason: string,
@@ -211,6 +236,53 @@ export type AppInfo = {
 	name: string,
 	version: string,
 	dataDir: string,
+};
+
+export type ApprovalAnswer = { kind: "allowOnce" } | { kind: "alwaysAllow" } | { kind: "deny" } | { kind: "denyWithFeedback"; feedback: string };
+
+export type ApprovalKind = ApprovalKind_Serialize | ApprovalKind_Deserialize;
+
+export type ApprovalKind_Deserialize = { kind: "command"; command: string; cwd: string } | { kind: "edit"; path: string; diff?: FileDiff | null } | 
+/**  Reading files outside the project. */
+{ kind: "read"; paths: string[] } | 
+/**  A file that looks like it holds secrets would be read (and sent to the provider) or changed. */
+{ kind: "secret"; path: string; pattern: string; edit: boolean };
+
+export type ApprovalKind_Serialize = { kind: "command"; command: string; cwd: string } | { kind: "edit"; path: string; diff: FileDiff | null } | 
+/**  Reading files outside the project. */
+{ kind: "read"; paths: string[] } | 
+/**  A file that looks like it holds secrets would be read (and sent to the provider) or changed. */
+{ kind: "secret"; path: string; pattern: string; edit: boolean };
+
+/**  What the approval card shows. Filled in by the loop with the call id and provider name. */
+export type ApprovalReq = ApprovalReq_Serialize | ApprovalReq_Deserialize;
+
+/**  What the approval card shows. Filled in by the loop with the call id and provider name. */
+export type ApprovalReq_Deserialize = {
+	id: string,
+	callId: string,
+	tool: string,
+	kind: ApprovalKind_Deserialize,
+	/**  Why this is on the danger list, when it is. */
+	danger?: string | null,
+	/**  What "Always allow" would add; None where it is not offered (danger, secrets). */
+	always?: AllowRule | null,
+	/**  Who the content would be sent to, for secret reads. */
+	provider: string,
+};
+
+/**  What the approval card shows. Filled in by the loop with the call id and provider name. */
+export type ApprovalReq_Serialize = {
+	id: string,
+	callId: string,
+	tool: string,
+	kind: ApprovalKind_Serialize,
+	/**  Why this is on the danger list, when it is. */
+	danger: string | null,
+	/**  What "Always allow" would add; None where it is not offered (danger, secrets). */
+	always: AllowRule | null,
+	/**  Who the content would be sent to, for secret reads. */
+	provider: string,
 };
 
 export type BlockedAttempt = {
@@ -238,6 +310,15 @@ export type Confirmation = {
 	size: number,
 	/**  The CLI's own auth variables the user chose to pass through from LampCode's environment. */
 	envAllow: string[],
+};
+
+export type DangerRule = {
+	/**  Stable id for built-in rules, `user:<n>` for the user's own. */
+	id: string,
+	/**  Case-insensitive regular expression matched against the whole command. */
+	pattern: string,
+	/**  Shown on the approval card. */
+	reason: string,
 };
 
 export type DetectState = DetectState_Serialize | DetectState_Deserialize;
@@ -282,6 +363,16 @@ export type DetectedServer_Serialize = {
 	label: string,
 	/**  The server answered 401: it needs a key. */
 	authRequired: boolean,
+};
+
+/**  A file change, for approval cards and the transcript. */
+export type FileDiff = {
+	/**  Project-relative when inside the project. */
+	path: string,
+	unified: string,
+	added: number,
+	removed: number,
+	created: boolean,
 };
 
 export type FreeTier = "none" | "free_tier" | "free_models" | "trial_credits" | "local" | 
@@ -353,6 +444,18 @@ export type KeychainSelfTest = {
 	ok: boolean,
 	message: string,
 };
+
+export type Mode = 
+/**  Every edit and every command asks. */
+"ask" | 
+/**  Edits in the project apply; commands ask. */
+"acceptEdits" | 
+/**  Read-only: the agent reads, searches and writes a plan. */
+"plan" | 
+/**  Edits and commands run, except the danger list. */
+"auto" | 
+/**  Never asks, except secret files. */
+"yolo";
 
 export type ModelEntry = ModelEntry_Serialize | ModelEntry_Deserialize;
 
@@ -633,18 +736,31 @@ export type SearchHit = {
 	snippet: string,
 };
 
+export type SecurityDefaults = {
+	danger: DangerRule[],
+	deny: string[],
+};
+
 /**  Streamed to the frontend while a turn runs. */
 export type SessionEvent = SessionEvent_Serialize | SessionEvent_Deserialize;
 
 /**  Streamed to the frontend while a turn runs. */
 export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessage_Deserialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Deserialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Deserialize } | { type: "finished"; message: StoredMessage_Deserialize; stopReason: string } | { type: "error"; message: string; saved?: StoredMessage_Deserialize | null } | 
 /**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
-{ type: "providerCeption"; kind: CeptionKind; hops: number };
+{ type: "providerCeption"; kind: CeptionKind; hops: number } | 
+/**  An agent step ended with tool calls; the turn goes on. */
+{ type: "stepSaved"; message: StoredMessage_Deserialize } | { type: "toolStarted"; callId: string; name: string } | 
+/**  Live output of a running tool (shell). */
+{ type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Deserialize } | { type: "approvalRequested"; request: ApprovalReq_Deserialize } | { type: "approvalResolved"; id: string };
 
 /**  Streamed to the frontend while a turn runs. */
 export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null } | 
 /**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
-{ type: "providerCeption"; kind: CeptionKind; hops: number };
+{ type: "providerCeption"; kind: CeptionKind; hops: number } | 
+/**  An agent step ended with tool calls; the turn goes on. */
+{ type: "stepSaved"; message: StoredMessage_Serialize } | { type: "toolStarted"; callId: string; name: string } | 
+/**  Live output of a running tool (shell). */
+{ type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Serialize } | { type: "approvalRequested"; request: ApprovalReq_Serialize } | { type: "approvalResolved"; id: string };
 
 export type SessionSummary = SessionSummary_Serialize | SessionSummary_Deserialize;
 
@@ -655,6 +771,7 @@ export type SessionSummary_Deserialize = {
 	/**  Unix millis. */
 	updatedAt: number | null,
 	model?: ModelRef | null,
+	mode: Mode,
 };
 
 export type SessionSummary_Serialize = {
@@ -664,6 +781,7 @@ export type SessionSummary_Serialize = {
 	/**  Unix millis. */
 	updatedAt: number | null,
 	model: ModelRef | null,
+	mode: Mode,
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -737,6 +855,12 @@ export type Settings_Deserialize = {
 	agentCliConfirmed?: { [key in string]: Confirmation },
 	/**  Hidden achievements already shown (so each toast appears once). */
 	achievements?: string[],
+	/**  The user's additions to the sensitive file deny list (same format as the defaults). */
+	denyPatterns?: string[],
+	/**  Built-in danger rules the user turned off, by id. */
+	dangerDisabled?: string[],
+	/**  The user's own danger rules. */
+	dangerExtra?: DangerRule[],
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -773,6 +897,12 @@ export type Settings_Serialize = {
 	agentCliConfirmed: { [key in string]: Confirmation },
 	/**  Hidden achievements already shown (so each toast appears once). */
 	achievements: string[],
+	/**  The user's additions to the sensitive file deny list (same format as the defaults). */
+	denyPatterns: string[],
+	/**  Built-in danger rules the user turned off, by id. */
+	dangerDisabled: string[],
+	/**  The user's own danger rules. */
+	dangerExtra: DangerRule[],
 };
 
 export type StoredMessage = StoredMessage_Serialize | StoredMessage_Deserialize;
@@ -790,6 +920,8 @@ export type StoredMessage_Deserialize = {
 	cost?: number | null,
 	/**  Set when the turn ended in an error or was cancelled. */
 	error?: string | null,
+	/**  Tool results only. */
+	tool?: ToolMeta_Deserialize | null,
 	/**  Unix millis. */
 	createdAt: number | null,
 };
@@ -807,6 +939,8 @@ export type StoredMessage_Serialize = {
 	cost: number | null,
 	/**  Set when the turn ended in an error or was cancelled. */
 	error: string | null,
+	/**  Tool results only. */
+	tool: ToolMeta_Serialize | null,
 	/**  Unix millis. */
 	createdAt: number | null,
 };
@@ -820,6 +954,23 @@ export type ToolCall = {
 	name: string,
 	/**  JSON text of the arguments, exactly as the model produced it. */
 	arguments: string,
+};
+
+/**  What the transcript shows for a tool result besides its text. */
+export type ToolMeta = ToolMeta_Serialize | ToolMeta_Deserialize;
+
+/**  What the transcript shows for a tool result besides its text. */
+export type ToolMeta_Deserialize = {
+	name: string,
+	isError: boolean,
+	diff?: FileDiff | null,
+};
+
+/**  What the transcript shows for a tool result besides its text. */
+export type ToolMeta_Serialize = {
+	name: string,
+	isError: boolean,
+	diff: FileDiff | null,
 };
 
 /**  Answer to the one-time first-launch question about update checks. */

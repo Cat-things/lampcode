@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import type { Theme } from "../../ipc/bindings";
 import { useSettings } from "../../settings/SettingsProvider";
 import { About } from "./About";
+import { DataControls } from "./DataControls";
 import { KeychainTest } from "./KeychainTest";
 import { NetworkList } from "./NetworkList";
+import { SecurityRules } from "./SecurityRules";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -79,6 +81,15 @@ export function SettingsPage() {
           No account, no telemetry. LampCode only talks to the hosts below, derived from the providers you set up.
         </p>
         <NetworkList />
+      </Section>
+
+      <Section title="Agent safety">
+        <SecurityRules />
+      </Section>
+
+      <Section title="Your data">
+        <p className="mb-3 text-ink-muted">Sessions live in a local database on this computer. They are yours to export or delete.</p>
+        <DataControls />
       </Section>
 
       <Section title="About">
