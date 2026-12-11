@@ -146,6 +146,17 @@ impl AgeFile {
         }
     }
 
+    /// Delete the key file and forget everything decrypted from it.
+    pub fn destroy(&self) -> Result<(), KeyError> {
+        *self.cache.lock().unwrap() = Cached::Empty;
+        *self.passphrase.lock().unwrap() = None;
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(KeyError::Other(format!("could not delete the key file: {e}"))),
+        }
+    }
+
     pub fn unlock(&self, passphrase: SecretString) {
         let mut slot = self.passphrase.lock().unwrap();
         *slot = Some(passphrase);
@@ -391,6 +402,22 @@ impl KeyStore {
         }
         // A locked, existing age file returns Locked: the UI asks to unlock first.
         self.age.delete(provider_id)
+    }
+
+    /// Settings > Privacy > "Delete everything": remove every saved key from the keychain and
+    /// delete the age file outright (no passphrase needed to destroy it).
+    pub fn wipe(&self, provider_ids: &[String]) -> Result<(), KeyError> {
+        let mut first_err = None;
+        for id in provider_ids {
+            match self.keychain.delete(id) {
+                Ok(()) | Err(KeyError::Unavailable(_)) => {}
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+        self.age.destroy()?;
+        first_err.map_or(Ok(()), Err)
     }
 
     /// Where the saved key for this provider lives, without reading its value out.

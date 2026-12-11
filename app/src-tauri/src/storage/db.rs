@@ -95,6 +95,25 @@ impl Db {
     /// Unreadable settings (corrupted, or written by an incompatible version)
     /// fall back to defaults so the app always opens. The first write over such a row keeps a
     /// copy of it, see [`update_settings`](Self::update_settings).
+    /// Settings > Privacy > "Delete everything": every row of every table. The schema stays, so
+    /// the app keeps working as on a first launch.
+    pub async fn wipe_all(&self) -> Result<(), StorageError> {
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
+        for q in [
+            "DELETE FROM messages_fts",
+            "DELETE FROM messages",
+            "DELETE FROM sessions",
+            "DELETE FROM projects",
+            "DELETE FROM settings",
+            "DELETE FROM spend",
+            "DELETE FROM allowlist_log",
+        ] {
+            sqlx::query(q).execute(&mut *tx).await.map_err(db_err)?;
+        }
+        tx.commit().await.map_err(db_err)?;
+        Ok(())
+    }
+
     pub async fn settings(&self) -> Result<Settings, StorageError> {
         Ok(self.read_settings().await?.0)
     }

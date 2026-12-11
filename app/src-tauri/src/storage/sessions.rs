@@ -3,7 +3,9 @@
 
 use super::db::{Db, StorageError, db_err};
 use super::settings::ModelRef;
+use crate::agent::permissions::{AllowRule, Mode};
 use crate::providers::{Role, ToolCall, Usage};
+use crate::tools::FileDiff;
 use crate::security::redact;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -27,6 +29,17 @@ pub struct SessionSummary {
     #[specta(type = f64)]
     pub updated_at: i64,
     pub model: Option<ModelRef>,
+    pub mode: Mode,
+}
+
+/// What the transcript shows for a tool result besides its text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolMeta {
+    pub name: String,
+    pub is_error: bool,
+    #[serde(default)]
+    pub diff: Option<FileDiff>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -51,6 +64,9 @@ pub struct StoredMessage {
     /// Set when the turn ended in an error or was cancelled.
     #[serde(default)]
     pub error: Option<String>,
+    /// Tool results only.
+    #[serde(default)]
+    pub tool: Option<ToolMeta>,
     /// Unix millis.
     #[specta(type = f64)]
     pub created_at: i64,
@@ -86,6 +102,17 @@ fn fts_query(q: &str) -> Option<String> {
     Some(format!("{}*", words.join(" ")))
 }
 
+fn parse_mode(s: &str) -> Mode {
+    serde_json::from_value(serde_json::Value::String(s.to_string())).unwrap_or_default()
+}
+
+fn mode_str(m: Mode) -> String {
+    serde_json::to_value(m)
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_else(|| "ask".into())
+}
+
 fn summary(r: &sqlx::sqlite::SqliteRow) -> SessionSummary {
     let provider: Option<String> = r.get("provider_id");
     let model: Option<String> = r.get("model_id");
@@ -97,6 +124,7 @@ fn summary(r: &sqlx::sqlite::SqliteRow) -> SessionSummary {
         model: provider
             .zip(model)
             .map(|(provider_id, model_id)| ModelRef { provider_id, model_id }),
+        mode: parse_mode(&r.get::<String, _>("mode")),
     }
 }
 
@@ -181,12 +209,13 @@ impl Db {
             title: String::new(),
             updated_at: now,
             model: model.cloned(),
+            mode: Mode::Ask,
         })
     }
 
     pub async fn sessions(&self) -> Result<Vec<SessionSummary>, StorageError> {
         let rows = sqlx::query(
-            "SELECT id, project_id, title, updated_at, provider_id, model_id FROM sessions ORDER BY updated_at DESC",
+            "SELECT id, project_id, title, updated_at, provider_id, model_id, mode FROM sessions ORDER BY updated_at DESC",
         )
         .fetch_all(self.pool())
         .await
@@ -196,7 +225,7 @@ impl Db {
 
     pub async fn session(&self, id: &str) -> Result<Option<SessionSummary>, StorageError> {
         let row =
-            sqlx::query("SELECT id, project_id, title, updated_at, provider_id, model_id FROM sessions WHERE id = ?")
+            sqlx::query("SELECT id, project_id, title, updated_at, provider_id, model_id, mode FROM sessions WHERE id = ?")
                 .bind(id)
                 .fetch_optional(self.pool())
                 .await
@@ -236,6 +265,50 @@ impl Db {
     }
 
     /// Append a message. Assigns `id` and `created_at` if they are empty.
+    pub async fn set_session_mode(&self, id: &str, mode: Mode) -> Result<(), StorageError> {
+        sqlx::query("UPDATE sessions SET mode = ? WHERE id = ?")
+            .bind(mode_str(mode))
+            .bind(id)
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub async fn allow_rules(&self, id: &str) -> Result<Vec<AllowRule>, StorageError> {
+        let raw: Option<String> = sqlx::query_scalar("SELECT allow_rules FROM sessions WHERE id = ?")
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(db_err)?;
+        Ok(raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default())
+    }
+
+    pub async fn add_allow_rule(&self, id: &str, rule: AllowRule) -> Result<(), StorageError> {
+        let mut rules = self.allow_rules(id).await?;
+        if !rules.contains(&rule) {
+            rules.push(rule);
+        }
+        let json = serde_json::to_string(&rules).map_err(|e| StorageError::Encode(e.to_string()))?;
+        sqlx::query("UPDATE sessions SET allow_rules = ? WHERE id = ?")
+            .bind(json)
+            .bind(id)
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Settings > Privacy > "Delete all sessions". Projects stay; their sessions go.
+    pub async fn delete_all_sessions(&self) -> Result<(), StorageError> {
+        let mut tx = self.pool().begin().await.map_err(db_err)?;
+        for q in ["DELETE FROM messages_fts", "DELETE FROM messages", "DELETE FROM sessions"] {
+            sqlx::query(q).execute(&mut *tx).await.map_err(db_err)?;
+        }
+        tx.commit().await.map_err(db_err)?;
+        Ok(())
+    }
+
     pub async fn append_message(
         &self,
         session_id: &str,
@@ -384,6 +457,7 @@ mod tests {
             usage: None,
             cost: None,
             error: None,
+            tool: None,
             created_at: 0,
         }
     }

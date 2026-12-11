@@ -1,0 +1,372 @@
+//! The agent loop (spec 3.1): model, tool calls, permission check, run, results back, repeat
+//! until the model answers without calling a tool.
+//!
+//! Consecutive read-only calls that need no approval run in parallel; anything that asks or
+//! changes something runs in order, so an approval card always reflects what came before it.
+//! Cancel is honoured while streaming, while waiting for an approval and inside every tool, and
+//! every tool call left without a result gets one, so the history stays valid for the next turn.
+
+use super::permissions::{self, ApprovalAnswer, ApprovalKind, Decision, Mode, Rules};
+use super::prompt;
+use super::turn::{SessionEvent, history, save_user, stream_reply, turn_cost};
+use crate::providers::{ChatRequest, Provider, ProviderError, Role, ToolCall};
+use crate::pty::Shells;
+use crate::security::danger::DangerList;
+use crate::security::guard::Guard;
+use crate::storage::sessions::{StoredMessage, ToolMeta};
+use crate::storage::{Db, ModelRef};
+use crate::tools::{self, Tool, ToolCtx, ToolOutput};
+use futures_util::future::join_all;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+/// Model calls per user message before the loop stops and hands back to the user.
+pub const MAX_STEPS: usize = 50;
+
+/// Approval cards waiting for an answer, by approval id.
+#[derive(Default)]
+pub struct Approvals(Mutex<HashMap<String, oneshot::Sender<ApprovalAnswer>>>);
+
+impl Approvals {
+    fn register(&self, id: &str) -> oneshot::Receiver<ApprovalAnswer> {
+        let (tx, rx) = oneshot::channel();
+        self.0.lock().unwrap().insert(id.to_string(), tx);
+        rx
+    }
+    fn drop_pending(&self, id: &str) {
+        self.0.lock().unwrap().remove(id);
+    }
+    /// Deliver the user's answer. False when nothing is waiting under that id.
+    pub fn answer(&self, id: &str, answer: ApprovalAnswer) -> bool {
+        match self.0.lock().unwrap().remove(id) {
+            Some(tx) => tx.send(answer).is_ok(),
+            None => false,
+        }
+    }
+}
+
+pub struct AgentInput<'a> {
+    pub db: &'a Db,
+    pub provider: &'a dyn Provider,
+    /// Shown on secret-file approval cards ("will be sent to <provider>").
+    pub provider_name: String,
+    pub model: ModelRef,
+    pub session_id: &'a str,
+    pub user_text: String,
+    pub prices: Option<(f64, f64)>,
+    pub cancel: CancellationToken,
+    pub secret: Option<age::secrecy::SecretString>,
+    pub project: PathBuf,
+    /// The user's additions to the sensitive file deny list.
+    pub deny_patterns: Vec<String>,
+    pub danger: DangerList,
+    /// Environment for commands: provider keys and LampCode's own variables removed.
+    pub env: Vec<(String, String)>,
+    pub shells: Arc<Shells>,
+    pub approvals: Arc<Approvals>,
+}
+
+type Emit<'a> = &'a (dyn Fn(SessionEvent) + Send + Sync);
+
+fn store_err(e: crate::storage::StorageError) -> String {
+    crate::security::redact(&e.to_string()).into_owned()
+}
+
+/// Run one user message through the agent loop.
+pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(), String> {
+    let db = input.db;
+    save_user(db, input.session_id, &input.model, &input.user_text, emit).await?;
+    let guard = match Guard::new(&input.project, &input.deny_patterns) {
+        Ok(g) => Arc::new(g),
+        Err(e) => {
+            emit(SessionEvent::Error { message: e.clone(), saved: None });
+            return Err(e);
+        }
+    };
+    let all_tools = tools::builtin();
+    let session_id = input.session_id.to_string();
+
+    for _ in 0..MAX_STEPS {
+        let mode = db
+            .session(input.session_id)
+            .await
+            .map_err(store_err)?
+            .map(|s| s.mode)
+            .unwrap_or_default();
+        let offered: Vec<&Arc<dyn Tool>> = all_tools.iter().filter(|t| mode != Mode::Plan || t.read_only()).collect();
+        let req = ChatRequest {
+            model: input.model.model_id.clone(),
+            system: Some(prompt::system_prompt(guard.root(), mode)),
+            messages: history(&db.messages(input.session_id).await.map_err(store_err)?),
+            max_tokens: None,
+            temperature: None,
+            tools: offered.iter().map(|t| t.spec()).collect(),
+        };
+        let message_id = uuid::Uuid::new_v4().to_string();
+        emit(SessionEvent::Started {
+            message_id: message_id.clone(),
+            model: input.model.clone(),
+        });
+        let (p, outcome) = stream_reply(input.provider, req, input.cancel.clone(), &input.model.provider_id, emit).await;
+        let cost = p.usage.as_ref().and_then(|u| turn_cost(u, input.prices));
+        let mut calls: Vec<ToolCall> = p.calls.into_values().collect();
+        for (i, c) in calls.iter_mut().enumerate() {
+            if c.id.is_empty() {
+                c.id = format!("call_{}_{i}", &message_id[..8]);
+            }
+        }
+        let mut stored = StoredMessage {
+            id: message_id,
+            role: Role::Assistant,
+            content: p.text,
+            reasoning: (!p.reasoning.is_empty()).then_some(p.reasoning),
+            tool_calls: calls.clone(),
+            tool_call_id: None,
+            model: Some(input.model.clone()),
+            usage: p.usage,
+            cost,
+            error: None,
+            tool: None,
+            created_at: 0,
+        };
+        let stop = match outcome {
+            Ok(stop) => stop,
+            Err(ProviderError::Ception(c)) => {
+                emit(SessionEvent::ProviderCeption { kind: c.kind, hops: c.hops });
+                return Err(ProviderError::Ception(c).display_redacted());
+            }
+            Err(e) => {
+                let msg = {
+                    use age::secrecy::ExposeSecret;
+                    e.display_scrubbed(input.secret.as_ref().map(|k| k.expose_secret()))
+                };
+                stored.error = Some(msg.clone());
+                // Calls cut off mid-stream have no results; keep only the text.
+                stored.tool_calls.clear();
+                let saved = if stored.content.is_empty() && stored.reasoning.is_none() {
+                    None
+                } else {
+                    Some(db.append_message(input.session_id, stored).await.map_err(store_err)?)
+                };
+                emit(SessionEvent::Error { message: msg.clone(), saved });
+                return Err(msg);
+            }
+        };
+        let saved = db.append_message(input.session_id, stored).await.map_err(store_err)?;
+        if let Some(u) = &saved.usage {
+            db.record_spend(
+                &input.model.provider_id,
+                &input.model.model_id,
+                Some(input.session_id),
+                u,
+                saved.cost.unwrap_or(0.0),
+            )
+            .await
+            .map_err(store_err)?;
+        }
+        if calls.is_empty() {
+            emit(SessionEvent::Finished { message: saved, stop_reason: stop });
+            return Ok(());
+        }
+        emit(SessionEvent::StepSaved { message: saved });
+
+        let ctx = ToolCtx {
+            guard: Arc::clone(&guard),
+            cancel: input.cancel.clone(),
+            shells: Arc::clone(&input.shells),
+            env: Arc::new(input.env.clone()),
+            on_output: Arc::new(|_| {}),
+        };
+        let results = run_calls(&input, &session_id, &all_tools, &calls, &ctx, emit).await?;
+        for (call, out) in calls.iter().zip(results) {
+            let name = call.name.clone();
+            let msg = StoredMessage {
+                id: String::new(),
+                role: Role::Tool,
+                content: out.content,
+                reasoning: None,
+                tool_calls: vec![],
+                tool_call_id: Some(call.id.clone()),
+                model: None,
+                usage: None,
+                cost: None,
+                error: None,
+                tool: Some(ToolMeta {
+                    name,
+                    is_error: out.is_error,
+                    diff: out.diff,
+                }),
+                created_at: 0,
+            };
+            let saved = db.append_message(input.session_id, msg).await.map_err(store_err)?;
+            emit(SessionEvent::ToolResult { message: saved });
+        }
+        if input.cancel.is_cancelled() {
+            let message = ProviderError::Cancelled.display_redacted();
+            emit(SessionEvent::Error { message: message.clone(), saved: None });
+            return Err(message);
+        }
+    }
+    let message = format!("Stopped after {MAX_STEPS} steps. Send a message to let the agent continue.");
+    emit(SessionEvent::Error { message: message.clone(), saved: None });
+    Err(message)
+}
+
+/// One call, checked and ready, or already answered.
+enum Prepared {
+    Done(ToolOutput),
+    Run { tool: Arc<dyn Tool>, args: Value },
+}
+
+const CANCELLED: &str = "Cancelled by the user before this ran.";
+
+/// Decide and run every call of one step. Returns one output per call, in order.
+async fn run_calls(
+    input: &AgentInput<'_>,
+    session_id: &str,
+    all: &[Arc<dyn Tool>],
+    calls: &[ToolCall],
+    ctx: &ToolCtx,
+    emit: Emit<'_>,
+) -> Result<Vec<ToolOutput>, String> {
+    let mut out: Vec<Option<ToolOutput>> = vec![None; calls.len()];
+    // Read-only calls that need no approval, waiting to run together.
+    let mut batch: Vec<(usize, Arc<dyn Tool>, Value)> = Vec::new();
+
+    for (i, call) in calls.iter().enumerate() {
+        if input.cancel.is_cancelled() {
+            out[i] = Some(ToolOutput::err(CANCELLED));
+            continue;
+        }
+        match prepare(input, session_id, all, call, ctx, emit).await? {
+            Prepared::Done(o) => out[i] = Some(o),
+            Prepared::Run { tool, args } if tool.read_only() => batch.push((i, tool, args)),
+            Prepared::Run { tool, args } => {
+                flush(&mut batch, &mut out, calls, ctx, emit).await;
+                out[i] = Some(run_one(&tool, args, &calls[i], ctx, emit).await);
+            }
+        }
+    }
+    flush(&mut batch, &mut out, calls, ctx, emit).await;
+    Ok(out.into_iter().map(|o| o.unwrap_or_else(|| ToolOutput::err(CANCELLED))).collect())
+}
+
+async fn flush(
+    batch: &mut Vec<(usize, Arc<dyn Tool>, Value)>,
+    out: &mut [Option<ToolOutput>],
+    calls: &[ToolCall],
+    ctx: &ToolCtx,
+    emit: Emit<'_>,
+) {
+    let jobs = std::mem::take(batch);
+    let results = join_all(jobs.iter().map(|(i, tool, args)| run_one(tool, args.clone(), &calls[*i], ctx, emit))).await;
+    for ((i, _, _), r) in jobs.iter().zip(results) {
+        out[*i] = Some(r);
+    }
+}
+
+async fn run_one(tool: &Arc<dyn Tool>, args: Value, call: &ToolCall, ctx: &ToolCtx, emit: Emit<'_>) -> ToolOutput {
+    if ctx.cancel.is_cancelled() {
+        return ToolOutput::err(CANCELLED);
+    }
+    emit(SessionEvent::ToolStarted {
+        call_id: call.id.clone(),
+        name: call.name.clone(),
+    });
+    // Live output for this call only. `emit` is borrowed, so forward through a channel.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let mut call_ctx = ctx.clone();
+    call_ctx.on_output = Arc::new(move |t| {
+        let _ = tx.send(t);
+    });
+    let call_id = call.id.clone();
+    let run = tool.run(args, &call_ctx);
+    tokio::pin!(run);
+    loop {
+        tokio::select! {
+            out = &mut run => {
+                while let Ok(text) = rx.try_recv() {
+                    emit(SessionEvent::ToolOutput { call_id: call_id.clone(), text });
+                }
+                return out;
+            }
+            Some(text) = rx.recv() => emit(SessionEvent::ToolOutput { call_id: call_id.clone(), text }),
+        }
+    }
+}
+
+async fn prepare(
+    input: &AgentInput<'_>,
+    session_id: &str,
+    all: &[Arc<dyn Tool>],
+    call: &ToolCall,
+    ctx: &ToolCtx,
+    emit: Emit<'_>,
+) -> Result<Prepared, String> {
+    let Some(tool) = all.iter().find(|t| t.spec().name == call.name).cloned() else {
+        return Ok(Prepared::Done(ToolOutput::err(format!("There is no tool named `{}`.", call.name))));
+    };
+    let args: Value = if call.arguments.trim().is_empty() {
+        Value::Object(Default::default())
+    } else {
+        match serde_json::from_str(&call.arguments) {
+            Ok(v) => v,
+            Err(e) => return Ok(Prepared::Done(ToolOutput::err(format!("The arguments are not valid JSON: {e}")))),
+        }
+    };
+    let effect = match tool.effect(&args, ctx) {
+        Ok(e) => e,
+        Err(e) => return Ok(Prepared::Done(ToolOutput::err(e))),
+    };
+    let db = input.db;
+    let session = db.session(session_id).await.map_err(store_err)?;
+    let mode = session.map(|s| s.mode).unwrap_or_default();
+    let allow = db.allow_rules(session_id).await.map_err(store_err)?;
+    let decision = permissions::decide(mode, &effect, &Rules { danger: &input.danger, allow: &allow });
+    let mut req = match decision {
+        Decision::Run => return Ok(Prepared::Run { tool, args }),
+        Decision::Deny(why) => return Ok(Prepared::Done(ToolOutput::err(why))),
+        Decision::Ask(req) => req,
+    };
+    req.id = uuid::Uuid::new_v4().to_string();
+    req.call_id = call.id.clone();
+    req.tool = call.name.clone();
+    req.provider = input.provider_name.clone();
+    // The card shows the real change. An edit that can't apply is reported without asking.
+    let preview = match tool.preview(&args, ctx).await {
+        Ok(d) => d,
+        Err(e) => return Ok(Prepared::Done(ToolOutput::err(e))),
+    };
+    if let ApprovalKind::Edit { diff, .. } = &mut req.kind {
+        *diff = preview;
+    }
+    let rx = input.approvals.register(&req.id);
+    let id = req.id.clone();
+    let always = req.always.clone();
+    emit(SessionEvent::ApprovalRequested { request: req });
+    let answer = tokio::select! {
+        a = rx => a.ok(),
+        _ = input.cancel.cancelled() => None,
+    };
+    input.approvals.drop_pending(&id);
+    emit(SessionEvent::ApprovalResolved { id });
+    Ok(match answer {
+        None => Prepared::Done(ToolOutput::err(CANCELLED)),
+        Some(ApprovalAnswer::AllowOnce) => Prepared::Run { tool, args },
+        Some(ApprovalAnswer::AlwaysAllow) => {
+            if let Some(rule) = always {
+                db.add_allow_rule(session_id, rule).await.map_err(store_err)?;
+            }
+            Prepared::Run { tool, args }
+        }
+        Some(ApprovalAnswer::Deny) => Prepared::Done(ToolOutput::err("The user denied this.")),
+        Some(ApprovalAnswer::DenyWithFeedback { feedback }) => Prepared::Done(ToolOutput::err(format!(
+            "The user denied this and said: {}",
+            feedback.trim()
+        ))),
+    })
+}
