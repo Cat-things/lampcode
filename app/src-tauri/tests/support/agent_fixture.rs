@@ -10,30 +10,33 @@ fn exe_name(base: &str) -> String {
     }
 }
 
-/// Path of the built `mock_agent_cli` example, building it if `cargo test` did not.
+/// Path of the built `mock_agent_cli` example, as reported by cargo.
 ///
 /// Built at most once per test process: when several test threads ran `cargo build` at the
 /// same time, cargo replaced the output file (delete, then link) while another thread was
-/// copying it, and the copy failed with "not found".
+/// copying it, and the copy failed with "not found". The path comes from cargo's own artifact
+/// report rather than from the test binary's location, because newer cargo versions place test
+/// binaries in a different directory layout than the final example outputs.
 pub fn mock_binary() -> PathBuf {
     static BIN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     BIN.get_or_init(build_mock).clone()
 }
 
 fn build_mock() -> PathBuf {
-    let me = std::env::current_exe().unwrap();
-    let examples = me.parent().unwrap().parent().unwrap().join("examples");
-    let bin = examples.join(exe_name("mock_agent_cli"));
-    if !bin.exists() {
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let status = std::process::Command::new(cargo)
-            .args(["build", "--example", "mock_agent_cli"])
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .status()
-            .expect("run cargo build");
-        assert!(status.success(), "building the mock agent CLI failed");
-    }
-    bin
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let out = std::process::Command::new(cargo)
+        .args(["build", "--example", "mock_agent_cli", "--message-format=json"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .expect("run cargo build");
+    assert!(out.status.success(), "building the mock agent CLI failed");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|msg| msg["reason"] == "compiler-artifact" && msg["target"]["name"] == "mock_agent_cli")
+        .find_map(|msg| msg["executable"].as_str().map(PathBuf::from))
+        .expect("cargo reported no mock_agent_cli executable")
 }
 
 /// A temp directory holding the mock named like the real CLI (`claude`, `codex`, ...).
