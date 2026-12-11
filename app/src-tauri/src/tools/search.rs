@@ -44,7 +44,11 @@ fn rel(guard: &Guard, p: &Path) -> String {
 fn globset(pattern: &str) -> Result<globset::GlobMatcher, String> {
     let p = pattern.trim().replace('\\', "/");
     let p = p.trim_start_matches("./");
-    let p = if p.contains('/') { p.to_string() } else { format!("**/{p}") };
+    let p = if p.contains('/') {
+        p.to_string()
+    } else {
+        format!("**/{p}")
+    };
     globset::GlobBuilder::new(&p)
         .case_insensitive(cfg!(windows))
         .literal_separator(true)
@@ -71,7 +75,13 @@ struct GlobArgs {
     include_ignored: bool,
 }
 
-fn glob_run(guard: &Guard, base: &Path, pattern: &str, include_ignored: bool, cancel: &CancellationToken) -> Result<String, String> {
+fn glob_run(
+    guard: &Guard,
+    base: &Path,
+    pattern: &str,
+    include_ignored: bool,
+    cancel: &CancellationToken,
+) -> Result<String, String> {
     let m = globset(pattern)?;
     let mut hits = Vec::new();
     for entry in walker(base, include_ignored).flatten() {
@@ -208,7 +218,10 @@ fn grep_run(guard: &Guard, base: &Path, a: &GrepArgs, cancel: &CancellationToken
             skipped_secret += 1;
             continue;
         }
-        if std::fs::metadata(&path).map(|m| m.len() > super::fs::MAX_FILE_BYTES).unwrap_or(true) {
+        if std::fs::metadata(&path)
+            .map(|m| m.len() > super::fs::MAX_FILE_BYTES)
+            .unwrap_or(true)
+        {
             continue;
         }
         let shown = rel(guard, &path);
@@ -236,8 +249,18 @@ fn grep_run(guard: &Guard, base: &Path, a: &GrepArgs, cancel: &CancellationToken
         }
     }
     let mut out = match mode {
-        "files" => files.iter().take(MAX_FILES).map(|(f, _)| f.clone()).collect::<Vec<_>>().join("\n"),
-        "count" => files.iter().take(MAX_FILES).map(|(f, n)| format!("{f}: {n}")).collect::<Vec<_>>().join("\n"),
+        "files" => files
+            .iter()
+            .take(MAX_FILES)
+            .map(|(f, _)| f.clone())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        "count" => files
+            .iter()
+            .take(MAX_FILES)
+            .map(|(f, n)| format!("{f}: {n}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
         _ => lines.join("\n"),
     };
     if total == 0 {
@@ -340,14 +363,19 @@ mod tests {
     #[tokio::test]
     async fn grep_skips_ignored_binary_git_and_secret_files() {
         let d = repo();
-        let out = Grep.run(json!({"pattern": "hello", "ignore_case": true}), &ctx(d.path())).await;
+        let out = Grep
+            .run(json!({"pattern": "hello", "ignore_case": true}), &ctx(d.path()))
+            .await;
         assert!(!out.is_error, "{}", out.content);
         assert!(out.content.contains("src/main.rs:2:"), "{}", out.content);
         assert!(out.content.contains("src/deep/util.rs:1:"));
         for absent in ["target/", "debug.log", ".git", "logo.png", "HELLO_TOKEN"] {
             assert!(!out.content.contains(absent), "{absent} leaked: {}", out.content);
         }
-        assert!(out.content.contains("1 file(s) that look like they hold secrets were not searched"));
+        assert!(
+            out.content
+                .contains("1 file(s) that look like they hold secrets were not searched")
+        );
     }
 
     #[tokio::test]
@@ -359,8 +387,13 @@ mod tests {
             files.content,
             "src/deep/util.rs\nsrc/main.rs\n[1 file(s) that look like they hold secrets were not searched]"
         );
-        let count = Grep.run(json!({"pattern": "hello", "output": "count", "glob": "src/deep/*"}), &c).await;
-        assert_eq!(count.content, "src/deep/util.rs: 1", "glob filters paths relative to the search folder");
+        let count = Grep
+            .run(json!({"pattern": "hello", "output": "count", "glob": "src/deep/*"}), &c)
+            .await;
+        assert_eq!(
+            count.content, "src/deep/util.rs: 1",
+            "glob filters paths relative to the search folder"
+        );
         let one = Grep.run(json!({"pattern": "println", "path": "src/main.rs"}), &c).await;
         assert_eq!(one.content, "src/main.rs:2:     println!(\"hello\");");
         let bad = Grep.run(json!({"pattern": "("}), &c).await;

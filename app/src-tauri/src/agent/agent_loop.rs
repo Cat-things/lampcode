@@ -83,7 +83,10 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
     let guard = match Guard::new(&input.project, &input.deny_patterns) {
         Ok(g) => Arc::new(g),
         Err(e) => {
-            emit(SessionEvent::Error { message: e.clone(), saved: None });
+            emit(SessionEvent::Error {
+                message: e.clone(),
+                saved: None,
+            });
             return Err(e);
         }
     };
@@ -97,7 +100,10 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             .map_err(store_err)?
             .map(|s| s.mode)
             .unwrap_or_default();
-        let offered: Vec<&Arc<dyn Tool>> = all_tools.iter().filter(|t| mode != Mode::Plan || t.read_only()).collect();
+        let offered: Vec<&Arc<dyn Tool>> = all_tools
+            .iter()
+            .filter(|t| mode != Mode::Plan || t.read_only())
+            .collect();
         let req = ChatRequest {
             model: input.model.model_id.clone(),
             system: Some(prompt::system_prompt(guard.root(), mode)),
@@ -111,7 +117,14 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             message_id: message_id.clone(),
             model: input.model.clone(),
         });
-        let (p, outcome) = stream_reply(input.provider, req, input.cancel.clone(), &input.model.provider_id, emit).await;
+        let (p, outcome) = stream_reply(
+            input.provider,
+            req,
+            input.cancel.clone(),
+            &input.model.provider_id,
+            emit,
+        )
+        .await;
         let cost = p.usage.as_ref().and_then(|u| turn_cost(u, input.prices));
         let mut calls: Vec<ToolCall> = p.calls.into_values().collect();
         for (i, c) in calls.iter_mut().enumerate() {
@@ -136,7 +149,10 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
         let stop = match outcome {
             Ok(stop) => stop,
             Err(ProviderError::Ception(c)) => {
-                emit(SessionEvent::ProviderCeption { kind: c.kind, hops: c.hops });
+                emit(SessionEvent::ProviderCeption {
+                    kind: c.kind,
+                    hops: c.hops,
+                });
                 return Err(ProviderError::Ception(c).display_redacted());
             }
             Err(e) => {
@@ -152,7 +168,10 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
                 } else {
                     Some(db.append_message(input.session_id, stored).await.map_err(store_err)?)
                 };
-                emit(SessionEvent::Error { message: msg.clone(), saved });
+                emit(SessionEvent::Error {
+                    message: msg.clone(),
+                    saved,
+                });
                 return Err(msg);
             }
         };
@@ -169,7 +188,10 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             .map_err(store_err)?;
         }
         if calls.is_empty() {
-            emit(SessionEvent::Finished { message: saved, stop_reason: stop });
+            emit(SessionEvent::Finished {
+                message: saved,
+                stop_reason: stop,
+            });
             return Ok(());
         }
         emit(SessionEvent::StepSaved { message: saved });
@@ -207,12 +229,18 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
         }
         if input.cancel.is_cancelled() {
             let message = ProviderError::Cancelled.display_redacted();
-            emit(SessionEvent::Error { message: message.clone(), saved: None });
+            emit(SessionEvent::Error {
+                message: message.clone(),
+                saved: None,
+            });
             return Err(message);
         }
     }
     let message = format!("Stopped after {MAX_STEPS} steps. Send a message to let the agent continue.");
-    emit(SessionEvent::Error { message: message.clone(), saved: None });
+    emit(SessionEvent::Error {
+        message: message.clone(),
+        saved: None,
+    });
     Err(message)
 }
 
@@ -252,7 +280,10 @@ async fn run_calls(
         }
     }
     flush(&mut batch, &mut out, calls, ctx, emit).await;
-    Ok(out.into_iter().map(|o| o.unwrap_or_else(|| ToolOutput::err(CANCELLED))).collect())
+    Ok(out
+        .into_iter()
+        .map(|o| o.unwrap_or_else(|| ToolOutput::err(CANCELLED)))
+        .collect())
 }
 
 async fn flush(
@@ -263,7 +294,11 @@ async fn flush(
     emit: Emit<'_>,
 ) {
     let jobs = std::mem::take(batch);
-    let results = join_all(jobs.iter().map(|(i, tool, args)| run_one(tool, args.clone(), &calls[*i], ctx, emit))).await;
+    let results = join_all(
+        jobs.iter()
+            .map(|(i, tool, args)| run_one(tool, args.clone(), &calls[*i], ctx, emit)),
+    )
+    .await;
     for ((i, _, _), r) in jobs.iter().zip(results) {
         out[*i] = Some(r);
     }
@@ -308,14 +343,21 @@ async fn prepare(
     emit: Emit<'_>,
 ) -> Result<Prepared, String> {
     let Some(tool) = all.iter().find(|t| t.spec().name == call.name).cloned() else {
-        return Ok(Prepared::Done(ToolOutput::err(format!("There is no tool named `{}`.", call.name))));
+        return Ok(Prepared::Done(ToolOutput::err(format!(
+            "There is no tool named `{}`.",
+            call.name
+        ))));
     };
     let args: Value = if call.arguments.trim().is_empty() {
         Value::Object(Default::default())
     } else {
         match serde_json::from_str(&call.arguments) {
             Ok(v) => v,
-            Err(e) => return Ok(Prepared::Done(ToolOutput::err(format!("The arguments are not valid JSON: {e}")))),
+            Err(e) => {
+                return Ok(Prepared::Done(ToolOutput::err(format!(
+                    "The arguments are not valid JSON: {e}"
+                ))));
+            }
         }
     };
     let effect = match tool.effect(&args, ctx) {
@@ -326,7 +368,14 @@ async fn prepare(
     let session = db.session(session_id).await.map_err(store_err)?;
     let mode = session.map(|s| s.mode).unwrap_or_default();
     let allow = db.allow_rules(session_id).await.map_err(store_err)?;
-    let decision = permissions::decide(mode, &effect, &Rules { danger: &input.danger, allow: &allow });
+    let decision = permissions::decide(
+        mode,
+        &effect,
+        &Rules {
+            danger: &input.danger,
+            allow: &allow,
+        },
+    );
     let mut req = match decision {
         Decision::Run => return Ok(Prepared::Run { tool, args }),
         Decision::Deny(why) => return Ok(Prepared::Done(ToolOutput::err(why))),

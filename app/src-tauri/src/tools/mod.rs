@@ -24,7 +24,10 @@ pub const MAX_OUTPUT_CHARS: usize = 60_000;
 pub enum Effect {
     Read(Vec<PathCheck>),
     Edit(Vec<PathCheck>),
-    Exec { command: String, cwd: PathCheck },
+    Exec {
+        command: String,
+        cwd: PathCheck,
+    },
     /// Talks to the session only (background shell output, process list).
     None,
 }
@@ -127,7 +130,10 @@ pub fn truncate_middle(text: &str, max: usize) -> String {
     }
     let head: String = text.chars().take(max * 2 / 3).collect();
     let tail: String = text.chars().skip(n - max / 3).collect();
-    format!("{head}\n\n[... {} characters cut ...]\n\n{tail}", n - head.chars().count() - tail.chars().count())
+    format!(
+        "{head}\n\n[... {} characters cut ...]\n\n{tail}",
+        n - head.chars().count() - tail.chars().count()
+    )
 }
 
 /// Unified diff between two versions of a file.
@@ -142,8 +148,16 @@ pub fn diff(path: &str, old: &str, new: &str, created: bool) -> FileDiff {
             ChangeTag::Equal => {}
         }
     }
-    let a = if created { "/dev/null".to_string() } else { format!("a/{path}") };
-    let unified = d.unified_diff().context_radius(3).header(&a, &format!("b/{path}")).to_string();
+    let a = if created {
+        "/dev/null".to_string()
+    } else {
+        format!("a/{path}")
+    };
+    let unified = d
+        .unified_diff()
+        .context_radius(3)
+        .header(&a, &format!("b/{path}"))
+        .to_string();
     FileDiff {
         path: path.to_string(),
         unified,

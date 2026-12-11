@@ -293,7 +293,14 @@ pub async fn run_turn(
         model: input.model.clone(),
     });
 
-    let (p, outcome) = stream_reply(input.provider, req, input.cancel.clone(), &input.model.provider_id, emit).await;
+    let (p, outcome) = stream_reply(
+        input.provider,
+        req,
+        input.cancel.clone(),
+        &input.model.provider_id,
+        emit,
+    )
+    .await;
     let cost = p.usage.as_ref().and_then(|u| turn_cost(u, input.prices));
     let mut stored = StoredMessage {
         id: message_id,

@@ -4,8 +4,6 @@
 
 use crate::agent::permissions::{ApprovalAnswer, Mode};
 use crate::agent::{AgentInput, Approvals, SessionEvent, TurnInput, record_refused, run_agent_turn, run_turn};
-use crate::pty::Shells;
-use crate::security::danger::{self, DangerList, DangerRule};
 use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
 use crate::providers::add_server::{self, AddServerInput, AddedServer};
 use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
@@ -17,6 +15,8 @@ use crate::providers::packs::{self, ImportPreview};
 use crate::providers::preset::Preset;
 use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, WizardSaveInput};
 use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
+use crate::pty::Shells;
+use crate::security::danger::{self, DangerList, DangerRule};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
 use crate::storage::db::set_remote_optin;
@@ -974,7 +974,10 @@ async fn chat_send(
         Some(project) => {
             let settings = db.settings().await.map_err(ui_err)?;
             let danger = DangerList::new(&settings.danger_disabled, &settings.danger_extra).map_err(ui_err)?;
-            let provider_name = hub.preset(&model.provider_id).map(|p| p.name).unwrap_or_else(|| model.provider_id.clone());
+            let provider_name = hub
+                .preset(&model.provider_id)
+                .map(|p| p.name)
+                .unwrap_or_else(|| model.provider_id.clone());
             let input = AgentInput {
                 db: &db,
                 provider: provider.as_ref(),
@@ -1031,7 +1034,10 @@ fn approval_respond(agent: State<'_, AgentState>, approval_id: String, answer: A
 fn security_defaults() -> SecurityDefaults {
     SecurityDefaults {
         danger: danger::default_rules(),
-        deny: crate::security::guard::DEFAULT_DENY.iter().map(|s| s.to_string()).collect(),
+        deny: crate::security::guard::DEFAULT_DENY
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
     }
 }
 
@@ -1053,7 +1059,11 @@ fn stop_everything(turns: &Turns, agent: &AgentState) {
 /// Settings > Privacy > "Delete all sessions".
 #[tauri::command]
 #[specta::specta]
-async fn sessions_delete_all(db: State<'_, Db>, turns: State<'_, Turns>, agent: State<'_, AgentState>) -> Result<(), String> {
+async fn sessions_delete_all(
+    db: State<'_, Db>,
+    turns: State<'_, Turns>,
+    agent: State<'_, AgentState>,
+) -> Result<(), String> {
     stop_everything(&turns, &agent);
     db.delete_all_sessions().await.map_err(ui_err)
 }

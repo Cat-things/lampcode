@@ -5,8 +5,8 @@ use super::db::{Db, StorageError, db_err};
 use super::settings::ModelRef;
 use crate::agent::permissions::{AllowRule, Mode};
 use crate::providers::{Role, ToolCall, Usage};
-use crate::tools::FileDiff;
 use crate::security::redact;
+use crate::tools::FileDiff;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use sqlx::Row;
@@ -224,12 +224,13 @@ impl Db {
     }
 
     pub async fn session(&self, id: &str) -> Result<Option<SessionSummary>, StorageError> {
-        let row =
-            sqlx::query("SELECT id, project_id, title, updated_at, provider_id, model_id, mode FROM sessions WHERE id = ?")
-                .bind(id)
-                .fetch_optional(self.pool())
-                .await
-                .map_err(db_err)?;
+        let row = sqlx::query(
+            "SELECT id, project_id, title, updated_at, provider_id, model_id, mode FROM sessions WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(self.pool())
+        .await
+        .map_err(db_err)?;
         Ok(row.as_ref().map(summary))
     }
 
@@ -302,7 +303,11 @@ impl Db {
     /// Settings > Privacy > "Delete all sessions". Projects stay; their sessions go.
     pub async fn delete_all_sessions(&self) -> Result<(), StorageError> {
         let mut tx = self.pool().begin().await.map_err(db_err)?;
-        for q in ["DELETE FROM messages_fts", "DELETE FROM messages", "DELETE FROM sessions"] {
+        for q in [
+            "DELETE FROM messages_fts",
+            "DELETE FROM messages",
+            "DELETE FROM sessions",
+        ] {
             sqlx::query(q).execute(&mut *tx).await.map_err(db_err)?;
         }
         tx.commit().await.map_err(db_err)?;

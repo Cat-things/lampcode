@@ -111,7 +111,10 @@ impl Tool for Shell {
                 out(c);
             }
         })));
-        let timeout = a.timeout_seconds.unwrap_or(DEFAULT_TIMEOUT_SECS).clamp(1, MAX_TIMEOUT_SECS);
+        let timeout = a
+            .timeout_seconds
+            .unwrap_or(DEFAULT_TIMEOUT_SECS)
+            .clamp(1, MAX_TIMEOUT_SECS);
         let ended = tokio::select! {
             ended = session.wait(Duration::from_secs(timeout)) => ended,
             _ = ctx.cancel.cancelled() => {
@@ -136,7 +139,11 @@ impl Tool for Shell {
         let status = session.status();
         let body = finish(session.output().trim_end());
         match status {
-            Status::Exited(0) => ToolOutput::ok(if body.is_empty() { "[exit code 0, no output]".into() } else { format!("{body}\n[exit code 0]") }),
+            Status::Exited(0) => ToolOutput::ok(if body.is_empty() {
+                "[exit code 0, no output]".into()
+            } else {
+                format!("{body}\n[exit code 0]")
+            }),
             s => ToolOutput::err(format!("{body}\n[{}]", status_line(s))),
         }
     }
@@ -157,7 +164,9 @@ impl Tool for ShellOutput {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "shell_output".into(),
-            description: "Read new output from a background command started with shell. Without id, lists background commands.".into(),
+            description:
+                "Read new output from a background command started with shell. Without id, lists background commands."
+                    .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -288,17 +297,27 @@ mod tests {
     }
 
     fn sleeper() -> &'static str {
-        if cfg!(windows) { "Start-Sleep -Seconds 30" } else { "sleep 30" }
+        if cfg!(windows) {
+            "Start-Sleep -Seconds 30"
+        } else {
+            "sleep 30"
+        }
     }
 
     #[tokio::test]
     async fn timeout_kills() {
         let d = tempfile::tempdir().unwrap();
         let started = std::time::Instant::now();
-        let out = Shell.run(json!({"command": sleeper(), "timeout_seconds": 2}), &ctx(d.path())).await;
+        let out = Shell
+            .run(json!({"command": sleeper(), "timeout_seconds": 2}), &ctx(d.path()))
+            .await;
         assert!(out.is_error);
         assert!(out.content.contains("timed out after 2s"), "{}", out.content);
-        assert!(started.elapsed() < Duration::from_secs(20), "took {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test]
@@ -306,10 +325,18 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let c = ctx(d.path());
         let out = Shell.run(json!({"command": sleeper(), "background": true}), &c).await;
-        assert!(out.content.starts_with("Started sh1 in the background (running)"), "{}", out.content);
+        assert!(
+            out.content.starts_with("Started sh1 in the background (running)"),
+            "{}",
+            out.content
+        );
         let pid = c.shells.get("sh1").unwrap().pid.unwrap();
         let list = ShellOutput.run(json!({}), &c).await;
-        assert!(list.content.starts_with("sh1: ") && list.content.contains("(running)"), "{}", list.content);
+        assert!(
+            list.content.starts_with("sh1: ") && list.content.contains("(running)"),
+            "{}",
+            list.content
+        );
         let killed = ShellKill.run(json!({"id": "sh1"}), &c).await;
         assert!(killed.content.ends_with("[sh1 killed]"), "{}", killed.content);
         assert!(c.shells.get("sh1").is_none());

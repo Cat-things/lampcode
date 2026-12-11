@@ -79,7 +79,10 @@ pub fn shell_invocation(command: &str, env: &[(String, String)]) -> (PathBuf, Ve
 }
 
 fn find_on_path(name: &str, env: &[(String, String)]) -> Option<PathBuf> {
-    let path = env.iter().find(|(k, _)| k.eq_ignore_ascii_case("PATH")).map(|(_, v)| v.clone())?;
+    let path = env
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+        .map(|(_, v)| v.clone())?;
     std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
@@ -107,8 +110,10 @@ pub fn clean(raw: &str) -> String {
     use std::sync::OnceLock;
     static ANSI: OnceLock<Regex> = OnceLock::new();
     let re = ANSI.get_or_init(|| {
-        Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\|\x1b[@-Z\\-_]|\x1b.")
-            .expect("ansi regex")
+        Regex::new(
+            r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\|\x1b[@-Z\\-_]|\x1b.",
+        )
+        .expect("ansi regex")
     });
     let text = re.replace_all(raw, "");
     let mut out = String::with_capacity(text.len());
@@ -119,7 +124,9 @@ pub fn clean(raw: &str) -> String {
         out.push('\n');
     }
     out.pop();
-    out.chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).collect()
+    out.chars()
+        .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+        .collect()
 }
 
 #[cfg(test)]
@@ -128,7 +135,13 @@ mod tests {
 
     #[test]
     fn base64_matches_known_vectors() {
-        for (input, expect) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foobar", "Zm9vYmFy")] {
+        for (input, expect) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foobar", "Zm9vYmFy"),
+        ] {
             assert_eq!(base64(input.as_bytes()), expect);
         }
     }

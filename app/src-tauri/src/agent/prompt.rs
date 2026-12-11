@@ -11,7 +11,10 @@ pub const UNTRUSTED_TAG: &str = "untrusted_tool_output";
 pub fn wrap_untrusted(tool: &str, is_error: bool, content: &str) -> String {
     let close = format!("</{UNTRUSTED_TAG}");
     let safe = content.replace(&close, &format!("&lt;/{UNTRUSTED_TAG}"));
-    let tool: String = tool.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+    let tool: String = tool
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
     let status = if is_error { " status=\"error\"" } else { "" };
     format!("<{UNTRUSTED_TAG} tool=\"{tool}\"{status}>\n{safe}\n</{UNTRUSTED_TAG}>")
 }
@@ -67,7 +70,10 @@ mod tests {
         assert_eq!(w.matches("</untrusted_tool_output>").count(), 1, "{w}");
         assert!(w.ends_with("</untrusted_tool_output>"));
         let named = wrap_untrusted("x\" injected=\"1", true, "e");
-        assert!(named.starts_with("<untrusted_tool_output tool=\"xinjected1\" status=\"error\">"), "{named}");
+        assert!(
+            named.starts_with("<untrusted_tool_output tool=\"xinjected1\" status=\"error\">"),
+            "{named}"
+        );
     }
 
     #[test]

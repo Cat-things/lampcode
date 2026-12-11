@@ -117,7 +117,10 @@ impl DangerList {
 
     /// The first rule `cmd` matches.
     pub fn matches(&self, cmd: &str) -> Option<DangerRule> {
-        self.rules.iter().find(|(_, re)| re.is_match(cmd)).map(|(r, _)| r.clone())
+        self.rules
+            .iter()
+            .find(|(_, re)| re.is_match(cmd))
+            .map(|(r, _)| r.clone())
     }
 }
 
@@ -204,6 +207,16 @@ mod tests {
         assert_eq!(list.matches("terraform destroy -auto-approve").unwrap().id, "user:1");
         assert!(list.matches("git reset --hard").is_none());
         assert!(list.matches("rm -rf x").is_some());
-        assert!(DangerList::new(&[], &[DangerRule { id: "u".into(), pattern: "(".into(), reason: String::new() }]).is_err());
+        assert!(
+            DangerList::new(
+                &[],
+                &[DangerRule {
+                    id: "u".into(),
+                    pattern: "(".into(),
+                    reason: String::new()
+                }]
+            )
+            .is_err()
+        );
     }
 }

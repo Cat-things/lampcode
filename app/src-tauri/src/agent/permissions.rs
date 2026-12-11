@@ -45,12 +45,24 @@ pub struct Rules<'a> {
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ApprovalKind {
-    Command { command: String, cwd: String },
-    Edit { path: String, diff: Option<FileDiff> },
+    Command {
+        command: String,
+        cwd: String,
+    },
+    Edit {
+        path: String,
+        diff: Option<FileDiff>,
+    },
     /// Reading files outside the project.
-    Read { paths: Vec<String> },
+    Read {
+        paths: Vec<String>,
+    },
     /// A file that looks like it holds secrets would be read (and sent to the provider) or changed.
-    Secret { path: String, pattern: String, edit: bool },
+    Secret {
+        path: String,
+        pattern: String,
+        edit: bool,
+    },
 }
 
 /// What the approval card shows. Filled in by the loop with the call id and provider name.
@@ -94,10 +106,17 @@ fn has_shell_syntax(s: &str) -> bool {
 pub fn command_allowed(cmd: &str, allow: &[AllowRule]) -> bool {
     let cmd = cmd.trim();
     if has_shell_syntax(cmd) {
-        return allow.iter().any(|r| matches!(r, AllowRule::Command { prefix } if prefix == cmd));
+        return allow
+            .iter()
+            .any(|r| matches!(r, AllowRule::Command { prefix } if prefix == cmd));
     }
     allow.iter().any(|r| match r {
-        AllowRule::Command { prefix } => cmd == prefix || cmd.strip_prefix(prefix.as_str()).is_some_and(|rest| rest.starts_with(' ')),
+        AllowRule::Command { prefix } => {
+            cmd == prefix
+                || cmd
+                    .strip_prefix(prefix.as_str())
+                    .is_some_and(|rest| rest.starts_with(' '))
+        }
         AllowRule::File { .. } => false,
     })
 }
@@ -117,7 +136,11 @@ pub fn suggest_prefix(cmd: &str) -> String {
     }
     let mut words = cmd.split_whitespace();
     let mut out = words.next().unwrap_or_default().to_string();
-    if let Some(w) = words.next().filter(|w| !w.starts_with('-') && w.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == ':' || c == '_')) {
+    if let Some(w) = words.next().filter(|w| {
+        !w.starts_with('-')
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == ':' || c == '_')
+    }) {
         out.push(' ');
         out.push_str(w);
     }
@@ -153,7 +176,10 @@ pub fn decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision {
                     None,
                 );
             }
-            let outside: Vec<&PathCheck> = paths.iter().filter(|p| !p.inside && !file_allowed(p, rules.allow)).collect();
+            let outside: Vec<&PathCheck> = paths
+                .iter()
+                .filter(|p| !p.inside && !file_allowed(p, rules.allow))
+                .collect();
             if outside.is_empty() || mode == Mode::Yolo {
                 return Decision::Run;
             }
@@ -197,7 +223,13 @@ pub fn decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision {
                 return ask(kind, Some("Writes outside the project folder".into()), None);
             }
             match mode {
-                Mode::Ask => ask(kind, None, Some(AllowRule::File { path: p.display.clone() })),
+                Mode::Ask => ask(
+                    kind,
+                    None,
+                    Some(AllowRule::File {
+                        path: p.display.clone(),
+                    }),
+                ),
                 _ => Decision::Run,
             }
         }
@@ -275,8 +307,20 @@ mod tests {
             ("read outside", Effect::Read(vec![path("/etc/hosts", false, false)])),
             ("edit in project", Effect::Edit(vec![path("src/a.rs", true, false)])),
             ("edit outside", Effect::Edit(vec![path("/etc/hosts", false, false)])),
-            ("safe cmd", Effect::Exec { command: "cargo test".into(), cwd: here.clone() }),
-            ("danger cmd", Effect::Exec { command: "rm -rf build".into(), cwd: here.clone() }),
+            (
+                "safe cmd",
+                Effect::Exec {
+                    command: "cargo test".into(),
+                    cwd: here.clone(),
+                },
+            ),
+            (
+                "danger cmd",
+                Effect::Exec {
+                    command: "rm -rf build".into(),
+                    cwd: here.clone(),
+                },
+            ),
             ("secret read", Effect::Read(vec![path(".env", true, true)])),
             ("secret edit", Effect::Edit(vec![path(".env", true, true)])),
         ];
@@ -300,7 +344,10 @@ mod tests {
 
     #[test]
     fn yolo_still_asks_for_secret_files_with_the_secret_card() {
-        let rules = Rules { danger: DangerList::defaults(), allow: &[AllowRule::File { path: ".env".into() }] };
+        let rules = Rules {
+            danger: DangerList::defaults(),
+            allow: &[AllowRule::File { path: ".env".into() }],
+        };
         let Decision::Ask(req) = decide(Mode::Yolo, &Effect::Read(vec![path(".env", true, true)]), &rules) else {
             panic!("must ask");
         };
@@ -310,7 +357,9 @@ mod tests {
 
     #[test]
     fn always_allow_is_prefix_scoped_and_ignores_chained_commands() {
-        let allow = [AllowRule::Command { prefix: "npm test".into() }];
+        let allow = [AllowRule::Command {
+            prefix: "npm test".into(),
+        }];
         assert!(command_allowed("npm test", &allow));
         assert!(command_allowed("npm test -- --watch=false", &allow));
         assert!(!command_allowed("npm testing", &allow));
@@ -318,9 +367,21 @@ mod tests {
         assert!(!command_allowed("npm test; rm x", &allow));
         assert!(!command_allowed("npm test $(whoami)", &allow));
         assert!(!command_allowed("npm test > /etc/passwd", &allow));
-        let rules = Rules { danger: DangerList::defaults(), allow: &allow };
+        let rules = Rules {
+            danger: DangerList::defaults(),
+            allow: &allow,
+        };
         let here = path(".", true, false);
-        let run = |c: &str| short(&decide(Mode::Ask, &Effect::Exec { command: c.into(), cwd: here.clone() }, &rules));
+        let run = |c: &str| {
+            short(&decide(
+                Mode::Ask,
+                &Effect::Exec {
+                    command: c.into(),
+                    cwd: here.clone(),
+                },
+                &rules,
+            ))
+        };
         assert_eq!(run("npm test"), D::Run);
         assert_eq!(run("npm publish"), D::AskDanger);
     }
@@ -337,17 +398,39 @@ mod tests {
 
     #[test]
     fn danger_commands_never_offer_always_allow_and_file_rules_cover_edits() {
-        let allow = [AllowRule::File { path: "src/a.rs".into() }];
-        let rules = Rules { danger: DangerList::defaults(), allow: &allow };
+        let allow = [AllowRule::File {
+            path: "src/a.rs".into(),
+        }];
+        let rules = Rules {
+            danger: DangerList::defaults(),
+            allow: &allow,
+        };
         let here = path(".", true, false);
-        let Decision::Ask(req) = decide(Mode::Ask, &Effect::Exec { command: "sudo ls".into(), cwd: here }, &rules) else {
+        let Decision::Ask(req) = decide(
+            Mode::Ask,
+            &Effect::Exec {
+                command: "sudo ls".into(),
+                cwd: here,
+            },
+            &rules,
+        ) else {
             panic!()
         };
         assert_eq!(req.always, None);
         assert_eq!(req.danger.as_deref(), Some("Runs with administrator rights"));
-        assert_eq!(decide(Mode::Ask, &Effect::Edit(vec![path("src/a.rs", true, false)]), &rules), Decision::Run);
+        assert_eq!(
+            decide(Mode::Ask, &Effect::Edit(vec![path("src/a.rs", true, false)]), &rules),
+            Decision::Run
+        );
         let outside_cwd = path("/tmp", false, false);
-        let d = decide(Mode::Auto, &Effect::Exec { command: "ls".into(), cwd: outside_cwd }, &rules);
+        let d = decide(
+            Mode::Auto,
+            &Effect::Exec {
+                command: "ls".into(),
+                cwd: outside_cwd,
+            },
+            &rules,
+        );
         assert_eq!(short(&d), D::AskDanger, "commands outside the project ask even in Auto");
     }
 }

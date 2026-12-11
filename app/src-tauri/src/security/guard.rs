@@ -163,7 +163,11 @@ impl Guard {
 
     /// Resolve `raw` (absolute, or relative to the project) and classify it.
     pub fn check_path(&self, raw: &Path) -> Result<PathCheck, String> {
-        let joined = if raw.is_absolute() { raw.to_path_buf() } else { self.root.join(raw) };
+        let joined = if raw.is_absolute() {
+            raw.to_path_buf()
+        } else {
+            self.root.join(raw)
+        };
         let lexical = simplify(&lexical_normalize(&joined));
         let resolved = resolve_existing(&lexical)?;
         let secret = self
@@ -200,7 +204,10 @@ pub fn lexical_normalize(p: &Path) -> PathBuf {
         match c {
             Component::CurDir => {}
             Component::ParentDir => {
-                let at_root = matches!(out.components().next_back(), None | Some(Component::RootDir | Component::Prefix(_)));
+                let at_root = matches!(
+                    out.components().next_back(),
+                    None | Some(Component::RootDir | Component::Prefix(_))
+                );
                 if !at_root {
                     out.pop();
                 }
@@ -321,7 +328,14 @@ mod tests {
         ] {
             assert!(secret(&g, p), "{p} should be secret");
         }
-        for p in ["src/main.rs", "README.md", "environment.ts", "keyboard.rs", "src/key.rs", ".env.example"] {
+        for p in [
+            "src/main.rs",
+            "README.md",
+            "environment.ts",
+            "keyboard.rs",
+            "src/key.rs",
+            ".env.example",
+        ] {
             assert!(!secret(&g, p), "{p} should not be secret");
         }
     }
@@ -329,7 +343,14 @@ mod tests {
     #[test]
     fn guard_blocks_case_and_symlink_variants() {
         let (d, g) = project();
-        for p in [".ENV", ".Env.Local", "ID_RSA", "Server.PEM", ".SSH/id", "CREDENTIALS.JSON"] {
+        for p in [
+            ".ENV",
+            ".Env.Local",
+            "ID_RSA",
+            "Server.PEM",
+            ".SSH/id",
+            "CREDENTIALS.JSON",
+        ] {
             assert!(secret(&g, p), "{p} should be secret");
         }
         // `..` tricks that come back into the project still resolve to the secret.

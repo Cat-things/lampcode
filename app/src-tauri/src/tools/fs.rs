@@ -35,7 +35,9 @@ pub fn load(path: &Path) -> Result<Content, String> {
     }
     let bytes = std::fs::read(path).map_err(|e| io_msg(path, &e))?;
     if bytes[..bytes.len().min(8192)].contains(&0) {
-        return Ok(Content::Binary { bytes: bytes.len() as u64 });
+        return Ok(Content::Binary {
+            bytes: bytes.len() as u64,
+        });
     }
     Ok(match String::from_utf8(bytes) {
         Ok(text) => Content::Text { text, lossy: false },
@@ -57,8 +59,14 @@ fn io_msg(path: &Path, e: &std::io::Error) -> String {
 /// would corrupt the bytes it couldn't decode).
 fn load_editable(path: &Path) -> Result<String, String> {
     match load(path)? {
-        Content::Binary { bytes } => Err(format!("{} is a binary file ({bytes} bytes); it can not be edited", path.display())),
-        Content::Text { lossy: true, .. } => Err(format!("{} is not valid UTF-8; it can not be edited safely", path.display())),
+        Content::Binary { bytes } => Err(format!(
+            "{} is a binary file ({bytes} bytes); it can not be edited",
+            path.display()
+        )),
+        Content::Text { lossy: true, .. } => Err(format!(
+            "{} is not valid UTF-8; it can not be edited safely",
+            path.display()
+        )),
         Content::Text { text, .. } => Ok(text),
     }
 }
@@ -87,7 +95,8 @@ impl Tool for ReadFile {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "read_file".into(),
-            description: "Read a text file. Returns numbered lines. Use offset and limit to read part of a long file.".into(),
+            description: "Read a text file. Returns numbered lines. Use offset and limit to read part of a long file."
+                .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -117,8 +126,12 @@ impl Tool for ReadFile {
         };
         match load(&c.path) {
             Err(e) => ToolOutput::err(e),
-            Ok(Content::Binary { bytes }) => ToolOutput::ok(format!("{} is a binary file ({bytes} bytes); not shown.", c.display)),
-            Ok(Content::Text { text, lossy }) => ToolOutput::ok(number_lines(&c.display, &text, lossy, a.offset, a.limit)),
+            Ok(Content::Binary { bytes }) => {
+                ToolOutput::ok(format!("{} is a binary file ({bytes} bytes); not shown.", c.display))
+            }
+            Ok(Content::Text { text, lossy }) => {
+                ToolOutput::ok(number_lines(&c.display, &text, lossy, a.offset, a.limit))
+            }
         }
     }
 }
@@ -138,7 +151,10 @@ fn number_lines(display: &str, text: &str, lossy: bool, offset: Option<usize>, l
     let mut shown_end = start - 1;
     for (i, line) in lines.iter().enumerate().skip(start - 1).take(limit) {
         let line = if line.chars().count() > MAX_LINE_CHARS {
-            format!("{}... [line cut]", line.chars().take(MAX_LINE_CHARS).collect::<String>())
+            format!(
+                "{}... [line cut]",
+                line.chars().take(MAX_LINE_CHARS).collect::<String>()
+            )
         } else {
             line.to_string()
         };
@@ -188,7 +204,8 @@ impl Tool for WriteFile {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "write_file".into(),
-            description: "Create a file or replace its whole content. Prefer edit_file for changes to an existing file.".into(),
+            description:
+                "Create a file or replace its whole content. Prefer edit_file for changes to an existing file.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -210,7 +227,12 @@ impl Tool for WriteFile {
         let a: WriteArgs = parse(args)?;
         let c = ctx.check(&a.path)?;
         let old = current_text(&c.path)?;
-        Ok(Some(diff(&c.display, old.as_deref().unwrap_or(""), &a.content, old.is_none())))
+        Ok(Some(diff(
+            &c.display,
+            old.as_deref().unwrap_or(""),
+            &a.content,
+            old.is_none(),
+        )))
     }
     async fn run(&self, args: Value, ctx: &ToolCtx) -> ToolOutput {
         let run = || -> Result<ToolOutput, String> {
@@ -257,7 +279,10 @@ pub fn apply(text: &str, r: &Replace) -> Result<String, String> {
         _ => (r.old_string.clone(), r.new_string.clone()),
     };
     match text.matches(old.as_str()).count() {
-        0 => Err("old_string was not found (0 matches). Read the file again and copy the text exactly, including whitespace".into()),
+        0 => Err(
+            "old_string was not found (0 matches). Read the file again and copy the text exactly, including whitespace"
+                .into(),
+        ),
         1 => Ok(text.replacen(old.as_str(), &new, 1)),
         _ if r.replace_all => Ok(text.replace(old.as_str(), &new)),
         n => Err(format!(
@@ -275,7 +300,11 @@ struct EditArgs {
     replace: Replace,
 }
 
-fn edited(ctx: &ToolCtx, path: &str, edits: &[Replace]) -> Result<(crate::security::guard::PathCheck, String, String), String> {
+fn edited(
+    ctx: &ToolCtx,
+    path: &str,
+    edits: &[Replace],
+) -> Result<(crate::security::guard::PathCheck, String, String), String> {
     let c = ctx.check(path)?;
     let old = load_editable(&c.path)?;
     let mut text = old.clone();
@@ -397,7 +426,13 @@ impl Tool for MultiEdit {
             write(&c.path, &new)?;
             let d = diff(&c.display, &old, &new, false);
             Ok(ToolOutput {
-                content: format!("Applied {} edits to {} (+{} -{}).", a.edits.len(), c.display, d.added, d.removed),
+                content: format!(
+                    "Applied {} edits to {} (+{} -{}).",
+                    a.edits.len(),
+                    c.display,
+                    d.added,
+                    d.removed
+                ),
                 is_error: false,
                 diff: Some(d),
             })
@@ -504,7 +539,10 @@ pub(crate) mod tests {
         assert_eq!(apply("a b c", &r("b", "B")).unwrap(), "a B c");
         let e = apply("x x", &r("x", "y")).unwrap_err();
         assert!(e.contains("matches 2 places"), "{e}");
-        let all = Replace { replace_all: true, ..r("x", "y") };
+        let all = Replace {
+            replace_all: true,
+            ..r("x", "y")
+        };
         assert_eq!(apply("x x", &all).unwrap(), "y y");
         assert!(apply("x", &r("x", "x")).is_err());
         assert!(apply("x", &r("", "y")).is_err());
@@ -533,7 +571,10 @@ pub(crate) mod tests {
             .await;
         assert!(out.is_error);
         assert!(out.content.contains("edit 2 of 2 failed"), "{}", out.content);
-        assert_eq!(std::fs::read_to_string(d.path().join("f.txt")).unwrap(), "one two three");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("f.txt")).unwrap(),
+            "one two three"
+        );
 
         let out = MultiEdit
             .run(
@@ -566,7 +607,11 @@ pub(crate) mod tests {
         std::fs::write(d.path().join("big.txt"), &body).unwrap();
         let out = ReadFile.run(json!({"path": "big.txt"}), &ctx(d.path())).await;
         assert!(out.content.len() <= READ_CAP_CHARS + 200, "{}", out.content.len());
-        assert!(out.content.contains("of 5000"), "{}", &out.content[out.content.len() - 120..]);
+        assert!(
+            out.content.contains("of 5000"),
+            "{}",
+            &out.content[out.content.len() - 120..]
+        );
         assert!(out.content.contains("read on with offset"));
         let part = ReadFile
             .run(json!({"path": "big.txt", "offset": 4999, "limit": 5}), &ctx(d.path()))
@@ -587,7 +632,10 @@ pub(crate) mod tests {
         let out = ReadFile.run(json!({"path": "latin1.txt"}), &c).await;
         assert!(out.content.contains("not valid UTF-8"), "{}", out.content);
         let e = EditFile
-            .run(json!({"path": "latin1.txt", "old_string": "au", "new_string": "of"}), &c)
+            .run(
+                json!({"path": "latin1.txt", "old_string": "au", "new_string": "of"}),
+                &c,
+            )
             .await;
         assert!(e.is_error && e.content.contains("not valid UTF-8"));
     }
@@ -602,7 +650,10 @@ pub(crate) mod tests {
         assert!(!d.path().join("src/new/mod.rs").exists(), "preview must not write");
         let out = WriteFile.run(args, &c).await;
         assert!(!out.is_error, "{}", out.content);
-        assert_eq!(std::fs::read_to_string(d.path().join("src/new/mod.rs")).unwrap(), "pub fn x() {}\n");
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("src/new/mod.rs")).unwrap(),
+            "pub fn x() {}\n"
+        );
         let diff = out.diff.unwrap();
         assert_eq!((diff.path.as_str(), diff.added, diff.removed), ("src/new/mod.rs", 1, 0));
         assert!(diff.unified.contains("+pub fn x() {}"));
