@@ -34,15 +34,16 @@ used under that license, see `THIRD_PARTY_NOTICES.md`.
   a ScoutCode desktop user agent. A mock-server test asserts this on chat and model-list requests.
 - Never bypasses limits: no key pooling, no retry loops past `retry-after`, no rotating identities.
 
-## For Gentra: two questions
+## Questions to Gentra and answers
 
-Hello Gentra, thanks for ScoutCode and for the MIT license.
+Asked 2026-12-10, answered 2026-12-11.
 
-1. **Third-party clients and guest mode.** Your terms allow guest use with lower limits but do not mention
-   third-party clients. May a third-party client use guest mode? If so, how should it identify itself (for example a
-   documented `x-scoutcode-client: <name>` header and its own tier) so it does not pretend to be the desktop app?
-   Until you say otherwise LampCode is key-only.
-2. **Optional local API (feature request).** A `scout serve` subcommand next to `mcp` that binds 127.0.0.1 with a
-   random port and bearer token and exposes OpenAI-compatible `GET /v1/models` and `POST /v1/chat/completions`,
-   forwarding with ScoutCode's own saved auth. Auth would stay inside ScoutCode, and the user's own account and limits
-   would apply. This is only a suggestion and your call.
+1. **Third-party clients and guest mode.** Asked whether a third-party client may use guest mode and how it should
+   identify itself (for example an `x-scoutcode-client: <name>` header with its own tier) so it does not pretend to
+   be the desktop app. **Answer: that is fine.** LampCode stays key-only until ScoutCode's server documents and
+   accepts the client header for guest requests; guest mode will then send `x-scoutcode-client: lampcode` and never
+   the desktop guest header.
+2. **Optional local API (feature request).** Suggested a `scout serve` subcommand exposing an OpenAI-compatible API
+   on 127.0.0.1 that forwards with ScoutCode's own saved login. **Answer: ScoutCode plans to add ACP (Agent Client
+   Protocol) support instead.** Once that ships, LampCode can drive ScoutCode as an ACP agent backend, with auth
+   staying inside ScoutCode.
