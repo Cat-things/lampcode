@@ -1,10 +1,21 @@
 ---
-// The LampCode mark: a lamp head throwing one cone of light down to the right.
+// The LampCode mark: a lamp shade lighting a `>_` prompt. Same paths as brand/mark.svg,
+// drawn with currentColor and the theme's beam colour so it follows light and dark.
 interface Props { size?: number; class?: string }
 const { size = 28, class: cls } = Astro.props;
+// Each instance needs its own gradient id: the mark appears more than once per page.
+const id = `lc-beam-${Math.random().toString(36).slice(2, 8)}`;
 ---
 <svg class={cls} width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-  <path d="M11.5 10.5 29 22.5c.6.4.5 1.3-.2 1.6l-11.6 4.6c-.6.2-1.2-.2-1.2-.8L9 12.2" fill="var(--beam)" opacity="0.32" />
-  <path d="M3.4 9.6 9.6 3.4a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8l-6.2 6.2a2 2 0 0 1-2.8 0L3.4 12.4a2 2 0 0 1 0-2.8Z" fill="currentColor" />
-  <circle cx="12.3" cy="12.3" r="2.6" fill="var(--beam)" />
+  <defs>
+    <linearGradient id={id} x1="0" y1="16" x2="0" y2="31" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="var(--beam)" stop-opacity=".55" />
+      <stop offset="1" stop-color="var(--beam)" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <path d="M7.5 16.5h17l6 14.5h-29Z" fill={`url(#${id})`} />
+  <path d="M11.6 4h8.8a1.6 1.6 0 0 1 1.5 1l4.4 9.6a1 1 0 0 1-.9 1.4H6.6a1 1 0 0 1-.9-1.4L10.1 5a1.6 1.6 0 0 1 1.5-1Z" fill="currentColor" />
+  <rect x="7.5" y="16.6" width="17" height="1.8" rx=".9" fill="var(--beam)" />
+  <path d="M10.5 21.4 14.4 24.6 10.5 27.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M17 27.8h5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
 </svg>
