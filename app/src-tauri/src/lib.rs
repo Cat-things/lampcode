@@ -1,8 +1,10 @@
 pub mod agent;
 pub mod ipc;
 pub mod providers;
+pub mod pty;
 pub mod security;
 pub mod storage;
+pub mod tools;
 
 use providers::catalog::Catalog;
 use providers::hub::Hub;
