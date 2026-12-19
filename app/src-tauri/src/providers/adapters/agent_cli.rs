@@ -90,7 +90,8 @@ impl CliSpec {
 ///
 /// Stdin forms, from the CLIs' docs: claude "Non-interactive mode reads stdin" (`claude -p` with
 /// piped input), codex `codex exec -`, gemini `-p` text "appended to stdin input", qwen
-/// `echo ... | qwen`, crush `run` "piped from stdin", aider `--message-file`.
+/// `echo ... | qwen`, crush `run` "piped from stdin", devin `-p` "reads piped stdin", aider
+/// `--message-file`.
 pub const SPECS: &[CliSpec] = &[
     CliSpec {
         id: "claude",
@@ -174,6 +175,24 @@ pub const SPECS: &[CliSpec] = &[
             delivery: Delivery::Stdin,
         }),
         docs_url: "https://github.com/charmbracelet/crush/blob/main/internal/cmd/run.go",
+        auth_env: &[],
+    },
+    CliSpec {
+        id: "devin",
+        name: "Devin",
+        binary: "devin",
+        // `-p` is print mode: "Print response and exit (non-interactive mode)". With no prompt
+        // argument it reads piped stdin (changelog v3000.16.11). The default permission mode
+        // stays: a tool call that needs approval is denied and the turn still answers
+        // (changelog v3000.12.17). `--respect-workspace-trust false` is not passed, so an
+        // untrusted folder fails until the user trusts it in Devin itself.
+        oneshot: Some(OneShot {
+            args: &["-p"],
+            delivery: Delivery::Stdin,
+        }),
+        docs_url: "https://docs.devin.ai/cli/reference/commands",
+        // The only documented key variable (`WINDSURF_API_KEY`) is for the ACP server, not
+        // `-p`; the CLI signs in with `devin auth login`.
         auth_env: &[],
     },
     CliSpec {
@@ -1123,7 +1142,8 @@ mod tests {
             assert!(s.docs_url.starts_with("https://"), "{}", s.id);
         }
         let wanted = [
-            "claude", "codex", "gemini", "opencode", "kilo", "qwen", "crush", "aider", "strix",
+            "claude", "codex", "gemini", "opencode", "kilo", "qwen", "crush", "devin", "aider",
+            "strix",
         ];
         for w in wanted {
             assert!(spec(w).is_some(), "{w}");
@@ -1137,6 +1157,16 @@ mod tests {
         assert_eq!(o.args.first(), Some(&"-n"));
         assert_eq!(o.args.last(), Some(&"--instruction-file"));
         assert!(o.args.windows(2).any(|w| w == ["--target", "."]));
+    }
+
+    #[test]
+    fn devin_runs_print_mode_on_stdin_without_bypassing_permissions_or_trust() {
+        let o = spec("devin").unwrap().oneshot.as_ref().unwrap();
+        assert_eq!(o.delivery, Delivery::Stdin);
+        assert_eq!(o.args, ["-p"]);
+        for banned in ["dangerous", "yolo", "bypass", "--permission-mode", "--respect-workspace-trust"] {
+            assert!(!o.args.contains(&banned), "{banned}");
+        }
     }
 
     #[test]
