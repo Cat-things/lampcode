@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { commands } from "../../ipc/bindings";
 import { useSettings } from "../../settings/SettingsProvider";
 import { useAppData } from "../../state/AppData";
+import { openRecap, recapYearFor } from "../recap/recap";
 
 export type PaletteAction = { id: string; label: string; hint?: string; run: () => void };
 
@@ -52,6 +53,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         label: `Switch to ${settings.theme === "light" ? "dark" : "light"} theme`,
         run: go(() => void update({ theme: settings.theme === "light" ? "dark" : "light" })),
       },
+      ...(() => {
+        const year = recapYearFor(new Date());
+        return !settings.recapDisabled && year !== null
+          ? [{ id: "recap", label: `Open your ${year} recap`, run: go(openRecap) }]
+          : [];
+      })(),
       ...projects.map((p) => ({ id: `p-${p.id}`, label: `New chat in ${p.name}`, run: go(() => newChat(p.id)) })),
       ...sessions.slice(0, 50).map((s) => ({
         id: `s-${s.id}`,
@@ -62,7 +69,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     ];
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return base.filter((a) => words.every((w) => a.label.toLowerCase().includes(w)));
-  }, [query, sessions, projects, settings.theme, onClose, newChat, setView, update, reloadSessions]);
+  }, [query, sessions, projects, settings.theme, settings.recapDisabled, onClose, newChat, setView, update, reloadSessions]);
 
   useEffect(() => setActive(0), [query]);
 

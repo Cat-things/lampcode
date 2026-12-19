@@ -173,6 +173,10 @@ export const commands = {
 	 *  removes every saved key and the encrypted key file, and empties the database.
 	 */
 	deleteEverything: (options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_everything", undefined, options),
+	/**  The yearly recap, aggregated from the local database. Nothing is sent anywhere. */
+	recapGet: (year: number, options?: InvokeOptions) => __TAURI_INVOKE<Recap_Serialize>("recap_get", { year }, options),
+	/**  Save the recap share card where the user picks. Returns the path, or `None` if cancelled. */
+	recapSavePng: (png: number[], year: number, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("recap_save_png", { png, year }, options),
 };
 
 /* Types */
@@ -819,6 +823,85 @@ export type RateLimitInfo_Serialize = {
 	resetSecs: number | null,
 };
 
+export type Recap = Recap_Serialize | Recap_Deserialize;
+
+export type RecapModel = {
+	providerId: string,
+	modelId: string,
+	turns: number,
+};
+
+export type RecapProject = {
+	name: string,
+	chats: number,
+};
+
+export type Recap_Deserialize = {
+	year: number,
+	/**  Chats with at least one prompt sent this year. */
+	chats: number,
+	/**  Messages the user sent. */
+	prompts: number,
+	/**  Days with at least one prompt. */
+	activeDays: number,
+	/**  Longest run of consecutive active days. */
+	longestStreak: number,
+	/**  `YYYY-MM-DD` of the day with the most prompts (the earliest on a tie). */
+	busiestDay?: string | null,
+	busiestDayPrompts: number,
+	/**  Local hour (0 to 23) with the most prompts. */
+	favoriteHour?: number | null,
+	inputTokens: number | null,
+	outputTokens: number | null,
+	costUsd: number | null,
+	/**  Model turns that cost nothing. */
+	freeTurns: number,
+	paidTurns: number,
+	/**  Most used models by turns, up to three. */
+	topModels: RecapModel[],
+	providersUsed: number,
+	topProject?: RecapProject | null,
+	/**  Distinct files the agent changed (per project). */
+	filesChanged: number,
+	/**  Shell commands the agent ran. */
+	commandsRun: number,
+	/**  Agent turns that were undone or restored away. */
+	undos: number,
+};
+
+export type Recap_Serialize = {
+	year: number,
+	/**  Chats with at least one prompt sent this year. */
+	chats: number,
+	/**  Messages the user sent. */
+	prompts: number,
+	/**  Days with at least one prompt. */
+	activeDays: number,
+	/**  Longest run of consecutive active days. */
+	longestStreak: number,
+	/**  `YYYY-MM-DD` of the day with the most prompts (the earliest on a tie). */
+	busiestDay: string | null,
+	busiestDayPrompts: number,
+	/**  Local hour (0 to 23) with the most prompts. */
+	favoriteHour: number | null,
+	inputTokens: number | null,
+	outputTokens: number | null,
+	costUsd: number | null,
+	/**  Model turns that cost nothing. */
+	freeTurns: number,
+	paidTurns: number,
+	/**  Most used models by turns, up to three. */
+	topModels: RecapModel[],
+	providersUsed: number,
+	topProject: RecapProject | null,
+	/**  Distinct files the agent changed (per project). */
+	filesChanged: number,
+	/**  Shell commands the agent ran. */
+	commandsRun: number,
+	/**  Agent turns that were undone or restored away. */
+	undos: number,
+};
+
 /**  What a restore did. */
 export type RestoreReport = {
 	/**  Files written back or removed. */
@@ -981,6 +1064,10 @@ export type Settings_Deserialize = {
 	dangerDisabled?: string[],
 	/**  The user's own danger rules. */
 	dangerExtra?: DangerRule[],
+	/**  Settings > Year in review switch. Off by default means the recap is on. */
+	recapDisabled?: boolean,
+	/**  The last year whose recap opened on its own, so it auto-opens once per year. */
+	recapShownYear?: number | null,
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -1023,6 +1110,10 @@ export type Settings_Serialize = {
 	dangerDisabled: string[],
 	/**  The user's own danger rules. */
 	dangerExtra: DangerRule[],
+	/**  Settings > Year in review switch. Off by default means the recap is on. */
+	recapDisabled: boolean,
+	/**  The last year whose recap opened on its own, so it auto-opens once per year. */
+	recapShownYear: number | null,
 };
 
 export type ShellChunk = {

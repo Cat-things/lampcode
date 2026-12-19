@@ -169,6 +169,10 @@ pub struct Settings {
     pub danger_disabled: Vec<String>,
     /// The user's own danger rules.
     pub danger_extra: Vec<crate::security::danger::DangerRule>,
+    /// Settings > Year in review switch. Off by default means the recap is on.
+    pub recap_disabled: bool,
+    /// The last year whose recap opened on its own, so it auto-opens once per year.
+    pub recap_shown_year: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -181,6 +185,13 @@ pub struct ModelRef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_recap_is_on_and_unseen_for_old_settings_files() {
+        let s: Settings = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert!(!s.recap_disabled);
+        assert_eq!(s.recap_shown_year, None);
+    }
 
     #[test]
     fn old_list_shaped_remote_optin_loads_as_not_consented() {

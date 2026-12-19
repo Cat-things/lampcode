@@ -80,7 +80,7 @@ async fn multi_line_second_turn_works_over_stdin() {
 #[tokio::test]
 async fn a_large_prompt_does_not_use_argv() {
     let dir = tempfile::tempdir().unwrap();
-    for id in ["claude", "gemini", "qwen", "crush", "codex"] {
+    for id in ["claude", "gemini", "qwen", "crush", "codex", "devin"] {
         let cli = make(dir.path(), id);
         let big = format!("MODE:len {}", "x".repeat(400_000));
         assert_eq!(run(&cli, one(&big)).await.unwrap(), "400000", "{id}");

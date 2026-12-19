@@ -230,3 +230,22 @@ body {
     animation: none;
   }
 }
+
+/* Yearly recap: a soft cone of lamplight from the top of the dialog. */
+.recap-beam {
+  background-image: radial-gradient(ellipse 70% 45% at 50% 0%, rgba(143, 211, 255, 0.12), transparent 70%);
+}
+.recap-slide {
+  animation: recap-in var(--dur-2) var(--ease-out);
+}
+@keyframes recap-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recap-slide {
+    animation: none;
+  }
+}
