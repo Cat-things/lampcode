@@ -1,35 +1,58 @@
-<img src="brand/icon.svg" width="64" height="64" alt="">
+<p align="center">
+  <img src="brand/icon.svg" width="96" height="96" alt="LampCode logo">
+</p>
 
-# LampCode
+<h1 align="center">LampCode</h1>
 
-[![CI](https://github.com/Cat-things/lampcode/actions/workflows/ci.yml/badge.svg)](https://github.com/Cat-things/lampcode/actions/workflows/ci.yml)
+<p align="center">A desktop coding agent that talks to the model you pick, and nothing else.</p>
 
-LampCode is a desktop coding agent for Windows and Linux. You bring the model: one of 81 provider presets, a local server like Ollama, or an agent CLI you already have installed. Your prompts go to that provider and nowhere else. There is no account, no telemetry and no LampCode server.
+<p align="center">
+  <a href="https://github.com/Cat-things/lampcode/actions/workflows/ci.yml"><img src="https://github.com/Cat-things/lampcode/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8fd3ff" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-8fd3ff" alt="Windows and Linux">
+</p>
 
-[Website](https://cat-things.github.io/lampcode/) · [Security](SECURITY.md) · [Roadmap](PLAN.md)
+<p align="center">
+  <a href="https://cat-things.github.io/lampcode/">Website</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#build-from-source">Build</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
 
-![LampCode](website/public/og.png)
+<p align="center">
+  <img src="website/public/og.png" width="760" alt="LampCode">
+</p>
 
-> [!NOTE]
-> Pre-release. Milestones 1 to 4 are done: providers, the model picker, streaming chat, the agent with file and shell tools, permission modes, checkpoints and the workspace panel. Provider pooling, context management and the Tool Maker come next. There is no installer yet, so [build from source](#build-from-source).
+LampCode runs on your machine and sends your code to one place: the provider you chose. That can be any of 81 presets, a local server like Ollama, or an agent CLI you already use. There is no account to create and no LampCode server in between.
 
-## Features
+## Install
 
-Open a project folder, pick a model and ask for something. The agent reads your code, edits files and runs commands in a real terminal. You see the exact diff or command before it happens.
+LampCode is pre-release and no installer has been published yet, so for now [build from source](#build-from-source). Once a release is out it will be on [Releases](https://github.com/Cat-things/lampcode/releases), and on Linux:
 
-- **Providers.** 81 presets, each checked against the provider's own docs: frontier labs, open-model hosts, EU clouds, routers and local servers such as Ollama and LM Studio. Anything OpenAI- or Anthropic-compatible can be added with the custom provider wizard.
-- **Free models.** The model picker shows price, context size and remaining free quota, and can filter to free models only.
-- **Tools.** Read, write and edit files (with atomic multi-edits), gitignore-aware glob and grep, and PowerShell or bash in a real PTY with timeouts, background processes and cancel.
-- **Checkpoints.** Files are snapshotted before the agent changes them, outside your `.git`. `/undo` reverts a turn, and the timeline restores to before any earlier one.
-- **Workspace panel.** A live terminal for the agent's commands, a diff of every change with per-file revert, a file browser with a quick editor, and the agent's todo list. Ctrl+J toggles it; it can be resized or popped out.
-- **Agent CLIs.** Chat through Claude Code, Codex, Gemini CLI, OpenCode, Kilo, Qwen Code, Crush, Devin or Aider if you have them installed. Strix runs headless security scans of the project.
-- **Yearly recap.** From December 20, a summary of your year (prompts, models, streaks, files changed) with a card you can save or copy. It is built from local history only and can be turned off in Settings.
+```sh
+curl -fsSL https://cat-things.github.io/lampcode/install.sh | sh
+```
+
+The script downloads the AppImage, checks its SHA-256 against the release checksums and installs it to `~/.local`. [Read it first](website/public/install.sh).
+
+## What it does
+
+Open a project folder, pick a model and ask for something. The agent reads your code, edits files and runs commands in a real terminal, and it shows you the exact diff or command before anything happens.
+
+**Models.** 81 provider presets, each checked against that provider's own docs: frontier labs, open-model hosts, EU clouds, routers, and local servers such as Ollama and LM Studio. Anything OpenAI- or Anthropic-compatible can be added with the custom provider wizard. The model picker shows price, context size and remaining free quota, and filters to free models in one click. If you already use Claude Code, Codex, Gemini CLI, OpenCode, Kilo, Qwen Code, Crush, Devin or Aider, you can chat through them too.
+
+**The agent.** It reads, writes and edits files (multi-edits apply atomically), searches with gitignore-aware glob and grep, and runs PowerShell or bash in a real PTY with timeouts, background processes and cancel. Every file it touches is snapshotted first, outside your `.git`, so `/undo` reverts a turn and the timeline restores to before any earlier one.
+
+**The workspace panel.** Ctrl+J opens a live terminal for the agent's commands, a diff of every change with per-file revert, a file browser with a quick editor, and the agent's todo list. Resize it or pop it out into its own window.
+
+**Yearly recap.** From December 20 you get a look back at your year: prompts, models, streaks, files changed. It ends with a card you can save or copy. It is built from local history only and can be turned off in Settings.
 
 ## Permission modes
 
-Each chat has a mode, set from the composer.
+Each chat has a mode, picked in the composer.
 
-| Mode | File edits | Commands | Notes |
+| Mode | File edits | Commands | |
 |---|---|---|---|
 | Ask (default) | ask | ask | You approve every change. |
 | Accept edits | run | ask | |
@@ -41,32 +64,36 @@ The danger list always asks first, except in Yolo: `rm -rf`, `del /s`, `format`,
 
 An approval can be allowed once, always allowed (scoped to a command prefix or a single file, never for chained commands), denied, or denied with feedback that tells the model what to do instead.
 
-## Privacy
+## What leaves your computer
 
-- **Account:** none.
-- **Telemetry, analytics, crash reports:** none. Every dependency is checked for phone-home code; see the [dependency audit](PLAN.md#dependency-audit).
-- **API keys:** stored in the OS keychain, or in an age-encrypted file when there is no keychain. The UI only sees a masked `sk-…last4`.
-- **Network:** a single outbound client that can only reach hosts you configured. Keyless remote hosts are blocked until you allow them. Settings shows the allowlist and every blocked request.
-- **Secret files:** `.env`, SSH keys, cloud credentials, password vaults and browser profiles need a per-file approval that names the provider they would go to, in every mode including Yolo.
-- **Prompt injection:** file contents and command output reach the model as untrusted data. Approvals show the real command, not the model's description of it.
-- **Updates:** off unless you opt in. Packages are signature-verified.
-- **Your data:** export everything, delete all sessions, or delete everything including keys, from Settings.
+| | Where it goes |
+|---|---|
+| Your prompts and the code the agent reads | The provider you picked for that chat. Nowhere else. |
+| API keys | Nowhere. They live in the OS keychain, or an age-encrypted file when there is no keychain. The UI only sees `sk-…last4`. |
+| Secret files (`.env`, SSH keys, cloud credentials, password vaults, browser profiles) | Nowhere, unless you approve that one file for that one provider. This holds in every mode, Yolo included. |
+| Usage, analytics, crash reports | Nowhere. There is no telemetry, and every dependency is [audited](PLAN.md#dependency-audit) for phone-home code. |
+| Update checks | GitHub Releases, and only if you opt in. Packages are signature-verified. |
 
-The threat model and what counts as a security bug are in [SECURITY.md](SECURITY.md).
+Everything goes through one outbound client that can only reach hosts you configured, and Settings shows the allowlist and every blocked request as it happens. File contents and command output reach the model as untrusted data, and approval cards show the real command, never the model's description of it. You can export or delete everything, keys included, from Settings. The full threat model is in [SECURITY.md](SECURITY.md).
 
-## Install
+## Roadmap
 
-Nothing has been released yet. Once a release is out, download it from [Releases](https://github.com/Cat-things/lampcode/releases), or on Linux run:
+| | Milestone | |
+|:-:|---|---|
+| 1 | Skeleton | ✅ |
+| 2 | Providers and plain chat | ✅ |
+| 3 | Agent core: tools, permission modes, approvals | ✅ |
+| 4 | Workspace panel and checkpoints | ✅ |
+| 5 | Pooling: rate limits, fallback chains, spend caps | ❌ |
+| 6 | Context: project instructions, memory, compaction | ❌ |
+| 7 | Extensibility: MCP, skills, sub-agents, the Tool Maker | ❌ |
+| 8 | Installers and releases | ❌ |
 
-```sh
-curl -fsSL https://cat-things.github.io/lampcode/install.sh | sh
-```
-
-The script downloads the AppImage, verifies its SHA-256 against the release checksums and installs it to `~/.local`. You can [read it](website/public/install.sh) before running it.
+Details and decisions for each milestone are in [PLAN.md](PLAN.md).
 
 ## Build from source
 
-Requirements: Rust 1.94+, Node.js 24 with pnpm, and on Linux the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) (`libwebkit2gtk-4.1-dev`, `libappindicator3-dev` and others).
+You need Rust 1.94+, Node.js 24 with pnpm, and on Linux the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) (`libwebkit2gtk-4.1-dev`, `libappindicator3-dev` and friends).
 
 ```sh
 pnpm install
@@ -74,8 +101,6 @@ cd app
 pnpm tauri dev          # run the app
 pnpm tauri build        # build installers
 ```
-
-Tests:
 
 ```sh
 cd app/src-tauri && cargo test     # Rust, including agent runs against a mock model
@@ -85,19 +110,26 @@ cd website && pnpm test            # website (Playwright)
 
 After changing Tauri commands, regenerate the TypeScript bindings with `pnpm gen:ipc`. After editing a preset in `app/src-tauri/resources/providers/`, run `pnpm build:providers` from the repository root.
 
-## Architecture
-
-Tauri 2 with a Rust core (tokio, sqlx on SQLite, keyring and age, portable-pty, ripgrep's search crates) and a React and TypeScript frontend (Vite, Tailwind). Rust runs the agent loop and streaming; the UI consumes a typed event stream generated with tauri-specta.
+The app is Tauri 2: a Rust core (tokio, sqlx on SQLite, keyring and age, portable-pty, ripgrep's search crates) runs the agent loop and streaming, and a React and TypeScript frontend (Vite, Tailwind) consumes a typed event stream generated with tauri-specta.
 
 | Path | Contents |
 |---|---|
-| `app/src-tauri/` | Rust backend: providers and adapters, agent loop, tools, PTY, security (keys, redaction, allowlist, file guard, danger list), storage |
+| `app/src-tauri/` | Rust backend: providers, agent loop, tools, PTY, security, storage |
 | `app/src/` | React frontend |
-| `app/src-tauri/resources/providers/` | One JSON file per provider preset, in the same format as shareable provider packs |
+| `app/src-tauri/resources/providers/` | One JSON file per provider preset, the same format as shareable provider packs |
 | `website/` | Astro site, built from `website/DESIGN.md` |
 | `brand/` | Logo, app icon and social image sources |
 | `docs/` | Integration notes and design docs |
-| `PLAN.md` | Milestones, decisions and the dependency audit |
+
+## FAQ
+
+**Is it free?** LampCode is MIT-licensed and costs nothing. What you pay is up to your provider: plenty of them have free tiers, and local models cost nothing but electricity.
+
+**Why is there no account?** Because there is nothing for an account to do. LampCode has no server, so your settings, history and keys stay on your machine.
+
+**Does it work offline?** Yes, with a local model server such as Ollama, LM Studio or llama.cpp.
+
+**Can I use my Claude or ChatGPT subscription?** Through their own CLIs, yes. If Claude Code or Codex is installed and signed in, LampCode can chat through it. LampCode never reads their tokens; each CLI handles its own login.
 
 ## Contributing
 
