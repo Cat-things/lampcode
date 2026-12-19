@@ -20,6 +20,7 @@ use crate::security::danger::{self, DangerList, DangerRule};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
 use crate::storage::db::set_remote_optin;
+use crate::storage::recap::Recap;
 use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage};
 use crate::storage::{Db, ModelRef, Settings, SettingsEdit};
 use crate::tools::checkpoint::Checkpoints;
@@ -1126,6 +1127,57 @@ async fn data_export<R: Runtime>(app: AppHandle<R>, db: State<'_, Db>) -> Result
     Ok(Some(path.display().to_string()))
 }
 
+// ---- yearly recap ----
+
+/// The yearly recap, aggregated from the local database. Nothing is sent anywhere.
+#[tauri::command]
+#[specta::specta]
+async fn recap_get(db: State<'_, Db>, year: i32) -> Result<Recap, String> {
+    db.recap(year).await.map_err(ui_err)
+}
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// A 1080 x 1350 share card is far below this; anything larger is not ours.
+const RECAP_PNG_MAX: usize = 20 * 1024 * 1024;
+
+/// Accept only a PNG of sane size from the webview.
+fn check_recap_png(png: &[u8]) -> Result<(), String> {
+    if png.len() > RECAP_PNG_MAX {
+        return Err("The image is too large.".into());
+    }
+    if !png.starts_with(PNG_SIGNATURE) {
+        return Err("The image is not a PNG.".into());
+    }
+    Ok(())
+}
+
+/// Save the recap share card where the user picks. Returns the path, or `None` if cancelled.
+#[tauri::command]
+#[specta::specta]
+async fn recap_save_png<R: Runtime>(
+    app: AppHandle<R>,
+    png: Vec<u8>,
+    year: i32,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    check_recap_png(&png)?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Save your recap")
+        .set_file_name(format!("lampcode-{year}-recap.png"))
+        .add_filter("PNG image", &["png"])
+        .save_file(move |f| {
+            let _ = tx.send(f);
+        });
+    let Some(file) = rx.await.map_err(ui_err)? else {
+        return Ok(None);
+    };
+    let path = file.into_path().map_err(ui_err)?;
+    std::fs::write(&path, png).map_err(|e| ui_err(format!("Could not write the file: {e}")))?;
+    Ok(Some(path.display().to_string()))
+}
+
 /// Settings > Privacy > "Delete everything (keys included)": stops every turn and command,
 /// removes every saved key and the encrypted key file, and empties the database.
 #[tauri::command]
@@ -1225,6 +1277,8 @@ pub fn builder() -> Builder<Wry> {
         sessions_delete_all,
         data_export::<Wry>,
         delete_everything,
+        recap_get,
+        recap_save_png::<Wry>,
     ])
 }
 
@@ -1310,6 +1364,18 @@ mod tests {
         assert!(consent_host_for(&hub, "kr", Some("evil.example.com")).is_err());
         assert!(consent_host_for(&hub, "kr", Some("")).is_err());
         assert!(consent_host_for(&hub, "nope", Some("remote.example.com")).is_err());
+    }
+
+    #[test]
+    fn the_recap_card_must_be_a_png() {
+        let mut png = PNG_SIGNATURE.to_vec();
+        png.extend_from_slice(b"rest");
+        assert!(check_recap_png(&png).is_ok());
+        assert!(check_recap_png(b"GIF89a....").is_err());
+        assert!(check_recap_png(b"").is_err());
+        let mut huge = PNG_SIGNATURE.to_vec();
+        huge.resize(RECAP_PNG_MAX + 1, 0);
+        assert!(check_recap_png(&huge).is_err());
     }
 
     /// Writes the real bindings file. Run via `pnpm gen:ipc`.

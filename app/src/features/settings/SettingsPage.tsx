@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Theme } from "../../ipc/bindings";
 import { useSettings } from "../../settings/SettingsProvider";
+import { openRecap, recapYearFor } from "../recap/recap";
 import { About } from "./About";
 import { DataControls } from "./DataControls";
 import { KeychainTest } from "./KeychainTest";
@@ -25,6 +26,8 @@ const THEMES: { value: Theme; label: string }[] = [
 export function SettingsPage() {
   const { settings, update } = useSettings();
   const updatesOn = settings.updateCheck === "enabled";
+  const recapOn = !settings.recapDisabled;
+  const recapYear = recapYearFor(new Date());
 
   return (
     <div className="mx-auto max-w-2xl p-8">
@@ -75,6 +78,38 @@ export function SettingsPage() {
             />
           </button>
         </div>
+      </Section>
+      <Section title="Year in review">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p id="recap-label">Show my yearly recap</p>
+            <p className="text-ink-faint">
+              Opens once from December 20, built only from this computer's history. Nothing is sent anywhere.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={recapOn}
+            aria-labelledby="recap-label"
+            onClick={() => update({ recapDisabled: recapOn })}
+            className="relative h-6 w-11 shrink-0 rounded-full border border-line-strong bg-surface-3 transition-colors aria-checked:bg-beam"
+          >
+            <span
+              aria-hidden
+              className={`absolute top-0.5 h-4 w-4 rounded-full bg-ink transition-transform ${recapOn ? "translate-x-5 bg-beam-ink" : "translate-x-0.5"}`}
+            />
+          </button>
+        </div>
+        {recapOn && recapYear !== null && (
+          <button
+            type="button"
+            onClick={openRecap}
+            className="mt-3 h-9 rounded-md border border-line-strong px-4 hover:bg-surface-2"
+          >
+            Open your {recapYear} recap
+          </button>
+        )}
       </Section>
       <Section title="Privacy">
         <p className="mb-3 text-ink-muted">

@@ -31,6 +31,17 @@ describe("SettingsPage", () => {
     expect(document.documentElement.dataset.theme).toBe("light");
   });
 
+  it("the yearly recap can be turned off and back on", async () => {
+    const saved = mockSettings({ theme: "dark", updateCheck: "disabled" });
+    ui();
+    const toggle = await screen.findByRole("switch", { name: /yearly recap/i });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(toggle);
+    expect(saved.at(-1)?.recapDisabled).toBe(true);
+    await userEvent.click(toggle);
+    expect(saved.at(-1)?.recapDisabled).toBe(false);
+  });
+
   it("update checks can be turned on later", async () => {
     const saved = mockSettings({ theme: "dark", updateCheck: "disabled" });
     ui();

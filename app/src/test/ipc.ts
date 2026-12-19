@@ -17,6 +17,8 @@ export const DEFAULT_SETTINGS: Settings_Serialize = {
   denyPatterns: [],
   dangerDisabled: [],
   dangerExtra: [],
+  recapDisabled: false,
+  recapShownYear: null,
 };
 
 type Handler = (cmd: string, args: Record<string, unknown>) => unknown;

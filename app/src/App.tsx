@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Chat } from "./features/chat/Chat";
 import { UpdatePrompt } from "./features/onboarding/UpdatePrompt";
+import { RecapLauncher } from "./features/recap/RecapLauncher";
 import { CommandPalette } from "./features/palette/CommandPalette";
 import { ProvidersPage } from "./features/providers/ProvidersPage";
 import { SessionsPage } from "./features/sessions/SessionsPage";
@@ -92,6 +93,7 @@ export default function App() {
     <SettingsProvider>
       <WithData />
       <UpdatePrompt />
+      <RecapLauncher />
     </SettingsProvider>
   );
 }
