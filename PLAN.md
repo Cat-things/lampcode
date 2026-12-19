@@ -356,6 +356,27 @@ User decision (2026-12-19): backends are OpenRouter, OpenAI, Google Gemini, fal,
 - [ ] Tools page per §3.8 (list, badges, toggle, counts, source view, tests, versions, promote/demote, zip import/export, untrusted banner). `/maketool`.
 - [ ] "Export as MCP server": generates a standalone stdio MCP server folder (Node, no deps) wrapping selected tools. **Milestone 7.5 done.**
 
+## Milestone 7.6: Vault
+
+User decision (2026-12-19): a vault the agent can use but never read, modelled on Nod's Vault (n8n Labs, https://nod.n8n.io/docs/trust/vault/ and /trust/security-model/). Nod's server types saved logins into websites in "one private step" the model can't watch, and the model only learns whether it finished. LampCode has no browser, so the private step here is a shell command with the secret in its environment. Same honest limit as Nod: masking catches exact known values only, so a shell can still leak a value through a transform; every use is approved for that reason.
+
+### Task 7.6.1: Store and Vault page
+**Files:** `security/vault.rs`, `features/vault/VaultPage.tsx`. **Produces:** `VaultEntry { name, scope: VaultScope { commands: Vec<String>, hosts: Vec<String> }, hint }`; `Vault::{put, delete, list, reveal}`. Values live in the key store (keychain, age fallback), never in SQLite or settings.
+- [ ] Names are env-var shaped (`GITHUB_TOKEN`); `hint` is the first 4 and last 2 characters, computed at save time.
+- [ ] Vault page: add, edit, delete, reveal. Value fields clear after save. Every reveal is written to the usage log.
+- [ ] Tests: `list_never_contains_values`, `reveal_is_logged`, `values_never_reach_sqlite` (fuzz the DB file and settings JSON for a canary value), `secret_debug_is_redacted`.
+
+### Task 7.6.2: Private use in shell commands
+**Files:** `tools/shell.rs`, `agent/permissions.rs`, `security/redact.rs`.
+- [ ] The agent sees vault entries as names, scopes and hints only (in the system prompt and a `vault_list` tool). The `shell` tool takes an optional `vault: ["GITHUB_TOKEN"]`; the backend sets those variables on that one process only.
+- [ ] A command using a vault entry always asks, Yolo included. The card shows the real command and the entry names, never values. "Allow for this chat" covers that entry and that command prefix only (no "Always allow"). A command outside the entry's `commands` scope is refused.
+- [ ] Output scrubbing before anything reaches the model, the transcript or the database: exact value, base64, base64url, hex and URL-encoded forms, also across PTY chunk boundaries.
+- [ ] Tests: `vault_value_scrubbed_from_output` (echo, base64, hex, split across chunks), `vault_use_asks_in_yolo`, `out_of_scope_command_is_refused`, `other_processes_do_not_inherit_vault_env`.
+
+### Task 7.6.3: Usage log and brokered HTTP
+- [ ] Settings shows every vault use (entry, command, chat, time, allowed or denied) and every reveal.
+- [ ] With the web tools from Task 7.2: an `http_request` tool where the backend attaches the entry as a header for hosts in its `hosts` scope. The value never enters the agent's process or output. Test: `brokered_request_never_returns_header_value`. **Milestone 7.6 done.**
+
 ## Milestone 8: Ship it
 
 ### Task 8.1: Packaging + release
