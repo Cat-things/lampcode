@@ -1142,8 +1142,7 @@ mod tests {
             assert!(s.docs_url.starts_with("https://"), "{}", s.id);
         }
         let wanted = [
-            "claude", "codex", "gemini", "opencode", "kilo", "qwen", "crush", "devin", "aider",
-            "strix",
+            "claude", "codex", "gemini", "opencode", "kilo", "qwen", "crush", "devin", "aider", "strix",
         ];
         for w in wanted {
             assert!(spec(w).is_some(), "{w}");
@@ -1164,7 +1163,13 @@ mod tests {
         let o = spec("devin").unwrap().oneshot.as_ref().unwrap();
         assert_eq!(o.delivery, Delivery::Stdin);
         assert_eq!(o.args, ["-p"]);
-        for banned in ["dangerous", "yolo", "bypass", "--permission-mode", "--respect-workspace-trust"] {
+        for banned in [
+            "dangerous",
+            "yolo",
+            "bypass",
+            "--permission-mode",
+            "--respect-workspace-trust",
+        ] {
             assert!(!o.args.contains(&banned), "{banned}");
         }
     }

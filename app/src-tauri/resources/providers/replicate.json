@@ -1,0 +1,23 @@
+{
+  "id": "replicate",
+  "name": "Replicate",
+  "icon": "replicate",
+  "protocol": "media",
+  "base_url": "https://api.replicate.com/v1",
+  "key_env": "REPLICATE_API_TOKEN",
+  "signup_url": "https://replicate.com/account/api-tokens",
+  "docs_url": "https://replicate.com/docs/reference/http",
+  "checked": "2026-12-19",
+  "free_tier": "unknown",
+  "free_tier_note": "Image and video models only (official models, owner/name), used by the agent's generate tools. Prices differ per model and the API does not report them, so LampCode shows them as unknown. Output files are downloaded from replicate.delivery with your token.",
+  "region": "US",
+  "tags": [],
+  "quirks": {
+    "ratelimit_headers": "none"
+  },
+  "media": {
+    "image": "replicate",
+    "video": "replicate",
+    "any_model": true
+  }
+}

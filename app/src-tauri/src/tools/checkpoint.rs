@@ -247,6 +247,25 @@ impl Checkpoints {
                 .await
                 .map_err(sql_err)?;
         }
+        // A path that did not exist before or after was not changed (a generate call snapshots
+        // every name its output could get; a failed write leaves nothing): drop it, and the
+        // checkpoint too when nothing is left in it.
+        let pool = self.db.pool();
+        sqlx::query(
+            "DELETE FROM checkpoint_files WHERE checkpoint_id = ? AND before_blob IS NULL AND after_blob IS NULL",
+        )
+        .bind(checkpoint_id)
+        .execute(pool)
+        .await
+        .map_err(sql_err)?;
+        sqlx::query(
+            "DELETE FROM checkpoints WHERE id = ? AND NOT EXISTS (SELECT 1 FROM checkpoint_files WHERE checkpoint_id = ?)",
+        )
+        .bind(checkpoint_id)
+        .bind(checkpoint_id)
+        .execute(pool)
+        .await
+        .map_err(sql_err)?;
         Ok(())
     }
 

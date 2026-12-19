@@ -38,7 +38,7 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
   const { sessions, projects, providers, defaultModel, setView, reloadSessions } = useAppData();
   const session = sessions.find((s) => s.id === sessionId);
   const project = projects.find((p) => p.id === (session?.projectId ?? projectId));
-  const { messages, streaming, busy, error, ception, approvals, live, workspaceTick, send, cancel, answer } = useChat(sessionId);
+  const { messages, streaming, busy, error, ception, approvals, live, workspaceTick, send, cancel, answer, shownSession } = useChat(sessionId);
   const [panelOpen, setPanelOpen] = useState(() => stored(PANEL_OPEN, "1") === "1");
   const [panelW, setPanelW] = useState(() => Math.min(MAX_W, Math.max(MIN_W, Number(stored(PANEL_WIDTH, "440")) || 440)));
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
@@ -178,7 +178,7 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
               <Fragment key={m.id}>
                 <Message message={m} />
                 {m.toolCalls.map((c) => (
-                  <ToolBlock key={c.id} call={c} result={results.get(c.id)} live={live[c.id]} />
+                  <ToolBlock key={c.id} call={c} result={results.get(c.id)} live={live[c.id]} sessionId={shownSession} canSave={!!project} />
                 ))}
               </Fragment>
             ))}

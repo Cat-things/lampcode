@@ -17,5 +17,30 @@
     "stream_usage": true,
     "ratelimit_headers": "openai",
     "images": "native"
+  },
+  "media": {
+    "image": "openai_images",
+    "models": [
+      {
+        "id": "gpt-image-2.6-flare",
+        "kind": "image",
+        "note": "priced per token, see the pricing page"
+      },
+      {
+        "id": "gpt-image-2.6-sunburst",
+        "kind": "image",
+        "note": "priced per token, see the pricing page"
+      },
+      {
+        "id": "gpt-image-2.5-flare",
+        "kind": "image",
+        "note": "priced per token, see the pricing page"
+      },
+      {
+        "id": "gpt-image-2.5-sunburst",
+        "kind": "image",
+        "note": "priced per token, see the pricing page"
+      }
+    ]
   }
 }

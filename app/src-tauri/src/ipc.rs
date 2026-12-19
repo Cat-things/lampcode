@@ -4,6 +4,7 @@
 
 use crate::agent::permissions::{ApprovalAnswer, Mode};
 use crate::agent::{AgentInput, Approvals, SessionEvent, TurnInput, record_refused, run_agent_turn, run_turn};
+use crate::media::{MediaKind, MediaSet, MediaStore};
 use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
 use crate::providers::add_server::{self, AddServerInput, AddedServer};
 use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
@@ -761,8 +762,16 @@ async fn project_pick<R: Runtime>(app: AppHandle<R>, db: State<'_, Db>) -> Resul
 
 #[tauri::command]
 #[specta::specta]
-async fn project_remove(db: State<'_, Db>, project_id: String) -> Result<(), String> {
-    db.remove_project(&project_id).await.map_err(ui_err)
+async fn project_remove(
+    db: State<'_, Db>,
+    media: State<'_, Arc<MediaStore>>,
+    project_id: String,
+) -> Result<(), String> {
+    db.remove_project(&project_id).await.map_err(ui_err)?;
+    // Its sessions went with it; so do their generated files.
+    let live: std::collections::HashSet<String> =
+        db.sessions().await.map_err(ui_err)?.into_iter().map(|s| s.id).collect();
+    media.retain(&live).map_err(ui_err)
 }
 
 #[tauri::command]
@@ -796,6 +805,7 @@ async fn session_delete(
     turns: State<'_, Turns>,
     agent: State<'_, AgentState>,
     cps: State<'_, Arc<Checkpoints>>,
+    media: State<'_, Arc<MediaStore>>,
     session_id: String,
 ) -> Result<(), String> {
     let running = turns.0.lock().unwrap().remove(&session_id);
@@ -806,7 +816,7 @@ async fn session_delete(
     db.delete_session(&session_id).await.map_err(ui_err)?;
     // The session's checkpoints went with it; drop the file copies only they referred to.
     let _ = cps.collect_garbage().await;
-    Ok(())
+    media.delete_session(&session_id).map_err(ui_err)
 }
 
 #[tauri::command]
@@ -888,6 +898,102 @@ fn chain_validate(hub: State<'_, Hub>, chain: Chain) -> Result<(), String> {
 
 // ---- chat ----
 
+/// The image and video models of every configured, enabled provider whose preset has a `media`
+/// block, for one agent turn. Catalog models count only when their output is images or video
+/// alone (chat models that can also draw are not served by the media endpoints).
+fn media_set(hub: &Hub, keys: &KeyStore, disabled: &[String], store: Arc<MediaStore>) -> Arc<MediaSet> {
+    let mut set = MediaSet::new(store, Default::default());
+    for v in hub
+        .views(keys, disabled)
+        .into_iter()
+        .filter(|v| v.configured && !v.disabled)
+    {
+        let Some(preset) = hub.preset(&v.id) else { continue };
+        let Some(spec) = preset.media.clone() else { continue };
+        let Ok(endpoint) = hub.endpoint(&v.id, keys) else {
+            continue;
+        };
+        let catalog: Vec<(String, MediaKind)> = hub
+            .catalog
+            .models(&preset)
+            .into_iter()
+            .filter_map(|m| {
+                let out = m.output_modalities?;
+                let has = |k: &str| out.iter().any(|o| o == k);
+                if has("text") {
+                    None
+                } else if has("video") {
+                    Some((m.id, MediaKind::Video))
+                } else if has("image") {
+                    Some((m.id, MediaKind::Image))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        set.add_provider(&v.id, &preset.name, spec, endpoint, &catalog);
+    }
+    Arc::new(set)
+}
+
+/// A generated file for the chat's viewer: base64 bytes and the format.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaBlob {
+    pub mime: String,
+    pub data: String,
+}
+
+/// Read a generated file. Bytes come from the local store only; nothing is loaded from the web.
+#[tauri::command]
+#[specta::specta]
+fn media_read(media: State<'_, Arc<MediaStore>>, session_id: String, file: String) -> Result<MediaBlob, String> {
+    use base64::Engine as _;
+    let (bytes, mime) = media.read(&session_id, &file)?;
+    Ok(MediaBlob {
+        mime: mime.into(),
+        data: base64::engine::general_purpose::STANDARD.encode(bytes),
+    })
+}
+
+/// Save a generated file into the session's project folder ("Save to project" in the viewer).
+/// Inside the project only, never over an existing file or one that looks like it holds secrets.
+#[tauri::command]
+#[specta::specta]
+async fn media_save(
+    db: State<'_, Db>,
+    media: State<'_, Arc<MediaStore>>,
+    session_id: String,
+    file: String,
+    path: String,
+) -> Result<String, String> {
+    let project = session_dir(&db, &session_id)
+        .await
+        .ok_or("This chat has no project folder to save into.")?;
+    let settings = db.settings().await.map_err(ui_err)?;
+    let guard = crate::security::guard::Guard::new(&project, &settings.deny_patterns)?;
+    let (bytes, _) = media.read(&session_id, &file)?;
+    let rel = path.trim();
+    if rel.is_empty() {
+        return Err("Enter a path in the project.".into());
+    }
+    let check = guard.check_path(std::path::Path::new(rel))?;
+    if !check.inside {
+        return Err("Files can only be saved inside the project folder.".into());
+    }
+    if check.secret.is_some() {
+        return Err(format!("{} looks like a secrets file.", check.display));
+    }
+    if check.path.exists() {
+        return Err(format!("{} already exists.", check.display));
+    }
+    if let Some(dir) = check.path.parent() {
+        std::fs::create_dir_all(dir).map_err(ui_err)?;
+    }
+    std::fs::write(&check.path, bytes).map_err(ui_err)?;
+    Ok(check.display)
+}
+
 /// The project folder of a session, where an agent CLI should work.
 async fn session_dir(db: &Db, session_id: &str) -> Option<std::path::PathBuf> {
     let project_id = db.session(session_id).await.ok().flatten()?.project_id?;
@@ -907,12 +1013,15 @@ async fn chat_send(
     keys: State<'_, KeyStore>,
     turns: State<'_, Turns>,
     agent: State<'_, AgentState>,
-    cps: State<'_, Arc<Checkpoints>>,
+    // Checkpoints and the media store, read from here: a command takes at most ten arguments.
+    app: AppHandle,
     session_id: String,
     model: ModelRef,
     text: String,
     on_event: Channel<SessionEvent>,
 ) -> Result<(), String> {
+    let cps = app.state::<Arc<Checkpoints>>();
+    let media = app.state::<Arc<MediaStore>>();
     if text.trim().is_empty() {
         return Err("The message is empty.".into());
     }
@@ -1004,6 +1113,12 @@ async fn chat_send(
                 shells: agent.shells(&session_id),
                 approvals: Arc::clone(&agent.approvals),
                 checkpoints: Arc::clone(&cps),
+                media: Some(media_set(
+                    &hub,
+                    &keys,
+                    &settings.disabled_providers,
+                    Arc::clone(&*media),
+                )),
             };
             let _ = run_agent_turn(input, &emit).await;
         }
@@ -1074,11 +1189,12 @@ async fn sessions_delete_all(
     turns: State<'_, Turns>,
     agent: State<'_, AgentState>,
     cps: State<'_, Arc<Checkpoints>>,
+    media: State<'_, Arc<MediaStore>>,
 ) -> Result<(), String> {
     stop_everything(&turns, &agent);
     db.delete_all_sessions().await.map_err(ui_err)?;
     let _ = cps.collect_garbage().await;
-    Ok(())
+    media.destroy().map_err(ui_err)
 }
 
 #[derive(Serialize)]
@@ -1154,11 +1270,7 @@ fn check_recap_png(png: &[u8]) -> Result<(), String> {
 /// Save the recap share card where the user picks. Returns the path, or `None` if cancelled.
 #[tauri::command]
 #[specta::specta]
-async fn recap_save_png<R: Runtime>(
-    app: AppHandle<R>,
-    png: Vec<u8>,
-    year: i32,
-) -> Result<Option<String>, String> {
+async fn recap_save_png<R: Runtime>(app: AppHandle<R>, png: Vec<u8>, year: i32) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     check_recap_png(&png)?;
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -1189,11 +1301,13 @@ async fn delete_everything(
     turns: State<'_, Turns>,
     agent: State<'_, AgentState>,
     cps: State<'_, Arc<Checkpoints>>,
+    media: State<'_, Arc<MediaStore>>,
 ) -> Result<(), String> {
     stop_everything(&turns, &agent);
     let key_result = keys.wipe(&hub.provider_ids());
     db.wipe_all().await.map_err(ui_err)?;
     cps.destroy().map_err(ui_err)?;
+    media.destroy().map_err(ui_err)?;
     hub.set_params(Default::default());
     hub.set_enabled_keyless(Default::default());
     hub.set_variants(Default::default());
@@ -1212,6 +1326,8 @@ fn chat_cancel(turns: State<'_, Turns>, session_id: String) {
 pub fn builder() -> Builder<Wry> {
     Builder::<Wry>::new().commands(collect_commands![
         app_info::<Wry>,
+        media_read,
+        media_save,
         workspace::checkpoints_list,
         workspace::checkpoint_undo,
         workspace::checkpoint_restore,

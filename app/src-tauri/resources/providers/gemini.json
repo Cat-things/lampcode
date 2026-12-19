@@ -18,5 +18,65 @@
   "quirks": {
     "ratelimit_headers": "none",
     "images": "native"
+  },
+  "media": {
+    "image": "gemini_interactions",
+    "video": "gemini_interactions",
+    "models": [
+      {
+        "id": "gemini-nano-banana-3",
+        "kind": "image",
+        "price": {
+          "usd": 0.0336,
+          "per": "image"
+        },
+        "note": "1K"
+      },
+      {
+        "id": "gemini-nano-banana-2.1",
+        "kind": "image",
+        "price": {
+          "usd": 0.0336,
+          "per": "image"
+        },
+        "note": "1K"
+      },
+      {
+        "id": "gemini-3.1-flash-lite-image",
+        "kind": "image",
+        "price": {
+          "usd": 0.0336,
+          "per": "image"
+        },
+        "note": "1K"
+      },
+      {
+        "id": "gemini-3.1-flash-image",
+        "kind": "image",
+        "price": {
+          "usd": 0.067,
+          "per": "image"
+        },
+        "note": "1K"
+      },
+      {
+        "id": "gemini-3-pro-image",
+        "kind": "image",
+        "price": {
+          "usd": 0.134,
+          "per": "image"
+        },
+        "note": "1K"
+      },
+      {
+        "id": "gemini-omni-1.2-flash",
+        "kind": "video",
+        "price": {
+          "usd": 0.07,
+          "per": "second"
+        },
+        "note": "720p, about; 3 to 15 seconds"
+      }
+    ]
   }
 }

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks } from "@tauri-apps/api/mocks";
@@ -121,7 +121,7 @@ describe("Agent chat", () => {
       emit({ type: "toolStarted", callId: "call_1", name: "edit_file" });
       emit({
         type: "toolResult",
-        message: msg("tool", "Edited a.txt (+1 -1).", { toolCallId: "call_1", tool: { name: "edit_file", isError: false, diff } }),
+        message: msg("tool", "Edited a.txt (+1 -1).", { toolCallId: "call_1", tool: { name: "edit_file", isError: false, diff, media: [] } }),
       });
       emit({ type: "started", messageId: "a2", model });
       emit({ type: "finished", stopReason: "stop", message: msg("assistant", "Renamed it.", { model }) });
@@ -197,11 +197,111 @@ describe("Agent chat", () => {
   });
 });
 
+describe("Generated media", () => {
+  const genCall = {
+    id: "call_g",
+    name: "generate_image",
+    arguments: JSON.stringify({ prompt: "a lamp logo", provider: "meta", model: "muse-image-2.0" }),
+  };
+  const media = {
+    file: "5f0c6d2e-1111-4222-8333-944455556666.png",
+    mime: "image/png",
+    kind: "image" as const,
+    providerId: "meta",
+    modelId: "muse-image-2.0",
+    savedTo: null,
+  };
+
+  it("shows model, prompt and cost on the card, then the image with Save to project", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:lamp");
+    URL.revokeObjectURL = vi.fn();
+    const saves: unknown[] = [];
+    const answers: unknown[] = [];
+    let emit: (e: SessionEvent) => void = () => {};
+    mockSettings({ lastModel: model }, (cmd, args) => {
+      if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], ageLocked: false };
+      if (cmd === "projects_list") return [{ id: "p1", path: "/code/app", name: "app" }];
+      if (cmd === "sessions_list") return [];
+      if (cmd === "session_create") return { id: "s1", projectId: "p1", title: "", updatedAt: 1, model: args.model, mode: "ask" };
+      if (cmd === "media_read") return { mime: "image/png", data: btoa("\x89PNG\r\n\x1a\n") };
+      if (cmd === "media_save") {
+        saves.push(args);
+        return "assets/logo.png";
+      }
+      if (cmd === "approval_respond") {
+        answers.push(args.answer);
+        emit({ type: "approvalResolved", id: "ap-g" });
+        emit({
+          type: "toolResult",
+          message: msg("tool", "Generated 1 image.", { toolCallId: "call_g", tool: { name: "generate_image", isError: false, diff: null, media: [media] } }),
+        });
+        emit({ type: "finished", stopReason: "stop", message: msg("assistant", "Here it is.", { model }) });
+        return true;
+      }
+      if (cmd === "chat_send") {
+        const ch = args.onEvent as Emitter;
+        emit = (e) => ch.onmessage(e);
+        emit({ type: "userSaved", message: msg("user", "make a logo") });
+        emit({ type: "stepSaved", message: msg("assistant", "", { toolCalls: [genCall], model }) });
+        emit({
+          type: "approvalRequested",
+          request: editApproval({
+            id: "ap-g",
+            callId: "call_g",
+            tool: "generate_image",
+            kind: {
+              kind: "generate",
+              media: "image",
+              provider: "Meta",
+              providerId: "meta",
+              model: "muse-image-2.0",
+              prompt: "a lamp logo",
+              count: 1,
+              duration: null,
+              estimate: 0.01,
+              saveAs: null,
+            },
+            always: { kind: "generate", provider: "meta", model: "muse-image-2.0" },
+          }),
+        });
+        return new Promise(() => {});
+      }
+      return undefined;
+    });
+    render(
+      <SettingsProvider>
+        <AppDataProvider lastModel={model}>
+          <Chat sessionId={null} projectId="p1" />
+        </AppDataProvider>
+      </SettingsProvider>,
+    );
+    await send("make a logo");
+    const card = await screen.findByRole("group", { name: "Approval needed" });
+    expect(within(card).getByRole("heading", { name: "Generate an image with Meta?" })).toBeTruthy();
+    expect(within(card).getByText("a lamp logo")).toBeTruthy();
+    expect(within(card).getByText("about $0.01 at the listed price")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Always allow muse-image-2.0 in this chat" })).toBeTruthy();
+    await userEvent.click(within(card).getByRole("button", { name: "Allow once" }));
+    expect(answers).toEqual([{ kind: "allowOnce" }]);
+
+    const img = await screen.findByRole("img", { name: "Image from muse-image-2.0" });
+    expect(img.getAttribute("src")).toBe("blob:lamp");
+    await userEvent.click(screen.getByRole("button", { name: "Save to project" }));
+    const field = screen.getByLabelText("Save to project as");
+    await userEvent.clear(field);
+    await userEvent.type(field, "assets/logo.png");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("assets/logo.png")).toBeTruthy();
+    expect(saves).toEqual([{ sessionId: "s1", file: media.file, path: "assets/logo.png" }]);
+  });
+});
+
 describe("toolSummary", () => {
   it("picks the useful argument per tool", () => {
     expect(toolSummary("shell", '{"command":"cargo test"}')).toBe("cargo test");
     expect(toolSummary("grep", '{"pattern":"fn main","path":"src"}')).toBe("fn main in src");
     expect(toolSummary("read_file", '{"path":"a.rs"}')).toBe("a.rs");
     expect(toolSummary("read_file", "{not json")).toBe("{not json");
+    expect(toolSummary("generate_image", '{"model":"muse-image-2.0","prompt":"a lamp"}')).toBe("muse-image-2.0: a lamp");
   });
 });

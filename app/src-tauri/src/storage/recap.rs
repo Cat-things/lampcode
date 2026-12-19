@@ -148,7 +148,8 @@ impl Db {
         let row = sqlx::query(
             "SELECT COALESCE(SUM(input_tokens), 0) AS tin, COALESCE(SUM(output_tokens), 0) AS tout,
                     COALESCE(SUM(cost_usd), 0.0) AS cost,
-                    COALESCE(SUM(cost_usd <= 0), 0) AS free, COALESCE(SUM(cost_usd > 0), 0) AS paid,
+                    COALESCE(SUM(kind = 'text' AND cost_usd <= 0), 0) AS free,
+                    COALESCE(SUM(kind = 'text' AND cost_usd > 0), 0) AS paid,
                     COUNT(DISTINCT provider_id) AS providers
              FROM spend WHERE at >= ? AND at < ?",
         )
@@ -165,7 +166,7 @@ impl Db {
         r.providers_used = row.get::<i64, _>("providers") as u32;
 
         r.top_models = sqlx::query(
-            "SELECT provider_id, model_id, COUNT(*) AS turns FROM spend WHERE at >= ? AND at < ?
+            "SELECT provider_id, model_id, COUNT(*) AS turns FROM spend WHERE at >= ? AND at < ? AND kind = 'text'
              GROUP BY provider_id, model_id ORDER BY turns DESC, provider_id, model_id LIMIT 3",
         )
         .bind(from)
@@ -209,13 +210,14 @@ impl Db {
         .map_err(db_err)?;
         r.files_changed = row.get::<i64, _>("files") as u32;
 
-        let undos: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM checkpoints WHERE undone = 1 AND created_at >= ? AND created_at < ?")
-                .bind(from)
-                .bind(to)
-                .fetch_one(pool)
-                .await
-                .map_err(db_err)?;
+        let undos: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM checkpoints WHERE undone = 1 AND created_at >= ? AND created_at < ?",
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_one(pool)
+        .await
+        .map_err(db_err)?;
         r.undos = undos as u32;
 
         let commands: i64 = sqlx::query_scalar(
@@ -239,7 +241,11 @@ mod tests {
 
     /// Unix millis for a local date and time.
     fn at(y: i32, m: u32, d: u32, h: u32) -> i64 {
-        Local.with_ymd_and_hms(y, m, d, h, 0, 0).earliest().unwrap().timestamp_millis()
+        Local
+            .with_ymd_and_hms(y, m, d, h, 0, 0)
+            .earliest()
+            .unwrap()
+            .timestamp_millis()
     }
 
     async fn project(db: &Db, id: &str, name: &str) {
@@ -271,16 +277,18 @@ mod tests {
             Some(t) => serde_json::json!({"tool": {"name": t, "isError": false}}),
             None => serde_json::json!({}),
         };
-        sqlx::query("INSERT INTO messages (id, session_id, seq, role, content_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-            .bind(format!("{session}-{seq}"))
-            .bind(session)
-            .bind(seq)
-            .bind(role)
-            .bind(json.to_string())
-            .bind(created_at)
-            .execute(db.pool())
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO messages (id, session_id, seq, role, content_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(format!("{session}-{seq}"))
+        .bind(session)
+        .bind(seq)
+        .bind(role)
+        .bind(json.to_string())
+        .bind(created_at)
+        .execute(db.pool())
+        .await
+        .unwrap();
     }
 
     async fn spend(db: &Db, provider: &str, model: &str, tin: i64, tout: i64, cost: f64, at: i64) {
@@ -299,14 +307,16 @@ mod tests {
     }
 
     async fn checkpoint(db: &Db, id: &str, session: &str, undone: bool, files: &[&str], created_at: i64) {
-        sqlx::query("INSERT INTO checkpoints (id, session_id, turn_id, label, created_at, undone) VALUES (?, ?, 't', '', ?, ?)")
-            .bind(id)
-            .bind(session)
-            .bind(created_at)
-            .bind(undone as i64)
-            .execute(db.pool())
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO checkpoints (id, session_id, turn_id, label, created_at, undone) VALUES (?, ?, 't', '', ?, ?)",
+        )
+        .bind(id)
+        .bind(session)
+        .bind(created_at)
+        .bind(undone as i64)
+        .execute(db.pool())
+        .await
+        .unwrap();
         for f in files {
             sqlx::query("INSERT INTO checkpoint_files (checkpoint_id, path) VALUES (?, ?)")
                 .bind(id)
@@ -391,12 +401,26 @@ mod tests {
         assert_eq!(
             r.top_models,
             vec![
-                RecapModel { provider_id: "groq".into(), model_id: "llama".into(), turns: 2 },
-                RecapModel { provider_id: "openrouter".into(), model_id: "big".into(), turns: 1 },
+                RecapModel {
+                    provider_id: "groq".into(),
+                    model_id: "llama".into(),
+                    turns: 2
+                },
+                RecapModel {
+                    provider_id: "openrouter".into(),
+                    model_id: "big".into(),
+                    turns: 1
+                },
             ]
         );
         assert_eq!(r.providers_used, 2);
-        assert_eq!(r.top_project, Some(RecapProject { name: "lampcode".into(), chats: 2 }));
+        assert_eq!(
+            r.top_project,
+            Some(RecapProject {
+                name: "lampcode".into(),
+                chats: 2
+            })
+        );
         assert_eq!(r.files_changed, 3);
         assert_eq!(r.commands_run, 2);
         assert_eq!(r.undos, 1);

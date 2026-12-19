@@ -395,6 +395,31 @@
     }
   },
   {
+    "id": "fal",
+    "name": "fal",
+    "icon": "fal",
+    "protocol": "media",
+    "base_url": "https://queue.fal.run",
+    "key_env": "FAL_KEY",
+    "signup_url": "https://fal.ai/dashboard/keys",
+    "docs_url": "https://fal.ai/docs/model-apis/model-endpoints/queue",
+    "checked": "2026-12-19",
+    "free_tier": "unknown",
+    "free_tier_note": "Image and video models only, used by the agent's generate tools. Prices differ per model and are not listed by the queue API, so LampCode shows them as unknown. Output files are downloaded from fal.media.",
+    "region": "US",
+    "tags": [],
+    "quirks": {
+      "auth_header": "Authorization",
+      "auth_prefix": "Key ",
+      "ratelimit_headers": "none"
+    },
+    "media": {
+      "image": "fal_queue",
+      "video": "fal_queue",
+      "any_model": true
+    }
+  },
+  {
     "id": "featherless",
     "name": "Featherless",
     "icon": "featherless",
@@ -459,6 +484,66 @@
     "quirks": {
       "ratelimit_headers": "none",
       "images": "native"
+    },
+    "media": {
+      "image": "gemini_interactions",
+      "video": "gemini_interactions",
+      "models": [
+        {
+          "id": "gemini-nano-banana-3",
+          "kind": "image",
+          "price": {
+            "usd": 0.0336,
+            "per": "image"
+          },
+          "note": "1K"
+        },
+        {
+          "id": "gemini-nano-banana-2.1",
+          "kind": "image",
+          "price": {
+            "usd": 0.0336,
+            "per": "image"
+          },
+          "note": "1K"
+        },
+        {
+          "id": "gemini-3.1-flash-lite-image",
+          "kind": "image",
+          "price": {
+            "usd": 0.0336,
+            "per": "image"
+          },
+          "note": "1K"
+        },
+        {
+          "id": "gemini-3.1-flash-image",
+          "kind": "image",
+          "price": {
+            "usd": 0.067,
+            "per": "image"
+          },
+          "note": "1K"
+        },
+        {
+          "id": "gemini-3-pro-image",
+          "kind": "image",
+          "price": {
+            "usd": 0.134,
+            "per": "image"
+          },
+          "note": "1K"
+        },
+        {
+          "id": "gemini-omni-1.2-flash",
+          "kind": "video",
+          "price": {
+            "usd": 0.07,
+            "per": "second"
+          },
+          "note": "720p, about; 3 to 15 seconds"
+        }
+      ]
     }
   },
   {
@@ -835,6 +920,29 @@
     "catalog_id": "meta",
     "quirks": {
       "ratelimit_headers": "none"
+    },
+    "media": {
+      "image": "openai_images",
+      "video": "meta_videos",
+      "models": [
+        {
+          "id": "muse-image-2.0",
+          "kind": "image",
+          "price": {
+            "usd": 0.01,
+            "per": "image"
+          }
+        },
+        {
+          "id": "muse-video-2.0",
+          "kind": "video",
+          "price": {
+            "usd": 0.08,
+            "per": "second"
+          },
+          "note": "720p, 4 to 30 seconds"
+        }
+      ]
     }
   },
   {
@@ -1076,6 +1184,31 @@
       "stream_usage": true,
       "ratelimit_headers": "openai",
       "images": "native"
+    },
+    "media": {
+      "image": "openai_images",
+      "models": [
+        {
+          "id": "gpt-image-2.6-flare",
+          "kind": "image",
+          "note": "priced per token, see the pricing page"
+        },
+        {
+          "id": "gpt-image-2.6-sunburst",
+          "kind": "image",
+          "note": "priced per token, see the pricing page"
+        },
+        {
+          "id": "gpt-image-2.5-flare",
+          "kind": "image",
+          "note": "priced per token, see the pricing page"
+        },
+        {
+          "id": "gpt-image-2.5-sunburst",
+          "kind": "image",
+          "note": "priced per token, see the pricing page"
+        }
+      ]
     }
   },
   {
@@ -1134,6 +1267,11 @@
         "free_suffix": ":free",
         "vendor_prefix": true
       }
+    },
+    "media": {
+      "image": "openrouter_images",
+      "video": "openrouter_videos",
+      "any_model": true
     }
   },
   {
@@ -1280,6 +1418,29 @@
     "tags": [],
     "quirks": {
       "ratelimit_headers": "none"
+    }
+  },
+  {
+    "id": "replicate",
+    "name": "Replicate",
+    "icon": "replicate",
+    "protocol": "media",
+    "base_url": "https://api.replicate.com/v1",
+    "key_env": "REPLICATE_API_TOKEN",
+    "signup_url": "https://replicate.com/account/api-tokens",
+    "docs_url": "https://replicate.com/docs/reference/http",
+    "checked": "2026-12-19",
+    "free_tier": "unknown",
+    "free_tier_note": "Image and video models only (official models, owner/name), used by the agent's generate tools. Prices differ per model and the API does not report them, so LampCode shows them as unknown. Output files are downloaded from replicate.delivery with your token.",
+    "region": "US",
+    "tags": [],
+    "quirks": {
+      "ratelimit_headers": "none"
+    },
+    "media": {
+      "image": "replicate",
+      "video": "replicate",
+      "any_model": true
     }
   },
   {

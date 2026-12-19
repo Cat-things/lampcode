@@ -220,6 +220,7 @@ fn build_flavored(input: &AddServerInput, flavor: &Flavor) -> Result<(Preset, St
         catalog_id: None,
         quirks: Default::default(),
         params: vec![],
+        media: None,
     };
     Ok((preset, host))
 }

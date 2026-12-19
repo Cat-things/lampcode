@@ -9,6 +9,13 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	/**  Read a generated file. Bytes come from the local store only; nothing is loaded from the web. */
+	mediaRead: (sessionId: string, file: string, options?: InvokeOptions) => __TAURI_INVOKE<MediaBlob>("media_read", { sessionId, file }, options),
+	/**
+	 *  Save a generated file into the session's project folder ("Save to project" in the viewer).
+	 *  Inside the project only, never over an existing file or one that looks like it holds secrets.
+	 */
+	mediaSave: (sessionId: string, file: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("media_save", { sessionId, file, path }, options),
 	checkpointsList: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<CheckpointInfo[]>("checkpoints_list", { sessionId }, options),
 	/**  `/undo`: put back the files the agent's last turn changed. */
 	checkpointUndo: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<RestoreReport>("checkpoint_undo", { sessionId }, options),
@@ -252,7 +259,9 @@ export type AllowRule =
 /**  Commands equal to `prefix`, or `prefix` followed by plain arguments. */
 { kind: "command"; prefix: string } | 
 /**  One file (project-relative display path, or absolute outside the project). */
-{ kind: "file"; path: string };
+{ kind: "file"; path: string } | 
+/**  Generations with one media model, at its usual price. */
+{ kind: "generate"; provider: string; model: string };
 
 export type AllowedHost = {
 	host: string,
@@ -273,13 +282,21 @@ export type ApprovalKind_Deserialize = { kind: "command"; command: string; cwd: 
 /**  Reading files outside the project. */
 { kind: "read"; paths: string[] } | 
 /**  A file that looks like it holds secrets would be read (and sent to the provider) or changed. */
-{ kind: "secret"; path: string; pattern: string; edit: boolean };
+{ kind: "secret"; path: string; pattern: string; edit: boolean } | 
+/**  A paid image or video generation. */
+{ kind: "generate"; media: MediaKind; provider: string; providerId: string; model: string; prompt: string; count: number; duration?: number | null; 
+/**  USD at the listed price; `None` when the provider publishes none. */
+estimate?: number | null; saveAs?: string | null };
 
 export type ApprovalKind_Serialize = { kind: "command"; command: string; cwd: string } | { kind: "edit"; path: string; diff: FileDiff | null } | 
 /**  Reading files outside the project. */
 { kind: "read"; paths: string[] } | 
 /**  A file that looks like it holds secrets would be read (and sent to the provider) or changed. */
-{ kind: "secret"; path: string; pattern: string; edit: boolean };
+{ kind: "secret"; path: string; pattern: string; edit: boolean } | 
+/**  A paid image or video generation. */
+{ kind: "generate"; media: MediaKind; provider: string; providerId: string; model: string; prompt: string; count: number; duration: number | null; 
+/**  USD at the listed price; `None` when the provider publishes none. */
+estimate: number | null; saveAs: string | null };
 
 /**  What the approval card shows. Filled in by the loop with the call id and provider name. */
 export type ApprovalReq = ApprovalReq_Serialize | ApprovalReq_Deserialize;
@@ -542,6 +559,41 @@ export type KeychainSelfTest = {
 	message: string,
 };
 
+/**  A generated file for the chat's viewer: base64 bytes and the format. */
+export type MediaBlob = {
+	mime: string,
+	data: string,
+};
+
+/**  A generated file, as the transcript keeps it. */
+export type MediaItem = MediaItem_Serialize | MediaItem_Deserialize;
+
+/**  A generated file, as the transcript keeps it. */
+export type MediaItem_Deserialize = {
+	/**  File name in the session's media folder (`<uuid>.<ext>`). */
+	file: string,
+	mime: string,
+	kind: MediaKind,
+	providerId: string,
+	modelId: string,
+	/**  Project path it was also saved to. */
+	savedTo?: string | null,
+};
+
+/**  A generated file, as the transcript keeps it. */
+export type MediaItem_Serialize = {
+	/**  File name in the session's media folder (`<uuid>.<ext>`). */
+	file: string,
+	mime: string,
+	kind: MediaKind,
+	providerId: string,
+	modelId: string,
+	/**  Project path it was also saved to. */
+	savedTo: string | null,
+};
+
+export type MediaKind = "image" | "video";
+
 export type Mode = 
 /**  Every edit and every command asks. */
 "ask" | 
@@ -697,7 +749,12 @@ export type Project = {
 	name: string,
 };
 
-export type Protocol = "openai_chat" | "anthropic" | "ollama" | "openai_responses" | "gemini" | "vertex" | "bedrock" | "azure" | "cohere" | "cloudflare";
+export type Protocol = "openai_chat" | "anthropic" | "ollama" | "openai_responses" | "gemini" | "vertex" | "bedrock" | "azure" | "cohere" | "cloudflare" | 
+/**
+ *  Generates images or video only (fal, Replicate). Never offered for chat; used through
+ *  the agent's generate tools, per the preset's `media` block.
+ */
+"media";
 
 export type ProviderView = ProviderView_Serialize | ProviderView_Deserialize;
 
@@ -1215,6 +1272,8 @@ export type ToolMeta_Deserialize = {
 	name: string,
 	isError: boolean,
 	diff?: FileDiff | null,
+	/**  Images or videos the call generated. */
+	media?: MediaItem_Deserialize[],
 };
 
 /**  What the transcript shows for a tool result besides its text. */
@@ -1222,6 +1281,8 @@ export type ToolMeta_Serialize = {
 	name: string,
 	isError: boolean,
 	diff: FileDiff | null,
+	/**  Images or videos the call generated. */
+	media: MediaItem_Serialize[],
 };
 
 /**  Answer to the one-time first-launch question about update checks. */

@@ -9,6 +9,7 @@ pub mod cohere;
 pub mod eventstream;
 pub mod gemini;
 mod google;
+pub mod media_only;
 pub mod ollama;
 pub mod openai_chat;
 pub mod openai_responses;
@@ -113,6 +114,7 @@ pub fn build(endpoint: Endpoint) -> Result<Box<dyn Provider>, ProviderError> {
         Protocol::Azure => Box::new(azure::Azure::new(endpoint)?),
         Protocol::OpenaiResponses => Box::new(openai_responses::OpenAiResponses(endpoint)),
         Protocol::Cohere => Box::new(cohere::Cohere(endpoint)),
+        Protocol::Media => Box::new(media_only::MediaOnly(endpoint)),
     })
 }
 
@@ -239,7 +241,8 @@ mod tests {
             "t.json",
             &format!(
                 r#"{{"id":"t","name":"T","icon":"x","protocol":"{protocol}","base_url":"https://api.example.com/v1",
-                "docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US"}}"#
+                "docs_url":"https://example.com","checked":"2026-11-20","free_tier":"none","region":"US",
+                "media":{{"image":"fal_queue"}}}}"#
             ),
         )
         .unwrap();
@@ -280,6 +283,7 @@ mod tests {
             Azure,
             Cohere,
             Cloudflare,
+            Media,
         ] {
             let name = serde_json::to_value(p).unwrap();
             let mut ep = endpoint(name.as_str().unwrap());

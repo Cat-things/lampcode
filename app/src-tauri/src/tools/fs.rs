@@ -243,6 +243,8 @@ impl Tool for WriteFile {
             let d = diff(&c.display, old.as_deref().unwrap_or(""), &a.content, old.is_none());
             let verb = if old.is_none() { "Created" } else { "Rewrote" };
             Ok(ToolOutput {
+                media: Vec::new(),
+                spend: None,
                 content: format!("{verb} {} ({} bytes).", c.display, a.content.len()),
                 is_error: false,
                 diff: Some(d),
@@ -357,6 +359,8 @@ impl Tool for EditFile {
             write(&c.path, &new)?;
             let d = diff(&c.display, &old, &new, false);
             Ok(ToolOutput {
+                media: Vec::new(),
+                spend: None,
                 content: format!("Edited {} (+{} -{}).", c.display, d.added, d.removed),
                 is_error: false,
                 diff: Some(d),
@@ -426,6 +430,8 @@ impl Tool for MultiEdit {
             write(&c.path, &new)?;
             let d = diff(&c.display, &old, &new, false);
             Ok(ToolOutput {
+                media: Vec::new(),
+                spend: None,
                 content: format!(
                     "Applied {} edits to {} (+{} -{}).",
                     a.edits.len(),
@@ -521,6 +527,7 @@ pub(crate) mod tests {
             shells: Arc::new(Shells::default()),
             env: Arc::new(std::env::vars().collect()),
             on_output: Arc::new(|_| {}),
+            session_id: "5f0c6d2e-1111-4222-8333-944455556666".into(),
         }
     }
 

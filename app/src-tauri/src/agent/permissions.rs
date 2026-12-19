@@ -35,6 +35,8 @@ pub enum AllowRule {
     Command { prefix: String },
     /// One file (project-relative display path, or absolute outside the project).
     File { path: String },
+    /// Generations with one media model, at its usual price.
+    Generate { provider: String, model: String },
 }
 
 pub struct Rules<'a> {
@@ -62,6 +64,19 @@ pub enum ApprovalKind {
         path: String,
         pattern: String,
         edit: bool,
+    },
+    /// A paid image or video generation.
+    Generate {
+        media: crate::media::MediaKind,
+        provider: String,
+        provider_id: String,
+        model: String,
+        prompt: String,
+        count: u32,
+        duration: Option<u32>,
+        /// USD at the listed price; `None` when the provider publishes none.
+        estimate: Option<f64>,
+        save_as: Option<String>,
     },
 }
 
@@ -117,7 +132,7 @@ pub fn command_allowed(cmd: &str, allow: &[AllowRule]) -> bool {
                     .strip_prefix(prefix.as_str())
                     .is_some_and(|rest| rest.starts_with(' '))
         }
-        AllowRule::File { .. } => false,
+        AllowRule::File { .. } | AllowRule::Generate { .. } => false,
     })
 }
 
@@ -161,9 +176,56 @@ fn ask(kind: ApprovalKind, danger: Option<String>, always: Option<AllowRule>) ->
 
 pub const PLAN_DENIED: &str = "Plan mode is read-only. Describe the change in your plan instead of making it.";
 
+fn generate_allowed(g: &crate::tools::media::GenerateEffect, allow: &[AllowRule]) -> bool {
+    allow.iter().any(
+        |r| matches!(r, AllowRule::Generate { provider, model } if *provider == g.provider_id && *model == g.model),
+    )
+}
+
+/// Generations cost money, so they ask in every mode, Yolo included, unless the user chose
+/// "Always allow" for that model in this chat. Saving is limited to the project, never over a
+/// secrets file.
+fn decide_generate(mode: Mode, g: &crate::tools::media::GenerateEffect, rules: &Rules) -> Decision {
+    if mode == Mode::Plan {
+        return Decision::Deny(PLAN_DENIED.into());
+    }
+    if g.save.iter().any(|p| !p.inside) {
+        return Decision::Deny("Generated files can only be saved inside the project folder.".into());
+    }
+    if let Some(p) = g.save.iter().find(|p| p.secret.is_some()) {
+        return Decision::Deny(format!(
+            "{} looks like a secrets file; save the {} elsewhere.",
+            p.display,
+            g.kind.noun()
+        ));
+    }
+    if generate_allowed(g, rules.allow) {
+        return Decision::Run;
+    }
+    ask(
+        ApprovalKind::Generate {
+            media: g.kind,
+            provider: g.provider_name.clone(),
+            provider_id: g.provider_id.clone(),
+            model: g.model.clone(),
+            prompt: g.prompt.clone(),
+            count: g.count,
+            duration: g.duration,
+            estimate: g.estimate,
+            save_as: g.save_display.clone(),
+        },
+        None,
+        Some(AllowRule::Generate {
+            provider: g.provider_id.clone(),
+            model: g.model.clone(),
+        }),
+    )
+}
+
 pub fn decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision {
     match effect {
         Effect::None => Decision::Run,
+        Effect::Generate(g) => decide_generate(mode, g, rules),
         Effect::Read(paths) => {
             if let Some(p) = paths.iter().find(|p| p.secret.is_some()) {
                 return ask(
@@ -432,5 +494,69 @@ mod tests {
             &rules,
         );
         assert_eq!(short(&d), D::AskDanger, "commands outside the project ask even in Auto");
+    }
+
+    fn generate(save: Vec<PathCheck>) -> Effect {
+        Effect::Generate(Box::new(crate::tools::media::GenerateEffect {
+            kind: crate::media::MediaKind::Image,
+            provider_id: "meta".into(),
+            provider_name: "Meta".into(),
+            model: "muse-image-2.0".into(),
+            prompt: "a lamp".into(),
+            count: 1,
+            duration: None,
+            estimate: Some(0.01),
+            save_display: save.first().map(|p| p.display.clone()),
+            save,
+        }))
+    }
+
+    #[test]
+    fn generations_ask_in_every_mode_but_plan_which_denies() {
+        let danger = DangerList::defaults();
+        let rules = Rules { danger, allow: &[] };
+        for (mode, want) in [
+            (Mode::Ask, D::Ask),
+            (Mode::AcceptEdits, D::Ask),
+            (Mode::Auto, D::Ask),
+            (Mode::Yolo, D::Ask),
+            (Mode::Plan, D::Deny),
+        ] {
+            assert_eq!(short(&decide(mode, &generate(vec![]), &rules)), want, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn always_allow_covers_that_model_only() {
+        let danger = DangerList::defaults();
+        let allow = [AllowRule::Generate {
+            provider: "meta".into(),
+            model: "muse-image-2.0".into(),
+        }];
+        let rules = Rules { danger, allow: &allow };
+        assert_eq!(decide(Mode::Ask, &generate(vec![]), &rules), Decision::Run);
+        let other = [AllowRule::Generate {
+            provider: "meta".into(),
+            model: "muse-video-2.0".into(),
+        }];
+        let rules = Rules { danger, allow: &other };
+        assert_eq!(short(&decide(Mode::Ask, &generate(vec![]), &rules)), D::Ask);
+        // The card offers exactly that rule.
+        let Decision::Ask(req) = decide(Mode::Ask, &generate(vec![]), &Rules { danger, allow: &[] }) else {
+            panic!("asks")
+        };
+        assert_eq!(req.always, Some(allow[0].clone()));
+    }
+
+    #[test]
+    fn saving_a_generation_outside_the_project_or_over_a_secret_is_denied() {
+        let danger = DangerList::defaults();
+        let rules = Rules { danger, allow: &[] };
+        let outside = generate(vec![path("/tmp/x.png", false, false)]);
+        assert_eq!(short(&decide(Mode::Yolo, &outside, &rules)), D::Deny);
+        let secret = generate(vec![path(".env.png", true, true)]);
+        assert_eq!(short(&decide(Mode::Yolo, &secret, &rules)), D::Deny);
+        let fine = generate(vec![path("assets/x.png", true, false)]);
+        assert_eq!(short(&decide(Mode::Ask, &fine, &rules)), D::Ask);
     }
 }

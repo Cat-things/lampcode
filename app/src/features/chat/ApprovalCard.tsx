@@ -3,7 +3,20 @@ import type { AllowRule, ApprovalAnswer, ApprovalReq_Serialize as ApprovalReq } 
 import { DiffCard } from "./DiffCard";
 
 function alwaysLabel(rule: AllowRule): string {
-  return rule.kind === "command" ? `Always allow \`${rule.prefix}\`` : `Always allow for ${rule.path}`;
+  switch (rule.kind) {
+    case "command":
+      return `Always allow \`${rule.prefix}\``;
+    case "file":
+      return `Always allow for ${rule.path}`;
+    case "generate":
+      return `Always allow ${rule.model} in this chat`;
+  }
+}
+
+/** A dollar amount: cents for larger sums, more digits for fractions of a cent. */
+export function usd(n: number): string {
+  if (n >= 0.1) return `$${n.toFixed(2)}`;
+  return `$${Number(n.toFixed(4))}`;
 }
 
 function Title({ req }: { req: ApprovalReq }) {
@@ -25,7 +38,19 @@ function Title({ req }: { req: ApprovalReq }) {
           <span className="font-mono">{k.path}</span> looks like it contains secrets
         </>
       );
+    case "generate":
+      return (
+        <>
+          Generate {k.media === "video" ? "a video" : k.count > 1 ? `${k.count} images` : "an image"} with {k.provider}?
+        </>
+      );
   }
+}
+
+function costText(k: Extract<ApprovalReq["kind"], { kind: "generate" }>): string {
+  if (k.estimate != null) return `about ${usd(k.estimate)} at the listed price`;
+  if (k.media === "video" && !k.duration) return "unknown: no length was given, so it can't be estimated";
+  return `unknown: ${k.provider} lists no price for this model`;
 }
 
 /** Approval card: the real command or diff, the folder, and the four answers. */
@@ -71,6 +96,30 @@ export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a
             ? "The agent wants to change it."
             : `If you allow this, its contents will be sent to ${req.provider}.`}
         </p>
+      )}
+      {k.kind === "generate" && (
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+          <dt className="text-ink-muted">Model</dt>
+          <dd className="font-mono text-[13px]">{k.model}</dd>
+          <dt className="text-ink-muted">Prompt</dt>
+          <dd>
+            <pre className="max-h-40 overflow-auto rounded-md bg-surface-3 px-2 py-1 font-sans text-[13px] whitespace-pre-wrap">{k.prompt}</pre>
+          </dd>
+          {k.media === "video" && (
+            <>
+              <dt className="text-ink-muted">Length</dt>
+              <dd>{k.duration ? `${k.duration} seconds` : "model default"}</dd>
+            </>
+          )}
+          <dt className="text-ink-muted">Cost</dt>
+          <dd className={k.estimate == null ? "text-ink-muted italic" : "font-medium"}>{costText(k)}</dd>
+          {k.saveAs && (
+            <>
+              <dt className="text-ink-muted">Save to</dt>
+              <dd className="font-mono text-[13px]">{k.saveAs}</dd>
+            </>
+          )}
+        </dl>
       )}
       <p className="mt-1 text-xs text-ink-faint">
         Requested by <span className="font-mono">{req.tool}</span>
