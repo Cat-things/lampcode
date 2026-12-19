@@ -11,7 +11,7 @@
     "name": { "type": "string" },
     "icon": { "type": "string", "description": "Icon id from the app's icon set, never a URL." },
     "protocol": {
-      "enum": ["openai_chat", "anthropic", "ollama", "openai_responses", "gemini", "vertex", "bedrock", "azure", "cohere", "cloudflare"]
+      "enum": ["openai_chat", "anthropic", "ollama", "openai_responses", "gemini", "vertex", "bedrock", "azure", "cohere", "cloudflare", "media"]
     },
     "base_url": { "type": "string", "description": "https, or http for localhost only. May contain {param} placeholders declared in params." },
     "key_env": { "type": ["string", "null"], "description": "Env var that overrides a saved key." },
@@ -95,6 +95,39 @@
           "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
           "label": { "type": "string" },
           "required": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "media": {
+      "description": "Image and video generation through the agent's generate tools. Required for protocol media.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "image": { "enum": ["openai_images", "openrouter_images", "openrouter_videos", "meta_videos", "gemini_interactions", "fal_queue", "replicate", null] },
+        "video": { "enum": ["openai_images", "openrouter_images", "openrouter_videos", "meta_videos", "gemini_interactions", "fal_queue", "replicate", null] },
+        "any_model": { "type": "boolean", "default": false, "description": "The agent may name model ids not listed here (price unknown)." },
+        "models": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind"],
+            "properties": {
+              "id": { "type": "string" },
+              "kind": { "enum": ["image", "video"] },
+              "price": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "required": ["usd", "per"],
+                "properties": {
+                  "usd": { "type": "number", "minimum": 0 },
+                  "per": { "enum": ["image", "second"] }
+                }
+              },
+              "note": { "type": ["string", "null"] }
+            }
+          }
         }
       }
     }

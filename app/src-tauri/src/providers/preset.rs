@@ -20,6 +20,9 @@ pub enum Protocol {
     Azure,
     Cohere,
     Cloudflare,
+    /// Generates images or video only (fal, Replicate). Never offered for chat; used through
+    /// the agent's generate tools, per the preset's `media` block.
+    Media,
 }
 
 /// A non-secret value the user supplies for a `{placeholder}` in `base_url`
@@ -104,6 +107,9 @@ pub struct Preset {
     /// Non-secret values substituted into `{id}` placeholders of `base_url`.
     #[serde(default)]
     pub params: Vec<ParamSpec>,
+    /// Image and video generation, when the provider offers it.
+    #[serde(default)]
+    pub media: Option<crate::media::MediaSpec>,
 }
 
 /// A valid header name that a pack may set: not one that controls framing, routing or cookies.
@@ -238,6 +244,28 @@ impl Preset {
         }
         if !self.docs_url.starts_with("https://") {
             return Err("docs_url must be an https URL".into());
+        }
+        if self.protocol == Protocol::Media
+            && self
+                .media
+                .as_ref()
+                .is_none_or(|m| m.image.is_none() && m.video.is_none())
+        {
+            return Err("protocol media needs a media block with an image or video API".into());
+        }
+        if let Some(m) = &self.media {
+            for model in &m.models {
+                if m.api(model.kind).is_none() {
+                    return Err(format!(
+                        "media model {:?} is a {} model, but there is no {0} API",
+                        model.id,
+                        model.kind.noun()
+                    ));
+                }
+                if model.price.is_some_and(|p| !(p.usd.is_finite() && p.usd >= 0.0)) {
+                    return Err(format!("media model {:?} has an invalid price", model.id));
+                }
+            }
         }
         let mut seen = std::collections::BTreeSet::new();
         for p in &self.params {

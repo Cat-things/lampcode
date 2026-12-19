@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod ipc;
+pub mod media;
 pub mod providers;
 pub mod pty;
 pub mod security;
@@ -68,6 +69,7 @@ pub fn run() {
                 db.clone(),
                 data_dir.join("checkpoints"),
             )));
+            app.manage(std::sync::Arc::new(media::MediaStore::new(data_dir.join("media"))));
             app.manage(db);
             app.manage(keys);
             app.manage(hub);

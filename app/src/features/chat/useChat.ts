@@ -40,11 +40,14 @@ export function useChat(sessionId: string | null) {
   /** Bumps whenever the agent changed files, its todo list or its commands: the panel refreshes. */
   const [workspaceTick, setWorkspaceTick] = useState(0);
   const activeSession = useRef<string | null>(sessionId);
+  /** The session the shown messages belong to: `sessionId`, or the one send() just created. */
+  const [shownSession, setShownSession] = useState<string | null>(sessionId);
   /** Set while send() creates a session, so loading it doesn't wipe the turn. */
   const creating = useRef<string | null>(null);
 
   useEffect(() => {
     activeSession.current = sessionId;
+    setShownSession(sessionId);
     if (creating.current && creating.current === sessionId) return;
     setStreaming(null);
     setError(null);
@@ -76,6 +79,7 @@ export function useChat(sessionId: string | null) {
           sid = await ensureSession();
           creating.current = sid;
           activeSession.current = sid;
+          setShownSession(sid);
         }
         const target = sid;
         let firstDelta = 0;
@@ -187,5 +191,5 @@ export function useChat(sessionId: string | null) {
     void commands.approvalRespond(id, a);
   }, []);
 
-  return { messages, streaming, busy, error, ception, approvals, live, workspaceTick, send, cancel, answer };
+  return { messages, streaming, busy, error, ception, approvals, live, workspaceTick, send, cancel, answer, shownSession };
 }

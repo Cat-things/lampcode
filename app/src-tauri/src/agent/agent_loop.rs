@@ -71,6 +71,8 @@ pub struct AgentInput<'a> {
     pub approvals: Arc<Approvals>,
     /// Where file changes are snapshotted before they happen.
     pub checkpoints: Arc<Checkpoints>,
+    /// Image and video models the generate tools may use; `None` or empty offers no such tools.
+    pub media: Option<Arc<crate::media::MediaSet>>,
 }
 
 /// The user message a turn answers: its checkpoint is keyed and labelled by it.
@@ -103,7 +105,17 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             return Err(e);
         }
     };
-    let all_tools = tools::builtin();
+    let mut all_tools = tools::builtin();
+    if let Some(set) = &input.media {
+        for kind in [crate::media::MediaKind::Image, crate::media::MediaKind::Video] {
+            if set.available(kind) {
+                all_tools.push(Arc::new(tools::media::Generate {
+                    kind,
+                    set: Arc::clone(set),
+                }));
+            }
+        }
+    }
     let session_id = input.session_id.to_string();
 
     for _ in 0..MAX_STEPS {
@@ -215,6 +227,7 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             shells: Arc::clone(&input.shells),
             env: Arc::new(input.env.clone()),
             on_output: Arc::new(|_| {}),
+            session_id: session_id.clone(),
         };
         let results = run_calls(&input, &session_id, &turn, &all_tools, &calls, &ctx, emit).await?;
         for (call, out) in calls.iter().zip(&results) {
@@ -224,6 +237,13 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
                     db.set_todos(input.session_id, &todos).await.map_err(store_err)?;
                     emit(SessionEvent::Todos { todos });
                 }
+            }
+        }
+        for out in &results {
+            if let Some(spend) = &out.spend {
+                db.record_media_spend(spend, Some(input.session_id))
+                    .await
+                    .map_err(store_err)?;
             }
         }
         for (call, out) in calls.iter().zip(results) {
@@ -243,6 +263,7 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
                     name,
                     is_error: out.is_error,
                     diff: out.diff,
+                    media: out.media,
                 }),
                 created_at: 0,
             };
@@ -345,9 +366,16 @@ async fn run_edit(
     // failure here only weakens the "changed since" note on a later restore; the snapshot that
     // makes undo work is already saved, so the call's result stands.
     let _ = input.checkpoints.record_after(&checkpoint, root, edits).await;
-    emit(SessionEvent::FilesChanged {
-        paths: edits.iter().map(|p| path_key(root, p)).collect(),
-    });
+    // A generate call lists every name its output could get; only the written ones changed.
+    let generated = call.name.starts_with("generate_");
+    let changed: Vec<String> = edits
+        .iter()
+        .filter(|p| !generated || p.exists())
+        .map(|p| path_key(root, p))
+        .collect();
+    if !changed.is_empty() {
+        emit(SessionEvent::FilesChanged { paths: changed });
+    }
     out
 }
 
@@ -435,6 +463,7 @@ async fn prepare(
     let allow = db.allow_rules(session_id).await.map_err(store_err)?;
     let edits: Vec<PathBuf> = match &effect {
         Effect::Edit(checks) => checks.iter().map(|c| c.path.clone()).collect(),
+        Effect::Generate(g) => g.save.iter().map(|c| c.path.clone()).collect(),
         _ => Vec::new(),
     };
     let decision = permissions::decide(

@@ -1,0 +1,25 @@
+{
+  "id": "fal",
+  "name": "fal",
+  "icon": "fal",
+  "protocol": "media",
+  "base_url": "https://queue.fal.run",
+  "key_env": "FAL_KEY",
+  "signup_url": "https://fal.ai/dashboard/keys",
+  "docs_url": "https://fal.ai/docs/model-apis/model-endpoints/queue",
+  "checked": "2026-12-19",
+  "free_tier": "unknown",
+  "free_tier_note": "Image and video models only, used by the agent's generate tools. Prices differ per model and are not listed by the queue API, so LampCode shows them as unknown. Output files are downloaded from fal.media.",
+  "region": "US",
+  "tags": [],
+  "quirks": {
+    "auth_header": "Authorization",
+    "auth_prefix": "Key ",
+    "ratelimit_headers": "none"
+  },
+  "media": {
+    "image": "fal_queue",
+    "video": "fal_queue",
+    "any_model": true
+  }
+}

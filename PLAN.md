@@ -261,18 +261,30 @@ lampcode/
 
 User decision (2026-11-20): image and video models "both, staged". Milestone 2.5 labels them (output modality badges and an Image/Video filter in the model picker, never offered for text chat or the health check); generation itself is an agent tool built here, after the agent core. Nothing about these APIs has been checked yet: **verify every endpoint, auth scheme, parameter and price from the official docs when the milestone starts.**
 
+User decision (2026-12-19): backends are OpenRouter, OpenAI, Google Gemini, fal, Replicate and Meta Muse (image and video).
+
 ### Task 3.5.1: Generation adapters
-- [ ] A `MediaProvider` trait (generate image, generate video with polling or a job id, cancel) beside `Provider`. Candidate backends: OpenAI Images, Google Gemini image models / Imagen / Veo, fal, Replicate. Verify endpoints when the milestone starts.
-- [ ] Every request through `GuardedClient`, keys from the key store, errors through redaction. Mock-server tests per adapter.
+- [x] A `MediaProvider` trait (generate image, generate video with polling or a job id, cancel) beside `Provider`. Candidate backends: OpenAI Images, Google Gemini image models / Imagen / Veo, fal, Replicate. Verify endpoints when the milestone starts.
+- [x] Every request through `GuardedClient`, keys from the key store, errors through redaction. Mock-server tests per adapter (`tests/media_mock.rs`).
 
 ### Task 3.5.2: Agent tool + consent
-- [ ] `generate_image` / `generate_video` tools for the agent loop, behind the approval card from Task 3.4. The card shows the model, the prompt and the estimated cost before anything is sent.
-- [ ] Media models come from the catalog's output modalities (models.dev `modalities.output`, Bedrock `outputModalities`).
+- [x] `generate_image` / `generate_video` tools for the agent loop, behind the approval card from Task 3.4. The card shows the model, the prompt and the estimated cost before anything is sent.
+- [x] Media models come from the catalog's output modalities (models.dev `modalities.output`, Bedrock `outputModalities`).
 
 ### Task 3.5.3: Media viewer, save into project, cost tracking
-- [ ] Viewer in the chat for generated images and videos (no remote loading: bytes are fetched by the backend through the guarded client).
-- [ ] Save into the project folder (inside the project root only, through the file guard from Task 3.1).
-- [ ] Cost per generation recorded in the spend table; per-image and per-second prices from the catalog when known, otherwise marked unknown. **Milestone 3.5 done.**
+- [x] Viewer in the chat for generated images and videos (no remote loading: bytes are fetched by the backend through the guarded client).
+- [x] Save into the project folder (inside the project root only, through the file guard from Task 3.1).
+- [x] Cost per generation recorded in the spend table; per-image and per-second prices from the catalog when known, otherwise marked unknown. **Milestone 3.5 done.**
+
+### Milestone 3.5 notes (2026-12-19)
+- Docs checked 2026-12-19, recorded in each adapter's header. What changed since the plan was written: **Imagen and Veo are shut down** in the Gemini API (Veo 3.1 Preview on 2026-10-22), so Gemini uses the Interactions API (`POST /v1beta/interactions`, `response_format` of type image or video) for Nano Banana image models and Gemini Omni video. **OpenAI's Videos API (Sora) shut down on 2026-09-24**, so OpenAI is images only. Meta Muse: `muse-image-2.0` on `/v1/images/generations` ($0.01 per image), `muse-video-2.0` on `/v1/videos` ($0.08 per second, JSON only, `duration` not `seconds`).
+- Files: `media/{mod,set,store,openai_images,openrouter_videos,meta_videos,gemini,fal,replicate}.rs`, `tools/media.rs`, `adapters/media_only.rs`, `features/chat/MediaView.tsx`, migration `0005_media.sql`.
+- A preset opts in with a `media` block (`image` and `video` APIs, listed `models` with documented prices, `any_model`). New presets `fal` and `replicate` use the new `media` protocol: they never chat, and their model list is labelled image/video so the picker keeps them out of text chat. Catalog models join a provider's list only when their output is images or video alone. fal and Replicate (and OpenRouter) take any model id at an unknown price; for fal and Replicate the agent passes model-specific input in `options`.
+- Generations ask in every mode, Yolo included ("Always allow" remembers one model per chat). Plan mode is not offered the tools. Saving outside the project or over a secrets file is refused before asking. `save_as` is checkpointed: every name the output could get is snapshotted, and paths that did not exist before or after are dropped from the checkpoint afterwards.
+- Cost: the provider's reported charge when there is one (OpenRouter `usage.cost`), else the listed price times images or seconds, else unknown. Spend rows gained `kind`, `units` and `cost_known`; the yearly recap counts chat turns only.
+- Downloads: OpenRouter job and content URLs are followed only on the configured host or its subdomains, never with redirects. fal (`fal.media`, no key) and Replicate (`replicate.delivery`, with the token) output files use a one-call host exception over https. Files must sniff as PNG, JPEG, WebP, GIF, MP4, WebM or QuickTime; anything else (SVG, an error page) is refused. Generated files live in `<app data>/media/<session>/` and go with their chat, their project, "Delete all sessions" and "Delete everything".
+- Not verified against the docs and so not used: the chat-completions image route on OpenRouter, fal's pricing API, Replicate per-model prices. Gemini image prices (1K tier, the size LampCode requests) and the Omni video price (about $0.07 per second at 720p) were read from a summary of the pricing page; recheck them before relying on the estimate.
+- Known limits: OpenRouter and Meta document no cancel call, so a cancelled job there stops being polled but may still be billed. Gemini Omni answers synchronously; a render slower than the client's 120 s read timeout fails with a timeout. No real-key run yet: like the Milestone 2 manual check, a run per backend with a real key is still to do.
 
 ## Milestone 4: Workspace panel + checkpoints
 
@@ -512,7 +524,7 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |
 | jsonwebtoken (aws_lc_rs, use_pem) + signature, untrusted, pem, simple_asn1 | 12.0.0 / 3.0.0 / 0.7.1 / 4.0.0 / 0.6.4 | yes, clean | RS256 signing for the Vertex service-account token; reuses the aws-lc-rs backend rustls already builds, no OpenSSL |
 | aws-lc-rs (now a normal dependency) | 1.19.0 | yes, clean | already compiled for rustls and jsonwebtoken; Bedrock SigV4 uses its `hmac` and `digest` modules, so no `aws-sigv4` / smithy crate tree and no new crate. No OpenSSL |
-| base64 (dev) | 0.23.1 | yes, clean | tests only: throwaway RSA key for the Vertex token test |
+| base64 | 0.23.1 | yes, clean | decodes base64 images from media APIs and encodes files for the chat viewer (Milestone 3.5); also the throwaway RSA key in the Vertex token test. Was dev only before. |
 | aws-sigv4 (NOT added) | 1.6.6 | metadata only | needs aws-credential-types, aws-smithy-http, aws-smithy-runtime-api, aws-smithy-types, tracing, time; a small in-tree signer is verified against AWS's own test suite instead |
 | azure_identity (NOT added) | 1.0.0 | metadata only | pulls azure_core with its own HTTP client (bypasses the guarded client) and an optional openssl feature; Azure is key only |
 | axum (dev) | 0.8.9 | n/a | mock provider server in tests |

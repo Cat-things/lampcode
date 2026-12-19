@@ -5,6 +5,9 @@ mod support;
 use age::secrecy::SecretString;
 use lampcode_lib::agent::permissions::{ApprovalAnswer, ApprovalKind, Mode, PLAN_DENIED};
 use lampcode_lib::agent::{AgentInput, Approvals, SessionEvent, run_agent_turn};
+use lampcode_lib::media::{
+    MediaApi, MediaKind, MediaModelSpec, MediaPrice, MediaSet, MediaSpec, MediaStore, PriceUnit,
+};
 use lampcode_lib::providers::Role;
 use lampcode_lib::providers::adapters::{self, Endpoint};
 use lampcode_lib::providers::preset::parse_preset;
@@ -55,6 +58,7 @@ struct Harness {
     shells: Arc<Shells>,
     checkpoints: Arc<Checkpoints>,
     _store: tempfile::TempDir,
+    media: Option<Arc<MediaSet>>,
 }
 
 async fn harness(mode: Mode) -> Harness {
@@ -74,6 +78,7 @@ async fn harness(mode: Mode) -> Harness {
         approvals: Arc::new(Approvals::default()),
         shells: Arc::new(Shells::default()),
         _store: store,
+        media: None,
     }
 }
 
@@ -118,6 +123,7 @@ async fn run(
             shells: Arc::clone(&h.shells),
             approvals: Arc::clone(&h.approvals),
             checkpoints: Arc::clone(&h.checkpoints),
+            media: h.media.clone(),
         },
         &emit,
     )
@@ -405,4 +411,164 @@ async fn todo_write_is_saved_and_sent_to_the_panel() {
     );
     let saved = h.db.todos(&h.session).await.unwrap();
     assert_eq!(saved[0].content, "read the code");
+}
+
+/// A media set with Meta's image API on the mock server, at its documented $0.01 per image.
+fn with_media(h: &mut Harness) {
+    let mut set = MediaSet::new(
+        Arc::new(MediaStore::new(h._store.path().join("media"))),
+        Default::default(),
+    );
+    set.add_provider(
+        "meta",
+        "Meta",
+        MediaSpec {
+            image: Some(MediaApi::OpenaiImages),
+            video: None,
+            models: vec![MediaModelSpec {
+                id: "muse-image-2.0".into(),
+                kind: MediaKind::Image,
+                price: Some(MediaPrice {
+                    usd: 0.01,
+                    per: PriceUnit::Image,
+                }),
+                note: None,
+            }],
+            any_model: false,
+        },
+        endpoint(&h.server),
+        &[],
+    );
+    h.media = Some(Arc::new(set));
+}
+
+fn png_b64() -> String {
+    use base64::Engine as _;
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    b.extend_from_slice(&[1; 16]);
+    base64::engine::general_purpose::STANDARD.encode(b)
+}
+
+fn generate_call(save_as: &str) -> Reply {
+    tool_call(
+        "generate_image",
+        serde_json::json!({"prompt": "a lamp logo", "provider": "meta", "model": "muse-image-2.0", "save_as": save_as}),
+    )
+}
+
+#[tokio::test]
+async fn generate_image_asks_with_the_cost_then_saves_and_records_spend() {
+    let mut h = harness(Mode::Yolo).await;
+    with_media(&mut h);
+    h.server.push(generate_call("assets/hero.png"));
+    h.server.push(Reply::json(
+        serde_json::json!({"created":1,"data":[{"b64_json": png_b64()}]}),
+    ));
+    h.server.push(text("Made it."));
+
+    let card = Mutex::new(None);
+    let events = run(&h, "make a logo", CancellationToken::new(), |kind| {
+        *card.lock().unwrap() = Some(kind.clone());
+        Some(ApprovalAnswer::AllowOnce)
+    })
+    .await;
+    assert!(
+        matches!(events.last(), Some(SessionEvent::Finished { .. })),
+        "{events:?}"
+    );
+
+    // Yolo still asks: generations cost money.
+    match card.into_inner().unwrap().expect("an approval card was shown") {
+        ApprovalKind::Generate {
+            model,
+            provider,
+            estimate,
+            prompt,
+            save_as,
+            ..
+        } => {
+            assert_eq!(model, "muse-image-2.0");
+            assert_eq!(provider, "Meta");
+            assert_eq!(estimate, Some(0.01));
+            assert_eq!(prompt, "a lamp logo");
+            assert_eq!(save_as.as_deref(), Some("assets/hero.png"));
+        }
+        other => panic!("wrong card {other:?}"),
+    }
+    let saved = h.project.path().join("assets").join("hero.png");
+    assert!(std::fs::read(&saved).unwrap().starts_with(b"\x89PNG"));
+
+    let seen = h.server.seen();
+    assert_eq!(seen[1].path, "/v1/images/generations");
+    assert_eq!(seen[1].body["prompt"], "a lamp logo");
+
+    let stored = h.db.messages(&h.session).await.unwrap();
+    let meta = stored.iter().find_map(|m| m.tool.clone()).unwrap();
+    assert_eq!(meta.name, "generate_image");
+    assert_eq!(meta.media.len(), 1);
+    assert_eq!(meta.media[0].saved_to.as_deref(), Some("assets/hero.png"));
+    assert!(stored.iter().any(|m| m.content.contains("Cost about $0.0100")));
+
+    // The save is checkpointed: undo removes the created file.
+    h.checkpoints
+        .undo_last_turn(&h.session, h.project.path())
+        .await
+        .unwrap();
+    assert!(!saved.exists());
+}
+
+#[tokio::test]
+async fn denied_generation_sends_nothing() {
+    let mut h = harness(Mode::Auto).await;
+    with_media(&mut h);
+    h.server.push(generate_call("x.png"));
+    h.server.push(text("OK, no image."));
+    let events = run(&h, "make a logo", CancellationToken::new(), |_| {
+        Some(ApprovalAnswer::Deny)
+    })
+    .await;
+    assert!(
+        matches!(events.last(), Some(SessionEvent::Finished { .. })),
+        "{events:?}"
+    );
+    let seen = h.server.seen();
+    assert_eq!(seen.len(), 2, "no image request was made");
+    assert!(seen.iter().all(|r| r.path != "/v1/images/generations"));
+}
+
+#[tokio::test]
+async fn plan_mode_offers_no_generate_tools() {
+    let mut h = harness(Mode::Plan).await;
+    with_media(&mut h);
+    h.server.push(text("Plan."));
+    run(&h, "plan it", CancellationToken::new(), |_| panic!("no card")).await;
+    let tools = h.server.seen()[0].body["tools"].to_string();
+    assert!(!tools.contains("generate_image"), "{tools}");
+}
+
+#[tokio::test]
+async fn generate_tools_are_offered_with_their_prices() {
+    let mut h = harness(Mode::Ask).await;
+    with_media(&mut h);
+    h.server.push(text("Hi."));
+    run(&h, "hi", CancellationToken::new(), |_| None).await;
+    let tools = h.server.seen()[0].body["tools"].to_string();
+    assert!(tools.contains("generate_image"), "{tools}");
+    assert!(!tools.contains("generate_video"), "no video model configured");
+    assert!(tools.contains("$0.01 per image"), "{tools}");
+}
+
+#[tokio::test]
+async fn saving_outside_the_project_is_refused_without_asking() {
+    let mut h = harness(Mode::Ask).await;
+    with_media(&mut h);
+    let outside = tempfile::tempdir().unwrap();
+    h.server
+        .push(generate_call(&outside.path().join("x.png").display().to_string()));
+    h.server.push(text("Sorry."));
+    run(&h, "logo", CancellationToken::new(), |_| {
+        panic!("refused before asking")
+    })
+    .await;
+    assert!(h.server.seen().iter().all(|r| r.path != "/v1/images/generations"));
 }

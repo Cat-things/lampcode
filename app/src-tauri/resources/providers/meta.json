@@ -15,5 +15,28 @@
   "catalog_id": "meta",
   "quirks": {
     "ratelimit_headers": "none"
+  },
+  "media": {
+    "image": "openai_images",
+    "video": "meta_videos",
+    "models": [
+      {
+        "id": "muse-image-2.0",
+        "kind": "image",
+        "price": {
+          "usd": 0.01,
+          "per": "image"
+        }
+      },
+      {
+        "id": "muse-video-2.0",
+        "kind": "video",
+        "price": {
+          "usd": 0.08,
+          "per": "second"
+        },
+        "note": "720p, 4 to 30 seconds"
+      }
+    ]
   }
 }

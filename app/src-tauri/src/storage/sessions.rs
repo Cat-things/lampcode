@@ -40,6 +40,9 @@ pub struct ToolMeta {
     pub is_error: bool,
     #[serde(default)]
     pub diff: Option<FileDiff>,
+    /// Images or videos the call generated.
+    #[serde(default)]
+    pub media: Vec<crate::media::MediaItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -465,11 +468,60 @@ impl Db {
         .map_err(db_err)?;
         Ok(())
     }
+
+    /// One image or video generation. `cost` is `None` when it is unknown (stored as 0 with
+    /// `cost_known = 0`, so totals stay sums of known charges).
+    pub async fn record_media_spend(
+        &self,
+        s: &crate::media::MediaSpend,
+        session_id: Option<&str>,
+    ) -> Result<(), StorageError> {
+        sqlx::query(
+            "INSERT INTO spend (provider_id, model_id, session_id, input_tokens, output_tokens, cost_usd, at, kind, units, cost_known)
+             VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?, ?)",
+        )
+        .bind(&s.provider_id)
+        .bind(&s.model_id)
+        .bind(session_id)
+        .bind(s.cost.unwrap_or(0.0))
+        .bind(now_ms())
+        .bind(s.kind.noun())
+        .bind(s.units)
+        .bind(s.cost.is_some())
+        .execute(self.pool())
+        .await
+        .map_err(db_err)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn media_spend_rows_keep_kind_units_and_unknown_cost() {
+        use crate::media::{MediaKind, MediaSpend};
+        let db = Db::open_in_memory().await.unwrap();
+        let spend = |cost: Option<f64>| MediaSpend {
+            provider_id: "fal".into(),
+            model_id: "fal-ai/x".into(),
+            kind: MediaKind::Video,
+            units: 8.0,
+            cost,
+        };
+        db.record_media_spend(&spend(Some(0.64)), None).await.unwrap();
+        db.record_media_spend(&spend(None), None).await.unwrap();
+        let rows: Vec<(String, f64, f64, bool)> =
+            sqlx::query_as("SELECT kind, units, cost_usd, cost_known FROM spend ORDER BY id")
+                .fetch_all(db.pool())
+                .await
+                .unwrap();
+        assert_eq!(
+            rows,
+            [("video".into(), 8.0, 0.64, true), ("video".into(), 8.0, 0.0, false)]
+        );
+    }
 
     fn msg(role: Role, text: &str) -> StoredMessage {
         StoredMessage {

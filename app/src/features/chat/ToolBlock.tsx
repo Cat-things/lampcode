@@ -1,5 +1,6 @@
 import type { StoredMessage_Serialize as StoredMessage, ToolCall } from "../../ipc/bindings";
 import { DiffCard } from "./DiffCard";
+import { MediaView } from "./MediaView";
 
 /** One line saying what the call does, from its arguments. */
 export function toolSummary(name: string, rawArgs: string): string {
@@ -22,6 +23,9 @@ export function toolSummary(name: string, rawArgs: string): string {
     case "shell_output":
     case "shell_kill":
       return s("id");
+    case "generate_image":
+    case "generate_video":
+      return `${s("model")}: ${s("prompt")}`;
     default:
       return s("path");
   }
@@ -30,7 +34,20 @@ export function toolSummary(name: string, rawArgs: string): string {
 export type LiveTool = { name: string; output: string };
 
 /** A collapsible tool call: what was asked, and what came back (or live output while it runs). */
-export function ToolBlock({ call, result, live }: { call: ToolCall; result?: StoredMessage; live?: LiveTool }) {
+export function ToolBlock({
+  call,
+  result,
+  live,
+  sessionId,
+  canSave = false,
+}: {
+  call: ToolCall;
+  result?: StoredMessage;
+  live?: LiveTool;
+  sessionId?: string | null;
+  /** The chat has a project folder, so generated files can be saved into it. */
+  canSave?: boolean;
+}) {
   const meta = result?.tool;
   const status = result ? (meta?.isError ? "failed" : "done") : live ? "running" : "waiting";
   const summary = toolSummary(call.name, call.arguments);
@@ -71,6 +88,7 @@ export function ToolBlock({ call, result, live }: { call: ToolCall; result?: Sto
         </div>
       </details>
       {meta?.diff && !meta.isError && <DiffCard diff={meta.diff} maxHeight="16rem" />}
+      {sessionId && meta?.media?.map((m) => <MediaView key={m.file} sessionId={sessionId} item={m} canSave={canSave} />)}
     </div>
   );
 }

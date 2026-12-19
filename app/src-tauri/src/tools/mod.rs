@@ -3,6 +3,7 @@
 
 pub mod checkpoint;
 pub mod fs;
+pub mod media;
 pub mod search;
 pub mod shell;
 pub mod todo;
@@ -30,6 +31,8 @@ pub enum Effect {
         command: String,
         cwd: PathCheck,
     },
+    /// Generates images or video with a paid model (and may save them into the project).
+    Generate(Box<media::GenerateEffect>),
     /// Talks to the session only (background shell output, process list).
     None,
 }
@@ -51,6 +54,10 @@ pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
     pub diff: Option<FileDiff>,
+    /// Generated files, shown in the chat.
+    pub media: Vec<crate::media::MediaItem>,
+    /// What a generation cost, recorded in the spend table.
+    pub spend: Option<crate::media::MediaSpend>,
 }
 
 impl ToolOutput {
@@ -59,6 +66,8 @@ impl ToolOutput {
             content: content.into(),
             is_error: false,
             diff: None,
+            media: Vec::new(),
+            spend: None,
         }
     }
     pub fn err(content: impl Into<String>) -> Self {
@@ -66,6 +75,8 @@ impl ToolOutput {
             content: content.into(),
             is_error: true,
             diff: None,
+            media: Vec::new(),
+            spend: None,
         }
     }
 }
@@ -80,6 +91,8 @@ pub struct ToolCtx {
     pub env: Arc<Vec<(String, String)>>,
     /// Live output of the running call (shell output), for the UI.
     pub on_output: Arc<dyn Fn(String) + Send + Sync>,
+    /// The chat the call belongs to (generated files are kept per session).
+    pub session_id: String,
 }
 
 impl ToolCtx {
