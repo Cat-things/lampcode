@@ -325,10 +325,14 @@ impl GuardedClient {
 }
 
 impl GuardedClient {
-    /// One GET for a web page whose host the user (or their mode) approved for this call.
+    /// One request to a web page or API whose host the user (or their mode) approved for this call.
     /// Nothing is added to the allowlist and redirects are returned, never followed. Unless the
     /// address itself is a local one, a connection to a private address is refused.
-    pub fn page_request(&self, url: &reqwest::Url) -> Result<reqwest::RequestBuilder, NetError> {
+    pub fn page_request(
+        &self,
+        method: reqwest::Method,
+        url: &reqwest::Url,
+    ) -> Result<reqwest::RequestBuilder, NetError> {
         let host = url.host_str().ok_or(NetError::BadUrl)?;
         let u = self.check(url.as_str(), Some(host))?;
         let client = if is_local_host(host) {
@@ -336,7 +340,7 @@ impl GuardedClient {
         } else {
             &self.public
         };
-        Ok(client.get(u))
+        Ok(client.request(method, u))
     }
 
     /// Like [`request_once_to`](Self::request_once_to), but a redirect is returned
@@ -432,7 +436,7 @@ mod tests {
         let list = Allowlist::new();
         let c = GuardedClient::new(list.clone());
         let u = reqwest::Url::parse("https://docs.example.com/x").unwrap();
-        assert!(c.page_request(&u).is_ok());
+        assert!(c.page_request(reqwest::Method::GET, &u).is_ok());
         assert!(!list.is_allowed("docs.example.com"));
         assert!(c.request(reqwest::Method::GET, u.as_str()).is_err());
     }

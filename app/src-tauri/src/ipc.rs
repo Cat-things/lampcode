@@ -25,6 +25,7 @@ use crate::pty::Shells;
 use crate::security::danger::{self, DangerList, DangerRule};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
+use crate::security::vault::{UsedSecrets, VaultAccess};
 use crate::storage::db::set_remote_optin;
 use crate::storage::recap::Recap;
 use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage};
@@ -43,6 +44,7 @@ use tokio_util::sync::CancellationToken;
 
 mod context;
 mod mcp;
+mod vault;
 mod web;
 mod workspace;
 
@@ -1349,6 +1351,11 @@ async fn chat_send(
                 )),
                 mcp: Some((Arc::clone(&*app.state::<Arc<McpManager>>()), launches)),
                 web,
+                vault: Some(VaultAccess {
+                    keys: &keys,
+                    used: Arc::clone(&*app.state::<Arc<UsedSecrets>>()),
+                    client: hub.client().clone(),
+                }),
             };
             let _ = run_agent_turn(input, &emit).await;
         }
@@ -1534,14 +1541,18 @@ async fn delete_everything(
     cps: State<'_, Arc<Checkpoints>>,
     media: State<'_, Arc<MediaStore>>,
     mcp: State<'_, Arc<McpManager>>,
+    used: State<'_, Arc<UsedSecrets>>,
 ) -> Result<(), String> {
     stop_everything(&turns, &agent);
     mcp.shutdown();
+    used.clear();
     let mut ids = hub.provider_ids();
     // Unreadable settings must not stop the deletion.
     ids.extend(crate::mcp::secret_ids(
         &db.settings().await.map(|s| s.mcp_servers).unwrap_or_default(),
     ));
+    let entries = db.vault_entries().await.unwrap_or_default();
+    ids.extend(entries.iter().map(|e| crate::security::vault::key_id(&e.name)));
     ids.extend(crate::web::search::KEY_IDS.iter().map(|k| k.to_string()));
     let key_result = keys.wipe(&ids);
     db.wipe_all().await.map_err(ui_err)?;
@@ -1627,6 +1638,11 @@ pub fn builder() -> Builder<Wry> {
         mcp::mcp_connect,
         mcp::mcp_tool_policy,
         web::web_search_keys,
+        vault::vault_list,
+        vault::vault_save,
+        vault::vault_delete,
+        vault::vault_reveal,
+        vault::vault_log,
         web::web_search_key_set,
         web::skills_list,
         web::agent_clis_ready,

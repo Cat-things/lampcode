@@ -16,10 +16,12 @@ use crate::providers::{ChatMessage, ChatRequest, ProviderError, Role, ToolCall, 
 use crate::pty::Shells;
 use crate::security::danger::DangerList;
 use crate::security::guard::Guard;
+use crate::security::vault::{self, VaultAccess, VaultAction};
 use crate::storage::Db;
 use crate::storage::sessions::{Attachment, StoredMessage, ToolMeta};
 use crate::tools::checkpoint::{Checkpoints, path_key};
 use crate::tools::helpers::{LoadSkill, TASK, TASK_TOOLS, TaskArgs};
+use crate::tools::vault::{VaultEffect, VaultUseKind};
 use crate::tools::{self, Effect, Tool, ToolCtx, ToolOutput};
 use futures_util::future::{BoxFuture, join_all};
 use serde_json::Value;
@@ -87,6 +89,8 @@ pub struct AgentInput<'a> {
     pub mcp: Option<(Arc<crate::mcp::Manager>, Vec<crate::mcp::Launch>)>,
     /// The web tools the user turned on.
     pub web: Option<crate::web::WebAccess>,
+    /// The user's vault.
+    pub vault: Option<VaultAccess<'a>>,
 }
 
 /// The user message a turn answers: its checkpoint is keyed and labelled by it.
@@ -169,6 +173,14 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
     if let Some(web) = &input.web {
         all_tools.extend(tools::web::tools(web));
     }
+    let entries = match &input.vault {
+        Some(v) => {
+            let entries = db.vault_entries().await.map_err(store_err)?;
+            all_tools.extend(tools::vault::tools(&entries, &v.client));
+            entries
+        }
+        None => vec![],
+    };
     let session_id = input.session_id.to_string();
     let mut project_notes = instructions::section(&instructions::load(&guard, input.global_dir.as_deref()));
     let found = skills::load(Some(&guard), input.global_dir.as_deref());
@@ -176,6 +188,8 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
         project_notes.push_str(&skills::section(&found));
         all_tools.push(Arc::new(LoadSkill(found)));
     }
+    project_notes.push_str(&vault::section(&entries));
+    let entries = Arc::new(entries);
     let mut compact_failed = false;
 
     for _ in 0..MAX_STEPS {
@@ -304,6 +318,9 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
             env: Arc::new(input.env.clone()),
             on_output: Arc::new(|_| {}),
             session_id: session_id.clone(),
+            vault: Arc::clone(&entries),
+            secrets: vec![],
+            mask: Arc::default(),
         };
         let run = Runner {
             input,
@@ -477,9 +494,22 @@ impl Runner<'_> {
         if call.name == TASK {
             return self.task(args, call).await;
         }
+        let mut call_ctx = ToolCtx::clone(ctx);
+        if let Some(access) = &self.input.vault {
+            if !ctx.vault.is_empty()
+                && let Ok(Effect::Vault(v)) = tool.effect(&args, ctx)
+            {
+                // No record, no use.
+                match self.log_vault(&v, true).await.and_then(|_| access.take(&v.names())) {
+                    Ok(s) => call_ctx.secrets = s,
+                    Err(e) => return ToolOutput::err(e),
+                }
+            }
+            call_ctx.mask = access.used.mask();
+        }
+        let mask = Arc::clone(&call_ctx.mask);
         // Live output for this call only. `emit` is borrowed, so forward through a channel.
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-        let mut call_ctx = ToolCtx::clone(ctx);
         call_ctx.on_output = Arc::new(move |t| {
             let _ = tx.send(t);
         });
@@ -488,7 +518,12 @@ impl Runner<'_> {
         tokio::pin!(run);
         loop {
             tokio::select! {
-                out = &mut run => {
+                mut out = &mut run => {
+                    // A value used earlier can sit in a file by now: every result is checked.
+                    out.content = mask.apply(&out.content);
+                    if let Some(d) = &mut out.diff {
+                        d.unified = mask.apply(&d.unified);
+                    }
                     while let Ok(text) = rx.try_recv() {
                         emit(SessionEvent::ToolOutput { call_id: call_id.clone(), text });
                     }
@@ -497,6 +532,18 @@ impl Runner<'_> {
                 Some(text) = rx.recv() => emit(SessionEvent::ToolOutput { call_id: call_id.clone(), text }),
             }
         }
+    }
+
+    async fn log_vault(&self, v: &VaultEffect, allowed: bool) -> Result<(), String> {
+        let action = match v.action {
+            VaultUseKind::Command { .. } => VaultAction::Command,
+            VaultUseKind::Request { .. } => VaultAction::Request,
+        };
+        self.input
+            .db
+            .log_vault_use(&v.names(), action, &v.detail(), Some(self.input.session_id), allowed)
+            .await
+            .map_err(store_err)
     }
 
     async fn prepare(&self, call: &ToolCall) -> Result<Prepared, String> {
@@ -545,7 +592,12 @@ impl Runner<'_> {
         );
         let mut req = match decision {
             Decision::Run => return Ok(Prepared::Run { tool, args, edits }),
-            Decision::Deny(why) => return Ok(Prepared::Done(ToolOutput::err(why))),
+            Decision::Deny(why) => {
+                if let Effect::Vault(v) = &effect {
+                    self.log_vault(v, false).await?;
+                }
+                return Ok(Prepared::Done(ToolOutput::err(why)));
+            }
             Decision::Ask(req) => *req,
         };
         req.id = uuid::Uuid::new_v4().to_string();
@@ -571,6 +623,12 @@ impl Runner<'_> {
         };
         input.approvals.drop_pending(&id);
         emit(SessionEvent::ApprovalResolved { id });
+        let approved = matches!(answer, Some(ApprovalAnswer::AllowOnce | ApprovalAnswer::AlwaysAllow));
+        if let Effect::Vault(v) = &effect
+            && !approved
+        {
+            self.log_vault(v, false).await?;
+        }
         Ok(match answer {
             None => Prepared::Done(ToolOutput::err(CANCELLED)),
             Some(ApprovalAnswer::Reply { text }) if question && !text.trim().is_empty() => {

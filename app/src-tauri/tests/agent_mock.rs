@@ -13,7 +13,9 @@ use lampcode_lib::providers::adapters::{self, Endpoint};
 use lampcode_lib::providers::preset::parse_preset;
 use lampcode_lib::pty::Shells;
 use lampcode_lib::security::danger::DangerList;
+use lampcode_lib::security::keys::{KeyStore, tests_support::memory_store};
 use lampcode_lib::security::net::{Allowlist, GuardedClient};
+use lampcode_lib::security::vault::{UsedSecrets, VaultAccess, VaultEntry, VaultScope, key_id};
 use lampcode_lib::storage::{Db, ModelRef};
 use lampcode_lib::tools::checkpoint::Checkpoints;
 use std::path::Path;
@@ -61,6 +63,8 @@ struct Harness {
     media: Option<Arc<MediaSet>>,
     mcp: Option<(Arc<lampcode_lib::mcp::Manager>, Vec<lampcode_lib::mcp::Launch>)>,
     web: Option<lampcode_lib::web::WebAccess>,
+    keys: Option<KeyStore>,
+    used: Arc<UsedSecrets>,
     global_dir: Option<std::path::PathBuf>,
     context: Option<u32>,
     steer: Arc<Steering>,
@@ -86,6 +90,8 @@ async fn harness(mode: Mode) -> Harness {
         media: None,
         mcp: None,
         web: None,
+        keys: None,
+        used: Arc::default(),
         global_dir: None,
         context: None,
         steer: Arc::default(),
@@ -144,6 +150,11 @@ async fn run(
             media: h.media.clone(),
             mcp: h.mcp.clone(),
             web: h.web.clone(),
+            vault: h.keys.as_ref().map(|keys| VaultAccess {
+                keys,
+                used: Arc::clone(&h.used),
+                client: GuardedClient::new(Allowlist::new()),
+            }),
         },
         &emit,
     )
@@ -1044,4 +1055,178 @@ async fn web_tools_are_off_by_default_and_a_page_is_read_after_approval() {
     h.server.push(text("ok"));
     run(&h, "again", CancellationToken::new(), |_| Some(ApprovalAnswer::Deny)).await;
     assert_eq!(site.seen().len(), 3);
+}
+
+const CANARY: &str = "canary/9f8e+7d6c5b4a";
+
+async fn with_vault(mode: Mode, commands: &[&str], hosts: &[&str]) -> Harness {
+    let mut h = harness(mode).await;
+    let keys = memory_store();
+    keys.set(&key_id("TOKEN"), SecretString::from(CANARY)).unwrap();
+    h.db.put_vault_entry(&VaultEntry {
+        name: "TOKEN".into(),
+        scope: VaultScope {
+            commands: commands.iter().map(|s| s.to_string()).collect(),
+            hosts: hosts.iter().map(|s| s.to_string()).collect(),
+        },
+        hint: "cana…4a".into(),
+    })
+    .await
+    .unwrap();
+    h.keys = Some(keys);
+    h
+}
+
+/// Nothing the model, the chat or the database saw contains the value.
+async fn assert_never_seen(h: &Harness, events: &[SessionEvent]) {
+    let stored = serde_json::to_string(&h.db.messages(&h.session).await.unwrap()).unwrap();
+    let log = format!("{:?}", h.db.vault_log(50).await.unwrap());
+    let sent: String = h.server.seen().iter().map(|r| r.raw_body.clone()).collect();
+    for (what, text) in [
+        ("events", format!("{events:?}")),
+        ("chat", stored),
+        ("log", log),
+        ("model", sent),
+    ] {
+        for form in [CANARY, "Y2FuYXJ5", "63616e617279", "9f8e"] {
+            assert!(!text.contains(form), "{what} contains {form}");
+        }
+    }
+}
+
+fn reused(h: &Harness, call: &serde_json::Value) {
+    h.server.push(tool_call("shell", call.clone()));
+    h.server.push(text("ok"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn vault_value_scrubbed_from_output_and_other_processes_do_not_inherit_it() {
+    let h = with_vault(Mode::Yolo, &["*"], &[]).await;
+    let leak = "echo \"$TOKEN\"; echo \"$TOKEN\" | base64; printf %s \"$TOKEN\" | od -An -tx1 | tr -d ' \\n'; printf 'canary/9f8'; sleep 0.2; \
+                echo 'e+7d6c5b4a'; echo \"$TOKEN\" > kept.txt; echo end";
+    let with = serde_json::json!({"command": leak, "vault": ["TOKEN"]});
+    reused(&h, &with);
+    let mut events = run(&h, "go", CancellationToken::new(), |k| {
+        assert!(
+            matches!(k, ApprovalKind::VaultCommand { entries, .. } if entries == &["TOKEN"]),
+            "asks in Yolo: {k:?}"
+        );
+        Some(ApprovalAnswer::AllowOnce)
+    })
+    .await;
+    let got = last_message(&h, 1);
+    assert!(
+        got.matches("[vault:TOKEN]").count() == 4 && got.contains("end"),
+        "{got}"
+    );
+    assert!(
+        read(&h.project.path().join("kept.txt")).contains(CANARY),
+        "the command itself got the value"
+    );
+
+    // The next command does not have it, and reading the file back later is masked.
+    reused(
+        &h,
+        &serde_json::json!({"command": "echo \"[${TOKEN-unset}]\"; cat kept.txt"}),
+    );
+    events.extend(run(&h, "again", CancellationToken::new(), |_| None).await);
+    let got = last_message(&h, 3);
+    assert!(got.contains("[unset]") && got.contains("[vault:TOKEN]"), "{got}");
+    h.server
+        .push(tool_call("read_file", serde_json::json!({"path": "kept.txt"})));
+    h.server.push(text("ok"));
+    events.extend(run(&h, "read", CancellationToken::new(), |_| None).await);
+    assert!(last_message(&h, 5).contains("[vault:TOKEN]"));
+    assert_never_seen(&h, &events).await;
+    let log = h.db.vault_log(10).await.unwrap();
+    assert_eq!(log.len(), 1);
+    assert!(log[0].allowed && log[0].detail.starts_with("echo"));
+}
+
+#[tokio::test]
+async fn vault_use_is_limited_to_its_scope_and_remembered_per_command() {
+    let h = with_vault(Mode::Yolo, &["echo"], &[]).await;
+    // Out of scope: refused without a card.
+    for bad in ["printenv TOKEN", "echo hi; printenv"] {
+        reused(&h, &serde_json::json!({"command": bad, "vault": ["TOKEN"]}));
+        run(&h, "go", CancellationToken::new(), |_| panic!("must not ask")).await;
+        let n = h.server.seen().len() - 1;
+        assert!(last_message(&h, n).contains("may not be used with this command"));
+    }
+    // "Always" covers this command prefix, not every command in scope.
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    for (cmd, total) in [("echo one x", 1), ("echo one y", 1), ("echo two", 2)] {
+        reused(&h, &serde_json::json!({"command": cmd, "vault": ["TOKEN"]}));
+        run(&h, "go", CancellationToken::new(), |_| {
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(ApprovalAnswer::AlwaysAllow)
+        })
+        .await;
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), total, "{cmd}");
+    }
+    // Denied and unknown.
+    reused(&h, &serde_json::json!({"command": "echo three", "vault": ["TOKEN"]}));
+    run(&h, "go", CancellationToken::new(), |_| Some(ApprovalAnswer::Deny)).await;
+    reused(&h, &serde_json::json!({"command": "echo", "vault": ["OTHER"]}));
+    run(&h, "go", CancellationToken::new(), |_| panic!("must not ask")).await;
+    let allowed: Vec<bool> =
+        h.db.vault_log(20)
+            .await
+            .unwrap()
+            .iter()
+            .rev()
+            .map(|u| u.allowed)
+            .collect();
+    assert_eq!(allowed, [false, false, true, true, true, false]);
+    let system = system_text(&h, 0);
+    assert!(system.contains("TOKEN (cana…4a): commands: echo") && !system.contains("9f8e"));
+}
+
+#[tokio::test]
+async fn brokered_request_never_returns_header_value() {
+    let h = with_vault(Mode::Yolo, &[], &["127.0.0.1"]).await;
+    let api = MockServer::start().await;
+    api.push(Reply::Status {
+        status: 200,
+        headers: vec![("content-type", "text/plain".into())],
+        // An API that echoes its input back.
+        body: format!("you sent Bearer {CANARY} {}", "x".repeat(40_000)),
+    });
+    let url = api.base("/v1/me");
+    h.server.push(tool_call(
+        "http_request",
+        serde_json::json!({"url": url, "method": "post", "vault": "TOKEN", "headers": {"X-A": "1", "authorization": "mine"}, "body": "{}"}),
+    ));
+    h.server.push(text("ok"));
+    let events = run(&h, "go", CancellationToken::new(), |k| {
+        let ApprovalKind::VaultRequest { method, content, .. } = k else {
+            panic!("{k:?}")
+        };
+        assert!(method == "POST" && content.contains("X-A: 1") && content.ends_with("{}"));
+        Some(ApprovalAnswer::AllowOnce)
+    })
+    .await;
+    assert_eq!(
+        api.seen()[0].headers["authorization"],
+        format!("Bearer {CANARY}").as_str()
+    );
+    assert_eq!(api.seen()[0].headers["x-a"], "1");
+    let got = last_message(&h, 1);
+    assert!(
+        got.contains("status 200") && got.contains("you sent Bearer [vault:TOKEN]"),
+        "{}",
+        &got[..200]
+    );
+
+    // A host outside the scope is refused without asking or sending.
+    h.server.push(tool_call(
+        "http_request",
+        serde_json::json!({"url": "https://evil.example/", "vault": "TOKEN"}),
+    ));
+    h.server.push(text("ok"));
+    run(&h, "go", CancellationToken::new(), |_| panic!("must not ask")).await;
+    assert!(last_message(&h, 3).contains("may not be used with this host"));
+    assert_eq!(api.seen().len(), 1);
+    assert_never_seen(&h, &events).await;
 }

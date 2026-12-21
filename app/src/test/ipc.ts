@@ -79,7 +79,7 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
     if (cmd === "cost_summary") return { session: null, providers: [] };
     if (cmd === "context_info") return { used: 0, limit: null, keptFrom: null, summary: null };
     if (cmd === "custom_commands" || cmd === "tools_list") return [];
-    if (cmd === "mcp_list" || cmd === "web_search_keys" || cmd === "agent_clis_ready") return [];
+    if (cmd === "mcp_list" || cmd === "vault_list" || cmd === "vault_log" || cmd === "web_search_keys" || cmd === "agent_clis_ready") return [];
     if (cmd === "skills_list") return { dir: "/home/u/.lampcode/skills", skills: [] };
     if (cmd === "chat_steer") return false;
     if (cmd === "models_list") return [];

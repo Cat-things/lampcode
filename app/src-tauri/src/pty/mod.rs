@@ -6,6 +6,7 @@ pub mod session;
 
 pub use session::{Session, Status};
 
+use crate::security::mask::Mask;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -19,9 +20,16 @@ pub struct Shells {
 }
 
 impl Shells {
-    pub fn spawn(&self, command: &str, cwd: &Path, env: &[(String, String)]) -> Result<Arc<Session>, String> {
+    /// `mask` hides secrets in the output before anything can read it.
+    pub fn spawn(
+        &self,
+        command: &str,
+        cwd: &Path,
+        env: &[(String, String)],
+        mask: Arc<Mask>,
+    ) -> Result<Arc<Session>, String> {
         let id = format!("sh{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
-        let s = Arc::new(Session::spawn(id.clone(), command, cwd, env)?);
+        let s = Arc::new(Session::spawn(id.clone(), command, cwd, env, mask)?);
         self.sessions.lock().unwrap().insert(id, Arc::clone(&s));
         Ok(s)
     }

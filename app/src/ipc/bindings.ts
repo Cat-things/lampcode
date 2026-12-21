@@ -163,6 +163,15 @@ export const commands = {
 	mcpToolPolicy: (id: string, tool: string, policy: McpPolicy, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_tool_policy", { id, tool, policy }, options),
 	/**  Search services with a stored key (`brave`, `tavily`). */
 	webSearchKeys: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("web_search_keys", undefined, options),
+	/**  Names, scopes and hints. Never values. */
+	vaultList: (options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry[]>("vault_list", undefined, options),
+	/**  Add an entry (`value` needed) or change one (`None` keeps the value). */
+	vaultSave: (name: string, value: string | null, scope: VaultScope, adding: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry[]>("vault_save", { name, value, scope, adding }, options),
+	vaultDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry[]>("vault_delete", { name }, options),
+	/**  Hand a value to the Vault page, for the user to look at. Written to the log first. */
+	vaultReveal: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("vault_reveal", { name }, options),
+	/**  The latest uses, newest first. */
+	vaultLog: (options?: InvokeOptions) => __TAURI_INVOKE<VaultUse_Serialize[]>("vault_log", undefined, options),
 	/**  Store the key of a search service, or remove it with `None`. It is never handed back. */
 	webSearchKeySet: (service: string, key: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("web_search_key_set", { service, key }, options),
 	/**  The user's own skills. Those of a project are read when a chat in it runs. */
@@ -316,7 +325,11 @@ export type AllowRule =
 /**  One tool of one MCP server. */
 { kind: "mcp"; server: string; tool: string } | 
 /**  Pages of one web host. */
-{ kind: "web"; host: string };
+{ kind: "web"; host: string } | 
+/**  These vault entries with one command prefix. */
+{ kind: "vaultCommand"; entries: string[]; prefix: string } | 
+/**  One vault entry with one method on one host. */
+{ kind: "vaultRequest"; entry: string; method: string; host: string };
 
 export type AllowedHost = {
 	host: string,
@@ -350,6 +363,12 @@ estimate?: number | null; saveAs?: string | null } |
 host?: string | null } | 
 /**  Reading a web page. */
 { kind: "web"; url: string; host: string } | 
+/**  A command that gets vault entries as environment variables. */
+{ kind: "vaultCommand"; command: string; cwd: string; entries: string[] } | 
+/**  A request with a vault entry as a header. */
+{ kind: "vaultRequest"; method: string; url: string; host: string; entry: string; header: string; 
+/**  Other headers and the body. */
+content: string } | 
 /**  The agent asks the user something. Answered with `Reply`, or `Deny` to skip it. */
 { kind: "question"; question: string; options: string[] };
 
@@ -368,6 +387,12 @@ estimate: number | null; saveAs: string | null } |
 host: string | null } | 
 /**  Reading a web page. */
 { kind: "web"; url: string; host: string } | 
+/**  A command that gets vault entries as environment variables. */
+{ kind: "vaultCommand"; command: string; cwd: string; entries: string[] } | 
+/**  A request with a vault entry as a header. */
+{ kind: "vaultRequest"; method: string; url: string; host: string; entry: string; header: string; 
+/**  Other headers and the body. */
+content: string } | 
 /**  The agent asks the user something. Answered with `Reply`, or `Deny` to skip it. */
 { kind: "question"; question: string; options: string[] };
 
@@ -1719,6 +1744,50 @@ export type Variant = {
 	name: string,
 	base_url: string,
 	region: string,
+};
+
+export type VaultAction = "command" | "request" | "tool" | "reveal";
+
+/**  What everyone but the vault itself knows about an entry. */
+export type VaultEntry = {
+	name: string,
+	scope: VaultScope,
+	/**  A few characters to recognise the value by. */
+	hint: string,
+};
+
+export type VaultScope = {
+	/**  Command prefixes that may get it (`gh`, `npm publish`). `*` means any command. */
+	commands: string[],
+	/**  Hosts it may be sent to in a request header. */
+	hosts: string[],
+};
+
+/**  One line of the usage log. Never holds a value. */
+export type VaultUse = VaultUse_Serialize | VaultUse_Deserialize;
+
+/**  One line of the usage log. Never holds a value. */
+export type VaultUse_Deserialize = {
+	entry: string,
+	action: VaultAction,
+	/**  The command or request. */
+	detail: string,
+	chat?: string | null,
+	allowed: boolean,
+	/**  Unix milliseconds. */
+	at: number | null,
+};
+
+/**  One line of the usage log. Never holds a value. */
+export type VaultUse_Serialize = {
+	entry: string,
+	action: VaultAction,
+	/**  The command or request. */
+	detail: string,
+	chat: string | null,
+	allowed: boolean,
+	/**  Unix milliseconds. */
+	at: number | null,
 };
 
 export type WizardChatInput = WizardChatInput_Serialize | WizardChatInput_Deserialize;

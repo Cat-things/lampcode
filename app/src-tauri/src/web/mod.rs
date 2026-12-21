@@ -64,7 +64,7 @@ pub enum Fetched {
     Moved(Url),
 }
 
-fn send_error(e: reqwest::Error, host: &str) -> String {
+pub(crate) fn send_error(e: reqwest::Error, host: &str) -> String {
     let mut cause: Option<&dyn std::error::Error> = Some(&e);
     while let Some(c) = cause {
         if c.to_string().contains(crate::security::net::PRIVATE_ADDRESS) {
@@ -93,7 +93,7 @@ async fn fetch_inner(client: &GuardedClient, mut url: Url) -> Result<Fetched, St
     for _ in 0..=MAX_REDIRECTS {
         let host = url.host_str().unwrap_or_default().to_string();
         let resp = client
-            .page_request(&url)
+            .page_request(reqwest::Method::GET, &url)
             .map_err(|e: NetError| e.to_string())?
             .header(
                 "accept",
@@ -148,7 +148,7 @@ async fn fetch_inner(client: &GuardedClient, mut url: Url) -> Result<Fetched, St
 }
 
 /// The body up to a size limit; true when there was more.
-async fn body(resp: reqwest::Response, host: &str) -> Result<(Vec<u8>, bool), String> {
+pub(crate) async fn body(resp: reqwest::Response, host: &str) -> Result<(Vec<u8>, bool), String> {
     let mut out = Vec::new();
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {

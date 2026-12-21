@@ -104,3 +104,9 @@ export const IconTrash = (p: P) => (
     <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
   </Svg>
 );
+export const IconKey = (p: P) => (
+  <Svg {...p}>
+    <circle cx="8" cy="15.5" r="4" />
+    <path d="M11 12.5L19.5 4M16 7.5l2.5 2.5M13.5 10l2 2" />
+  </Svg>
+);

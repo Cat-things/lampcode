@@ -34,3 +34,28 @@ test("a web page shows its full address and can be allowed by host", async () =>
   await userEvent.click(screen.getByRole("button", { name: "Always allow docs.example in this chat" }));
   expect(onAnswer).toHaveBeenCalledWith({ kind: "alwaysAllow" });
 });
+
+test("vault cards name the entry and what it is used for", async () => {
+  const onAnswer = vi.fn();
+  const command: ApprovalReq = {
+    ...base,
+    tool: "shell",
+    kind: { kind: "vaultCommand", command: "gh pr list", cwd: ".", entries: ["GITHUB_TOKEN"] },
+    always: { kind: "vaultCommand", entries: ["GITHUB_TOKEN"], prefix: "gh pr" },
+  };
+  const { unmount } = render(<ApprovalCard req={command} onAnswer={onAnswer} />);
+  expect(screen.getByRole("heading").textContent).toBe("Run this command with GITHUB_TOKEN from your vault?");
+  expect(screen.getByText("gh pr list")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Allow GITHUB_TOKEN with `gh pr` in this chat" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "alwaysAllow" });
+  unmount();
+  const request: ApprovalReq = {
+    ...base,
+    tool: "http_request",
+    kind: { kind: "vaultRequest", method: "POST", url: "https://api.example/x", host: "api.example", entry: "KEY", header: "X-Key", content: "{}" },
+    always: null,
+  };
+  render(<ApprovalCard req={request} onAnswer={onAnswer} />);
+  expect(screen.getByRole("heading").textContent).toBe("Send KEY from your vault to api.example?");
+  expect(screen.getByText(/POST https:\/\/api\.example\/x/).textContent).toContain("{}");
+});

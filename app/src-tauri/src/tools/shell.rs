@@ -1,10 +1,12 @@
 //! `shell` (bash on Linux, PowerShell on Windows) plus `shell_output` and `shell_kill` for
 //! background processes.
 
+use super::vault::{VaultEffect, VaultUseKind, pick};
 use super::{Effect, Tool, ToolCtx, ToolOutput, parse, truncate_middle};
 use crate::providers::ToolSpec;
 use crate::pty::{Status, clean};
 use crate::security::redact;
+use age::secrecy::ExposeSecret;
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -42,6 +44,9 @@ struct ShellArgs {
     timeout_seconds: Option<u64>,
     #[serde(default)]
     background: bool,
+    /// Vault entries to pass as environment variables.
+    #[serde(default)]
+    vault: Vec<String>,
 }
 
 #[async_trait]
@@ -59,7 +64,9 @@ impl Tool for Shell {
                     "command": {"type": "string"},
                     "cwd": {"type": "string", "description": "Working folder (default: project root)"},
                     "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT_SECS},
-                    "background": {"type": "boolean"}
+                    "background": {"type": "boolean"},
+                    "vault": {"type": "array", "items": {"type": "string"},
+                        "description": "Vault entries this command needs, by name. Each becomes an environment variable for this command only."}
                 },
                 "required": ["command"]
             }),
@@ -73,9 +80,19 @@ impl Tool for Shell {
         if a.command.trim().is_empty() {
             return Err("command is empty".into());
         }
+        let cwd = ctx.check(a.cwd.as_deref().unwrap_or("."))?;
+        if !a.vault.is_empty() {
+            return Ok(Effect::Vault(Box::new(VaultEffect {
+                entries: pick(&a.vault, ctx)?,
+                action: VaultUseKind::Command {
+                    command: a.command,
+                    cwd,
+                },
+            })));
+        }
         Ok(Effect::Exec {
             command: a.command,
-            cwd: ctx.check(a.cwd.as_deref().unwrap_or("."))?,
+            cwd,
         })
     }
     async fn run(&self, args: Value, ctx: &ToolCtx) -> ToolOutput {
@@ -88,7 +105,15 @@ impl Tool for Shell {
             Ok(c) => return ToolOutput::err(format!("{} is not a folder", c.display)),
             Err(e) => return ToolOutput::err(e),
         };
-        let session = match ctx.shells.spawn(&a.command, &cwd.path, &ctx.env) {
+        let mut env = ctx.env.to_vec();
+        for name in &a.vault {
+            let Some((_, value)) = ctx.secrets.iter().find(|(n, _)| n == name) else {
+                return ToolOutput::err(format!("The vault entry {name} was not unlocked for this command."));
+            };
+            env.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+            env.push((name.clone(), value.expose_secret().to_string()));
+        }
+        let session = match ctx.shells.spawn(&a.command, &cwd.path, &env, Arc::clone(&ctx.mask)) {
             Ok(s) => s,
             Err(e) => return ToolOutput::err(e),
         };

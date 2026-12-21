@@ -31,6 +31,8 @@ export function toolSummary(name: string, rawArgs: string): string {
       return s("prompt");
     case "web_fetch":
       return s("url");
+    case "http_request":
+      return `${(s("method") || "GET").toUpperCase()} ${s("url")}`;
     case "web_search":
       return s("query");
     case "generate_image":

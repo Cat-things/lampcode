@@ -77,6 +77,7 @@ pub fn run() {
             app.manage(keys);
             app.manage(mcp::Manager::new(hub.client().clone()));
             app.manage(hub);
+            app.manage(std::sync::Arc::new(security::vault::UsedSecrets::default()));
             app.manage(ipc::Turns::default());
             app.manage(ipc::AgentState::default());
             app.manage(ipc::PendingImport::default());

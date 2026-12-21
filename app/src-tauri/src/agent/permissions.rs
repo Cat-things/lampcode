@@ -8,6 +8,8 @@
 use crate::mcp::McpPolicy;
 use crate::security::danger::DangerList;
 use crate::security::guard::PathCheck;
+use crate::security::vault::VaultEntry;
+use crate::tools::vault::{VaultEffect, VaultUseKind};
 use crate::tools::{Effect, FileDiff};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -42,6 +44,14 @@ pub enum AllowRule {
     Mcp { server: String, tool: String },
     /// Pages of one web host.
     Web { host: String },
+    /// These vault entries with one command prefix.
+    VaultCommand { entries: Vec<String>, prefix: String },
+    /// One vault entry with one method on one host.
+    VaultRequest {
+        entry: String,
+        method: String,
+        host: String,
+    },
 }
 
 pub struct Rules<'a> {
@@ -95,6 +105,22 @@ pub enum ApprovalKind {
     Web {
         url: String,
         host: String,
+    },
+    /// A command that gets vault entries as environment variables.
+    VaultCommand {
+        command: String,
+        cwd: String,
+        entries: Vec<String>,
+    },
+    /// A request with a vault entry as a header.
+    VaultRequest {
+        method: String,
+        url: String,
+        host: String,
+        entry: String,
+        header: String,
+        /// Other headers and the body.
+        content: String,
     },
     /// The agent asks the user something. Answered with `Reply`, or `Deny` to skip it.
     Question {
@@ -314,12 +340,105 @@ fn decide_web(mode: Mode, w: &crate::tools::web::WebEffect, rules: &Rules) -> De
     ask(kind, None, Some(AllowRule::Web { host: w.host.clone() }))
 }
 
+/// Every use of a vault entry asks, Yolo included, until the user allows that entry with that
+/// command prefix (or method and host) for the chat. Outside the entry's scope it is refused
+/// without asking: the user set the scope when nobody was talking them into anything.
+fn decide_vault(mode: Mode, v: &VaultEffect, rules: &Rules) -> Decision {
+    if mode == Mode::Plan {
+        return Decision::Deny(PLAN_DENIED.into());
+    }
+    let refused = |e: &VaultEntry, what: &str, scope: &[String]| {
+        let scope = if scope.is_empty() {
+            "none".into()
+        } else {
+            scope.join(", ")
+        };
+        Decision::Deny(format!(
+            "The vault entry {} may not be used with this {what}. Allowed: {scope}. Chained or piped commands have to be \
+listed in full. Only the user can change this, on the Vault page.",
+            e.name
+        ))
+    };
+    match &v.action {
+        VaultUseKind::Command { command, cwd } => {
+            if let Some(e) = v.entries.iter().find(|e| !e.allows_command(command)) {
+                return refused(e, "command", &e.scope.commands);
+            }
+            let danger = rules
+                .danger
+                .matches(command)
+                .map(|r| r.reason)
+                .or_else(|| (!cwd.inside).then(|| "Runs outside the project folder".to_string()));
+            let entries = v.names();
+            let remembered = rules.allow.iter().any(|r| match r {
+                AllowRule::VaultCommand {
+                    entries: allowed,
+                    prefix,
+                } => {
+                    entries.iter().all(|e| allowed.contains(e))
+                        && command_allowed(command, &[AllowRule::Command { prefix: prefix.clone() }])
+                }
+                _ => false,
+            });
+            if remembered && danger.is_none() {
+                return Decision::Run;
+            }
+            let always = danger.is_none().then(|| AllowRule::VaultCommand {
+                entries: entries.clone(),
+                prefix: suggest_prefix(command),
+            });
+            ask(
+                ApprovalKind::VaultCommand {
+                    command: command.clone(),
+                    cwd: cwd.display.clone(),
+                    entries,
+                },
+                danger,
+                always,
+            )
+        }
+        VaultUseKind::Request {
+            method,
+            url,
+            host,
+            header,
+            body,
+        } => {
+            if let Some(e) = v.entries.iter().find(|e| !e.allows_host(host)) {
+                return refused(e, "host", &e.scope.hosts);
+            }
+            let entry = v.names().join(", ");
+            let rule = AllowRule::VaultRequest {
+                entry: entry.clone(),
+                method: method.clone(),
+                host: host.clone(),
+            };
+            if rules.allow.contains(&rule) {
+                return Decision::Run;
+            }
+            ask(
+                ApprovalKind::VaultRequest {
+                    method: method.clone(),
+                    url: url.clone(),
+                    host: host.clone(),
+                    entry,
+                    header: header.clone(),
+                    content: body.clone(),
+                },
+                None,
+                Some(rule),
+            )
+        }
+    }
+}
+
 pub fn decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision {
     match effect {
         Effect::None => Decision::Run,
         Effect::Generate(g) => decide_generate(mode, g, rules),
         Effect::Mcp(m) => decide_mcp(mode, m, rules),
         Effect::Web(w) => decide_web(mode, w, rules),
+        Effect::Vault(v) => decide_vault(mode, v, rules),
         // A question is not a permission: it waits for the user in every mode.
         Effect::Question { question, options } => ask(
             ApprovalKind::Question {

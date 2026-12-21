@@ -117,6 +117,19 @@ mockIPC((cmd, args) => {
       ];
     case "web_search_keys":
       return ["brave"];
+    case "vault_list":
+      return [
+        { name: "GITHUB_TOKEN", scope: { commands: ["gh"], hosts: ["api.github.com"] }, hint: "ghp_…9Q" },
+        { name: "NPM_TOKEN", scope: { commands: ["npm publish"], hosts: [] }, hint: "npm_…x2" },
+      ];
+    case "vault_reveal":
+      return "ghp_preview0000000000000000000000009Q";
+    case "vault_log":
+      return [
+        { entry: "GITHUB_TOKEN", action: "command", detail: "gh pr create --fill", chat: "Fix the checkout total", allowed: true, at: Date.now() - 6e5 },
+        { entry: "GITHUB_TOKEN", action: "request", detail: "DELETE https://api.github.com/repos/you/shop", chat: "Fix the checkout total", allowed: false, at: Date.now() - 36e5 },
+        { entry: "NPM_TOKEN", action: "reveal", detail: "Shown on the Vault page", chat: null, allowed: true, at: Date.now() - 9e7 },
+      ];
     case "agent_clis_ready":
       return [{ id: "claude", name: "Claude Code" }];
     case "skills_list":

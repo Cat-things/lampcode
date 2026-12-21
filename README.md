@@ -75,6 +75,7 @@ An approval can be allowed once, always allowed (scoped to a command prefix or a
 | Your prompts and the code the agent reads | The provider you picked for that chat, or the providers in the chain you picked. Nowhere else. |
 | API keys | Nowhere. They live in the OS keychain, or an age-encrypted file when there is no keychain. The UI only sees `sk-…last4`. |
 | Secret files (`.env`, SSH keys, cloud credentials, password vaults, browser profiles) | Nowhere, unless you approve that one file for that one provider. This holds in every mode, Yolo included. |
+| Vault entries | Only to the command or host you approve. The agent sees names, never values. |
 | Usage, analytics, crash reports | Nowhere. There is no telemetry, and every dependency is [audited](PLAN.md#dependency-audit) for phone-home code. |
 | Update checks | GitHub Releases, and only if you opt in. Packages are signature-verified. |
 

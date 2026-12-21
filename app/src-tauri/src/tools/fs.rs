@@ -528,6 +528,9 @@ pub(crate) mod tests {
             env: Arc::new(std::env::vars().collect()),
             on_output: Arc::new(|_| {}),
             session_id: "5f0c6d2e-1111-4222-8333-944455556666".into(),
+            vault: Arc::default(),
+            secrets: vec![],
+            mask: Arc::default(),
         }
     }
 

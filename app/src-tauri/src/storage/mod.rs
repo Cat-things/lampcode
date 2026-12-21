@@ -5,6 +5,7 @@ pub mod recap;
 pub mod sessions;
 pub mod settings;
 pub mod spend;
+pub mod vault;
 
 pub use db::{Db, StorageError};
 pub use settings::{ModelRef, Settings, SettingsEdit, SpendCap, Theme, UpdateCheck};

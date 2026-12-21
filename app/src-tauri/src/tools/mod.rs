@@ -9,11 +9,13 @@ pub mod media;
 pub mod search;
 pub mod shell;
 pub mod todo;
+pub mod vault;
 pub mod web;
 
 use crate::providers::ToolSpec;
 use crate::pty::Shells;
 use crate::security::guard::{Guard, PathCheck};
+use age::secrecy::SecretString;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,6 +42,8 @@ pub enum Effect {
     Mcp(Box<mcp::McpEffect>),
     /// Reads a web page.
     Web(web::WebEffect),
+    /// Uses secrets from the vault.
+    Vault(Box<vault::VaultEffect>),
     /// Asks the user something; the answer is the result.
     Question {
         question: String,
@@ -105,6 +109,12 @@ pub struct ToolCtx {
     pub on_output: Arc<dyn Fn(String) + Send + Sync>,
     /// The chat the call belongs to (generated files are kept per session).
     pub session_id: String,
+    /// What the vault holds (no values).
+    pub vault: Arc<Vec<crate::security::vault::VaultEntry>>,
+    /// The vault values this one call may use.
+    pub secrets: Vec<(String, SecretString)>,
+    /// Hides vault values in output.
+    pub mask: Arc<crate::security::mask::Mask>,
 }
 
 impl ToolCtx {

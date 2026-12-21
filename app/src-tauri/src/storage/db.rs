@@ -107,6 +107,8 @@ impl Db {
             "DELETE FROM settings",
             "DELETE FROM spend",
             "DELETE FROM allowlist_log",
+            "DELETE FROM vault_entries",
+            "DELETE FROM vault_log",
         ] {
             sqlx::query(q).execute(&mut *tx).await.map_err(db_err)?;
         }
@@ -358,7 +360,9 @@ mod tests {
                 "projects",
                 "sessions",
                 "settings",
-                "spend"
+                "spend",
+                "vault_entries",
+                "vault_log"
             ]
         );
     }

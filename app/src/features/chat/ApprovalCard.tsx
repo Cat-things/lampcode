@@ -15,6 +15,10 @@ function alwaysLabel(rule: AllowRule): string {
       return `Always allow ${rule.tool} in this chat`;
     case "web":
       return `Always allow ${rule.host} in this chat`;
+    case "vaultCommand":
+      return `Allow ${rule.entries.join(", ")} with \`${rule.prefix}\` in this chat`;
+    case "vaultRequest":
+      return `Allow ${rule.entry} with ${rule.method} on ${rule.host} in this chat`;
   }
 }
 
@@ -61,6 +65,18 @@ function Title({ req }: { req: ApprovalReq }) {
           Open a page on <span className="font-mono">{k.host}</span>?
         </>
       );
+    case "vaultCommand":
+      return (
+        <>
+          Run this command with <span className="font-mono">{k.entries.join(", ")}</span> from your vault?
+        </>
+      );
+    case "vaultRequest":
+      return (
+        <>
+          Send <span className="font-mono">{k.entry}</span> from your vault to <span className="font-mono">{k.host}</span>?
+        </>
+      );
     case "question":
       return <>{k.question}</>;
   }
@@ -100,7 +116,7 @@ function PermissionCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: App
           {req.danger}
         </p>
       )}
-      {k.kind === "command" && (
+      {(k.kind === "command" || k.kind === "vaultCommand") && (
         <>
           <pre className="mt-2 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] whitespace-pre-wrap">{k.command}</pre>
           <p className="mt-1 text-xs text-ink-muted">
@@ -166,6 +182,23 @@ function PermissionCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: App
         <pre className="mt-2 max-h-40 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] break-all whitespace-pre-wrap">
           {k.url}
         </pre>
+      )}
+      {k.kind === "vaultCommand" && (
+        <p className="mt-1 text-sm text-ink-muted">
+          The command gets the {k.entries.length === 1 ? "value" : "values"} as {k.entries.length === 1 ? "an environment variable" : "environment variables"}{" "}
+          and could pass {k.entries.length === 1 ? "it" : "them"} on. The agent only sees the masked output.
+        </p>
+      )}
+      {k.kind === "vaultRequest" && (
+        <>
+          <pre className="mt-2 max-h-60 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] break-all whitespace-pre-wrap">
+            {k.method} {k.url}
+            {k.content && `\n\n${k.content}`}
+          </pre>
+          <p className="mt-1 text-sm text-ink-muted">
+            LampCode puts the value in the <span className="font-mono">{k.header}</span> header. The agent never sees it.
+          </p>
+        </>
       )}
       <p className="mt-1 text-xs text-ink-faint">
         Requested by <span className="font-mono">{req.tool}</span>

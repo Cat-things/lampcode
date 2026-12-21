@@ -14,6 +14,7 @@ export type View =
   | { kind: "sessions" }
   | { kind: "providers"; providerId?: string }
   | { kind: "extensions" }
+  | { kind: "vault" }
   | { kind: "settings" };
 
 type Ctx = {
