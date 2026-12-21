@@ -68,9 +68,9 @@ describe("ProviderCeptionCard", () => {
       mockSettings({ achievements: [] });
       render(card);
       expect(await screen.findByText(TURTLES_TOAST)).toBeTruthy();
-      act(() => {
-        vi.advanceTimersByTime(TURTLES_TOAST_MS + 10);
-      });
+      // The toast can be on the page just before its effect sets the timer, so let that run first.
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      await act(() => vi.advanceTimersByTimeAsync(TURTLES_TOAST_MS));
       expect(screen.queryByText(TURTLES_TOAST)).toBeNull();
       expect(screen.getByText(CEPTION_TITLE)).toBeTruthy();
     } finally {

@@ -53,7 +53,7 @@ export function SettingsPage() {
 
       <Section title="Keys">
         <p className="mb-3 text-ink-muted">
-          API keys are stored in your system keychain. Environment variables like <code>GROQ_API_KEY</code> override
+          API keys are stored in your system keychain, or an encrypted file without one. Environment variables like <code>GROQ_API_KEY</code> override
           saved keys.
         </p>
         <KeychainTest />

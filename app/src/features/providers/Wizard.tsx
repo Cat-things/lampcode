@@ -155,7 +155,7 @@ export function Wizard({ onSaved, onClose }: { onSaved: (providerId: string) => 
           onChange={(e) => edit(setKey)(e.target.value)}
           className="mt-1 h-9 w-full rounded-md border border-line-strong bg-night px-3 font-mono text-ink"
         />
-        <p className="mt-1 text-ink-faint">Saved in your OS keychain, never in a settings file or a pack.</p>
+        <p className="mt-1 text-ink-faint">Saved in your OS keychain, or an encrypted file without one. Never in a settings file or a pack.</p>
         <label className="mt-3 block text-ink-muted" htmlFor="wizard-protocol">
           Protocol
         </label>

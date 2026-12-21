@@ -4,7 +4,7 @@
 <section class="section" id="context">
   <div class="wrap two">
     <div class="section-head" data-reveal>
-      <div class="head-row"><h2 class="t-h1">Long chats don't fall off a cliff</h2><span class="chip" data-tint="soon">In development</span></div>
+      <h2 class="t-h1">Long chats don't fall off a cliff</h2>
       <p class="t-lede">The composer shows how full the model's context is. Near 85%, older turns are summarized by a cheap model from your chain, so the conversation keeps its thread instead of erroring out.</p>
     </div>
 
@@ -66,7 +66,6 @@
 <style>
   .two { display: grid; gap: var(--s8); align-items: center; }
   @media (min-width: 1024px) { .two { grid-template-columns: 5fr 7fr; gap: var(--s12); } .two .section-head { margin: 0; } }
-  .head-row { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; }
   .ctx { padding: var(--s6); display: grid; gap: var(--s4); border-radius: var(--r-xl); }
   input[type="range"] { width: 100%; accent-color: var(--beam); height: 28px; cursor: pointer; }
   .bar { position: relative; display: flex; height: 36px; border-radius: var(--r-sm); background: var(--surface-1); border: 1px solid var(--line); overflow: hidden; }

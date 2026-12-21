@@ -7,3 +7,4 @@ dist/
 .claude/
 .superpowers/
 .playwright-mcp/
+app/src-tauri/resources/THIRD_PARTY_LICENSES.txt

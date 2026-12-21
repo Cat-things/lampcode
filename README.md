@@ -21,14 +21,24 @@
 </p>
 
 <p align="center">
-  <img src="website/public/og.png" width="760" alt="LampCode">
+  <img src="docs/images/approval.png" width="860" alt="The agent wants to change a file. An approval card shows the diff with buttons to allow or deny it.">
 </p>
 
 LampCode runs on your machine and sends your code to one place: the provider you chose. That can be any of 81 presets, a local server like Ollama, or an agent CLI you already use. There is no account to create and no LampCode server in between.
 
 ## Install
 
-LampCode is pre-release and no installer has been published yet, so for now [build from source](#build-from-source). Once a release is out it will be on [Releases](https://github.com/Cat-things/lampcode/releases), and on Linux:
+LampCode is in beta. Get it from [Releases](https://github.com/Cat-things/lampcode/releases); if that page is still empty, [build from source](#build-from-source).
+
+| | File |
+|---|---|
+| Windows 10 and 11 | `x64-setup.exe`, or the portable zip. SmartScreen warns about them because they aren't code-signed yet. |
+| Debian, Ubuntu 22.04+ | `.deb` (the package is called `lamp-code`) |
+| Fedora, openSUSE | `.rpm` |
+| Arch | `PKGBUILD` |
+| Any other Linux | `.AppImage` |
+
+Or on any x86-64 Linux:
 
 ```sh
 curl -fsSL https://cat-things.github.io/lampcode/install.sh | sh
@@ -49,6 +59,10 @@ Open a project folder, pick a model and ask for something. The agent reads your 
 **Context.** The agent follows `AGENTS.md`, `CLAUDE.md` and `LAMPCODE.md` in your project, and notes you save with `/remember`. When a chat gets close to the model's limit, older messages are summarised for the model while the transcript stays whole. Drop in files or paste screenshots, queue messages while the agent works, or steer it with Alt+Enter. Type `/` for commands, or add your own as Markdown files in `.lampcode/commands/`.
 
 **The workspace panel.** Ctrl+J opens a live terminal for the agent's commands, a diff of every change with per-file revert, a file browser with a quick editor, and the agent's todo list. Resize it or pop it out into its own window.
+
+<p align="center">
+  <img src="docs/images/changes.png" width="860" alt="The Changes tab next to a chat, with the edited file and a checkpoint to go back to.">
+</p>
 
 **Yearly recap.** From December 20 you get a look back at your year: prompts, models, streaks, files changed. It ends with a card you can save or copy. It is built from local history only and can be turned off in Settings.
 
@@ -92,7 +106,7 @@ Everything goes through one outbound client that can only reach hosts you config
 | 5 | Pooling: rate limits, fallback chains, spend caps | ✅ |
 | 6 | Context: project instructions, memory, compaction | ✅ |
 | 7 | Extensibility: MCP, skills, sub-agents, the Tool Maker, a secrets vault | ✅ |
-| 8 | Installers and releases | ❌ |
+| 8 | Installers and releases | ✅ |
 
 Details and decisions for each milestone are in [PLAN.md](PLAN.md).
 
@@ -111,6 +125,7 @@ pnpm tauri build        # build installers
 cd app/src-tauri && cargo test     # Rust, including agent runs against a mock model
 cd app && pnpm test                # frontend (Vitest)
 cd website && pnpm test            # website (Playwright)
+cd app && xvfb-run -a pnpm e2e     # the built app, Linux only, see app/e2e/session.ts
 ```
 
 After changing Tauri commands, regenerate the TypeScript bindings with `pnpm gen:ipc`. After editing a preset in `app/src-tauri/resources/providers/`, run `pnpm build:providers` from the repository root.
@@ -124,7 +139,8 @@ The app is Tauri 2: a Rust core (tokio, sqlx on SQLite, keyring and age, portabl
 | `app/src-tauri/resources/providers/` | One JSON file per provider preset, the same format as shareable provider packs |
 | `website/` | Astro site, built from `website/DESIGN.md` |
 | `brand/` | Logo, app icon and social image sources |
-| `docs/` | Integration notes and design docs |
+| `packaging/` | Arch package |
+| `docs/` | Integration notes, design docs and [how to release](docs/releasing.md) |
 
 ## FAQ
 
@@ -138,7 +154,7 @@ The app is Tauri 2: a Rust core (tokio, sqlx on SQLite, keyring and age, portabl
 
 ## Contributing
 
-Issues and pull requests are welcome. CI runs rustfmt, clippy with warnings as errors, the Rust and frontend tests, and a Tauri build on Windows and Ubuntu. Report security issues as described in [SECURITY.md](SECURITY.md), not in public issues.
+Issues and pull requests are welcome. CI runs rustfmt, clippy with warnings as errors, the Rust and frontend tests, and a Tauri build on Windows and Ubuntu, plus an end-to-end run of the built app on Ubuntu. Report security issues as described in [SECURITY.md](SECURITY.md), not in public issues.
 
 ## License
 

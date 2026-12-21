@@ -38,6 +38,13 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "appimage", "deb", "rpm"],
+    "publisher": "Lamp Studios",
+    "homepage": "https://github.com/Cat-things/lampcode",
+    "copyright": "Copyright (c) 2026 Lamp Studios",
+    "license": "MIT",
+    "category": "DeveloperTool",
+    "shortDescription": "Desktop coding agent",
+    "longDescription": "A desktop coding agent that talks to the model you pick, and nothing else.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -47,7 +54,9 @@
     ],
     "resources": {
       "resources/providers/": "resources/providers/",
-      "resources/models.snapshot.json": "resources/models.snapshot.json"
+      "resources/models.snapshot.json": "resources/models.snapshot.json",
+      "../../LICENSE": "resources/LICENSE",
+      "../../THIRD_PARTY_NOTICES.md": "resources/THIRD_PARTY_NOTICES.md"
     }
   }
 }

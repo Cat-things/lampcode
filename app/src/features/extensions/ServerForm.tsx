@@ -266,7 +266,7 @@ export function ServerForm({
           >
             Add a secret
           </button>
-          <p className="mt-1 text-ink-faint">Stored in your OS keychain, never in a settings file.</p>
+          <p className="mt-1 text-ink-faint">Stored in your OS keychain, or an encrypted file without one. Never in a settings file.</p>
         </fieldset>
 
         {error && (

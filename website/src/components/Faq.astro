@@ -3,10 +3,10 @@ import { repoUrl } from "../lib/release";
 const faqs: { q: string; a: string }[] = [
   { q: "Is it actually free?", a: "LampCode is free and open source. Models cost whatever their provider charges, and many providers have free tiers or free models, which the app marks with a FREE badge. A model running on your own computer through Ollama or LM Studio costs nothing at all." },
   { q: "Where are my API keys kept?", a: "In your operating system's keychain: Windows Credential Manager, or the Secret Service on Linux. If there's no keychain, they go into a file encrypted with a passphrase you choose. They're never written in plain text, and the app's interface only ever sees the last four characters." },
-  { q: "Does it phone home?", a: "No. There's no LampCode server to phone. No analytics, no crash reports, no account. The only optional call is an update check, and the app asks you once, on first launch, whether you want it." },
+  { q: "Does it phone home?", a: "No. There's no LampCode server to phone. No analytics, no crash reports, no account. The app asks you once, on first launch, whether it may check GitHub for updates, and it doesn't until you say yes." },
   { q: "Does it work offline?", a: "Yes, with a local model. LampCode finds Ollama, LM Studio, llama.cpp and a dozen other local servers on your machine automatically, and nothing needs the internet." },
-  { q: "What happens to my code?", a: "The files the agent reads are sent to the model provider you chose for that chat, and to nobody else. Once the agent can read files on its own, a guard keeps .env files and private keys out of its reach. What the provider does with it is down to their terms, which is why every provider in the app links to its own docs." },
-  { q: "Which operating systems are supported?", a: "Windows 10 and 11, and Linux (AppImage, .deb and .rpm, with an AUR package planned). The code is portable and a macOS build may come later, but it isn't tested or signed yet." },
+  { q: "What happens to my code?", a: "The files the agent reads are sent to the model provider you chose for that chat, and to nobody else. A guard keeps .env files and private keys out of the agent's reach unless you approve that one file. What the provider does with it is down to their terms, which is why every provider in the app links to its own docs." },
+  { q: "Which operating systems are supported?", a: "Windows 10 and 11, and Linux (AppImage, .deb and .rpm, plus a PKGBUILD for Arch). The code is portable and a macOS build may come later, but it isn't tested or signed yet." },
   { q: "Is it open source?", a: "Yes, under the MIT license. The source, the issue tracker and every release are on GitHub." },
 ];
 ---

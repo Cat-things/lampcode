@@ -1,0 +1,158 @@
+# Builds the packages, signs the two that can update themselves and makes a DRAFT release.
+# Nothing is public until someone publishes the draft. See docs/releasing.md.
+#
+# Started by hand it only builds, and the packages are attached to the run.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        env:
+          PUBLIC_KEY: ${{ vars.LAMPCODE_UPDATE_PUBKEY }}
+        run: |
+          version=$(jq -r .version app/src-tauri/tauri.conf.json)
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' app/src-tauri/Cargo.toml | head -n 1)
+          [ "$version" = "$cargo" ] || { echo "::error::tauri.conf.json says $version, Cargo.toml says $cargo"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag is $GITHUB_REF_NAME, the app is $version"; exit 1; }
+            [ -n "$PUBLIC_KEY" ] || { echo "::error::The variable LAMPCODE_UPDATE_PUBKEY is not set, see docs/releasing.md"; exit 1; }
+            grep -q "^## $version\b" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          # The oldest supported Ubuntu, so the packages also run on older systems.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      LAMPCODE_UPDATE_PUBKEY: ${{ vars.LAMPCODE_UPDATE_PUBKEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux system deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf libdbus-1-dev pkg-config rpm
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+
+      - run: pnpm install --frozen-lockfile
+      - name: Collect the licenses of the libraries
+        run: |
+          node scripts/build-licenses.mjs ${{ matrix.target }} app/src-tauri/resources/THIRD_PARTY_LICENSES.txt
+      - name: Build the packages
+        run: pnpm --filter lampcode tauri build --config src-tauri/tauri.release.json
+
+      - name: Collect the packages
+        run: |
+          mkdir out
+          cd app/src-tauri/target/release
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp bundle/nsis/*-setup.exe "$GITHUB_WORKSPACE/out/"
+            dir="LampCode_${VERSION}_x64-portable"
+            mkdir "$dir"
+            cp -r lampcode.exe resources "$dir/"
+            7z a "$GITHUB_WORKSPACE/out/$dir.zip" "$dir" > /dev/null
+          else
+            cp bundle/appimage/*.AppImage bundle/deb/*.deb bundle/rpm/*.rpm "$GITHUB_WORKSPACE/out/"
+          fi
+          ls -l "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ runner.os }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    needs: [check, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The key is only given to the signing step, and no install script runs in this job.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter lampcode
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: out
+
+      - name: Sign the packages that update themselves
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          for f in "LampCode_${VERSION}_x64-setup.exe" "LampCode_${VERSION}_amd64.AppImage"; do
+            app/node_modules/.bin/tauri signer sign "out/$f" > /dev/null
+          done
+      - name: Check the signatures against the key in the app
+        env:
+          PUBLIC_KEY: ${{ vars.LAMPCODE_UPDATE_PUBKEY }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y minisign
+          bash scripts/verify-release.sh out "$PUBLIC_KEY"
+
+      - name: Checksums and the Arch package
+        run: |
+          deb="LampCode_${VERSION}_amd64.deb"
+          sum=$(sha256sum "out/$deb" | cut -d' ' -f1)
+          sed -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s/^sha256sums=.*/sha256sums=('$sum')/" \
+            packaging/arch/PKGBUILD > out/PKGBUILD
+          cd out
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="LampCode $VERSION"
+          case "$VERSION" in 0.*) title="$title beta" ;; esac
+          awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" out/* --draft --verify-tag --title "$title" --notes-file notes.md

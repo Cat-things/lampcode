@@ -150,6 +150,8 @@ export async function runSession(key: string, screenshots?: string): Promise<Ses
     DISPLAY: process.env.DISPLAY,
     XAUTHORITY: process.env.XAUTHORITY,
     LANG: "C.UTF-8",
+    // 2 for sharp screenshots.
+    GDK_SCALE: process.env.GDK_SCALE,
     HOME: home,
     XDG_DATA_HOME: join(home, "data"),
     XDG_CONFIG_HOME: join(home, "config"),

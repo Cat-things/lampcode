@@ -1,7 +1,8 @@
 # Third-party notices
 
-LampCode bundles the following third-party material. Libraries pulled in as
-dependencies keep their own license files in their packages.
+LampCode bundles the following third-party material. The licenses of the
+libraries it is built with are in `resources/THIRD_PARTY_LICENSES.txt` in every
+released package, collected by `scripts/build-licenses.mjs`.
 
 ## models.dev data
 

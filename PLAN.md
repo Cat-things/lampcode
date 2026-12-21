@@ -443,14 +443,25 @@ User decision (2026-12-19): a vault the agent can use but never read, modelled o
 ## Milestone 8: Ship it
 
 ### Task 8.1: Packaging + release
-- [ ] NSIS + portable zip (Windows), AppImage/.deb/.rpm (Linux), `packaging/arch/PKGBUILD` (binary from release AppImage/deb), `.github/workflows/release.yml` on tag push, Tauri updater signatures (key stored as GH secret, documented). Updater only active if user opted in.
+- [x] NSIS + portable zip (Windows), AppImage/.deb/.rpm (Linux), `packaging/arch/PKGBUILD` (binary from release AppImage/deb), `.github/workflows/release.yml` on tag push, Tauri updater signatures (key stored as GH secret, documented). Updater only active if user opted in.
 
 ### Task 8.2: Secrets-in-plaintext test + e2e smoke
-- [ ] `scripts/scan-secrets.ts`: scripted session with a canary key against the mock server, then greps built frontend bundle + app data dir + logs for the canary. Must find zero.
-- [ ] Playwright/WebDriver smoke (tauri-driver on Linux CI): launch, add provider (mock), send message, approve edit, undo.
+- [x] `scripts/scan-secrets.ts`: scripted session with a canary key against the mock server, then greps built frontend bundle + app data dir + logs for the canary. Must find zero.
+- [x] Playwright/WebDriver smoke (tauri-driver on Linux CI): launch, add provider (mock), send message, approve edit, undo.
 
 ### Task 8.3: Docs
-- [ ] `README.md` with real screenshots, `SECURITY.md` (§0 in plain words + threat model: stolen laptop, malicious repo/prompt injection, malicious MCP server, compromised provider), `THIRD_PARTY_NOTICES.md`, `LICENSE`. **Milestone 8 done.**
+- [x] `README.md` with real screenshots, `SECURITY.md` (§0 in plain words + threat model: stolen laptop, malicious repo/prompt injection, malicious MCP server, compromised provider), `THIRD_PARTY_NOTICES.md`, `LICENSE`. **Milestone 8 done.**
+
+### Milestone 8 rulings (2026-12-21)
+- **Version 0.1.0, "beta" in the release title only.** GitHub's "latest" release skips pre-releases, and the updater, `install.sh` and the website all read it.
+- **`release.yml` makes a draft.** The maintainer creates the signing key, stores it as GitHub secrets and publishes the draft (`docs/releasing.md`). Until then no release exists. The workflow itself has not run yet.
+- **No updater plugin.** `tauri-plugin-updater` brings its own HTTP client, which would go around `GuardedClient`. `update.rs` does the same job with `minisign-verify` and also checks that the signature names the file. A build without `LAMPCODE_UPDATE_PUBKEY` only links to the release page.
+- **`freezePrototype` is off.** It was on since the scaffold. It made a bundled library throw in the workspace panel, which left every project chat blank in the real app; neither the unit tests nor the browser preview can show that. The strict CSP stays. An error boundary now keeps a failure inside its part of the window.
+- **Without a system keychain the first key could not be saved**, because nothing asked for a passphrase. The Providers page does now.
+- **The end-to-end test runs the built app on Linux**, with a scripted model and no keychain. It passed on the debug build, the installed `.deb` and the AppImage. Opening a folder is written to the database directly, because WebDriver can't reach the system's dialog.
+- **Not tested:** the Windows installer and portable zip on a real Windows machine, the `.rpm` and Arch package on their own systems, a real update from one version to the next, and any provider with a real key.
+- **The packages carry the licenses of all libraries**, collected at release time.
+- **The `.deb` and `.rpm` are called `lamp-code`.** Tauri derives that from the product name and has no setting for it.
 
 ## Milestone 9: Website
 
@@ -473,7 +484,7 @@ User decision (2026-12-19): a vault the agent can use but never read, modelled o
 - **No release exists yet**, so download buttons fall back to the releases page and "Build from source". The build picks up real assets automatically once a release is published.
 - **Screenshots come from `app/preview/`** (the real UI with fake data), because the spec's "real screenshots at the end of M8" can't exist yet. Retake them after M8.
 - **Fonts ship unmodified:** both Mona Sans and Monaspace have a Reserved Font Name under the OFL, so subsetting them would require renaming. Monaspace is not preloaded.
-- **Logo:** an original lamp-and-cone mark drawn for the site. The app icon is still Tauri's default (orange) and is replaced in M8.
+- **Logo:** an original lamp-and-cone mark drawn for the site. The app icon is made from `brand/icon.svg`.
 - **`reference/scoutcode-home.html` was never present**, so the site was written without opening it (see ORIGINALITY.md).
 - **Base path:** served from GitHub Pages at `/lampcode` until a custom domain is set in `website/site.config.mjs`.
 - **Playwright tests** can reuse an installed Chromium via `PW_CHROMIUM`. CI installs the matching browser.
@@ -608,6 +619,7 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |
 | jsonwebtoken (aws_lc_rs, use_pem) + signature, untrusted, pem, simple_asn1 | 12.0.0 / 3.0.0 / 0.7.1 / 4.0.0 / 0.6.4 | yes, clean | RS256 signing for the Vertex service-account token; reuses the aws-lc-rs backend rustls already builds, no OpenSSL |
 | aws-lc-rs (now a normal dependency) | 1.19.0 | yes, clean | already compiled for rustls and jsonwebtoken; Bedrock SigV4 uses its `hmac` and `digest` modules, so no `aws-sigv4` / smithy crate tree and no new crate. No OpenSSL |
+| minisign-verify | 0.3.2 | yes, clean (no dependencies, no build script, no network code) | checks the signature of an update |
 | base64 | 0.23.1 | yes, clean | decodes base64 images from media APIs and encodes files for the chat viewer (Milestone 3.5); also the throwaway RSA key in the Vertex token test. Was dev only before. |
 | aws-sigv4 (NOT added) | 1.6.6 | metadata only | needs aws-credential-types, aws-smithy-http, aws-smithy-runtime-api, aws-smithy-types, tracing, time; a small in-tree signer is verified against AWS's own test suite instead |
 | azure_identity (NOT added) | 1.0.0 | metadata only | pulls azure_core with its own HTTP client (bypasses the guarded client) and an optional openssl feature; Azure is key only |
