@@ -33,6 +33,7 @@ const msg = (role: StoredMessage["role"], content: string, over: Partial<StoredM
   cost: null,
   error: null,
   tool: null,
+  attachments: [],
   createdAt: 1,
   ...over,
 });

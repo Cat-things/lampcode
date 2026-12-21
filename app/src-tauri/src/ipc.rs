@@ -4,7 +4,8 @@
 
 use crate::agent::permissions::{ApprovalAnswer, Mode};
 use crate::agent::{
-    AgentInput, Approvals, Route, SessionEvent, Step, TurnInput, record_refused, run_agent_turn, run_turn,
+    AgentInput, Approvals, Route, SessionEvent, Steering, Step, TurnInput, instructions, record_refused,
+    run_agent_turn, run_turn,
 };
 use crate::media::{MediaKind, MediaSet, MediaStore};
 use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
@@ -16,6 +17,7 @@ use crate::providers::health::{self, HealthResult};
 use crate::providers::hub::{Hub, KeyState, ProviderView};
 use crate::providers::packs::{self, ImportPreview};
 use crate::providers::preset::{FreeTier, Preset};
+use crate::providers::quirks::ImageSupport;
 use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, WizardSaveInput};
 use crate::providers::{ProviderError, RateLimitInfo, adapters};
 use crate::pty::Shells;
@@ -29,7 +31,7 @@ use crate::storage::spend::{ProviderSpend, SessionCost};
 use crate::storage::{Db, ModelRef, Settings, SettingsEdit};
 use crate::tools::checkpoint::Checkpoints;
 use age::secrecy::SecretString;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -38,7 +40,10 @@ use tauri::{AppHandle, Manager, Runtime, State, Wry};
 use tauri_specta::{Builder, collect_commands};
 use tokio_util::sync::CancellationToken;
 
+mod context;
 mod workspace;
+
+pub use context::Drafts;
 
 /// Path of the generated bindings, relative to `src-tauri/`.
 pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
@@ -57,13 +62,29 @@ pub struct Turns(Mutex<HashMap<String, (u64, CancellationToken)>>);
 pub struct AgentState {
     pub approvals: Arc<Approvals>,
     shells: Mutex<HashMap<String, Arc<Shells>>>,
+    /// Inbox of each chat's latest agent turn.
+    steering: Mutex<HashMap<String, Arc<Steering>>>,
 }
 
 impl AgentState {
     fn shells(&self, session_id: &str) -> Arc<Shells> {
         Arc::clone(self.shells.lock().unwrap().entry(session_id.to_string()).or_default())
     }
+    /// A fresh inbox for a turn that is about to start.
+    fn new_steering(&self, session_id: &str) -> Arc<Steering> {
+        let s = Arc::<Steering>::default();
+        self.steering
+            .lock()
+            .unwrap()
+            .insert(session_id.to_string(), Arc::clone(&s));
+        s
+    }
+    fn steer(&self, session_id: &str, text: String) -> bool {
+        let s = self.steering.lock().unwrap().get(session_id).cloned();
+        s.is_some_and(|s| s.push(text))
+    }
     fn kill_session(&self, session_id: &str) {
+        self.steering.lock().unwrap().remove(session_id);
         let s = self.shells.lock().unwrap().remove(session_id);
         if let Some(s) = s {
             s.kill_all();
@@ -1114,12 +1135,16 @@ fn model_step(hub: &Hub, keys: &KeyStore, model: &ModelRef) -> Result<Step, Stri
             m.output_modalities.as_deref().unwrap_or_default().join(" and ")
         ));
     }
+    let images = preset.as_ref().is_some_and(|p| p.quirks.images == ImageSupport::Native);
     Ok(Step {
         provider,
         provider_name: preset.map(|p| p.name).unwrap_or_else(|| model.provider_id.clone()),
         model: model.clone(),
-        prices: entry.and_then(|m| m.price_in.zip(m.price_out)),
+        prices: entry.as_ref().and_then(|m| m.price_in.zip(m.price_out)),
         secret,
+        context: entry.as_ref().and_then(|m| m.context),
+        // The provider's API must take images, and the model must not be known to refuse them.
+        images: images && entry.and_then(|m| m.vision) != Some(false),
     })
 }
 
@@ -1163,6 +1188,30 @@ fn chain_steps(hub: &Hub, keys: &KeyStore, settings: &Settings, name: &str) -> R
     Ok(steps)
 }
 
+/// The model or chain a chat uses, ready to answer. Not for agent CLIs.
+fn build_route(hub: &Hub, keys: &KeyStore, settings: &Settings, model: &ModelRef) -> Result<Route, String> {
+    let steps = if model.provider_id == chain::CHAIN_PROVIDER {
+        chain_steps(hub, keys, settings, &model.model_id)?
+    } else {
+        vec![model_step(hub, keys, model)?]
+    };
+    Ok(Route::new(
+        model.clone(),
+        steps,
+        Arc::clone(&hub.limits),
+        settings.spend_caps.clone(),
+    ))
+}
+
+/// A message on its way out.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Outgoing {
+    pub text: String,
+    /// Draft ids from the attach commands.
+    pub attachments: Vec<String>,
+}
+
 /// Run one chat turn. Progress streams through `on_event` (errors too); the
 /// command returns when the turn is over.
 #[tauri::command]
@@ -1178,17 +1227,20 @@ async fn chat_send(
     app: AppHandle,
     session_id: String,
     model: ModelRef,
-    text: String,
+    message: Outgoing,
     on_event: Channel<SessionEvent>,
 ) -> Result<(), String> {
+    let Outgoing { text, attachments } = message;
+    let drafts = app.state::<Drafts>();
     let cps = app.state::<Arc<Checkpoints>>();
     let media = app.state::<Arc<MediaStore>>();
-    if text.trim().is_empty() {
+    if text.trim().is_empty() && attachments.is_empty() {
         return Err("The message is empty.".into());
     }
+    let has_image = drafts.check(&attachments)?;
     let settings = db.settings().await.map_err(ui_err)?;
     let is_agent = model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX);
-    let steps = if is_agent {
+    let route = if is_agent {
         let cwd = session_dir(&db, &session_id).await;
         match agent_cli::prepare(
             &model.provider_id,
@@ -1198,13 +1250,15 @@ async fn chat_send(
         )
         .await
         {
-            Ok(p) => vec![Step {
+            Ok(p) => Route::single(Step {
                 provider: Box::new(p),
                 provider_name: model.provider_id.clone(),
                 model: model.clone(),
                 prices: None,
                 secret: None,
-            }],
+                context: None,
+                images: false,
+            }),
             Err(ProviderError::Ception(c)) => {
                 // Keep what the user typed: the message is saved before the card is shown.
                 let _ = record_refused(&db, &session_id, &text, &|e| {
@@ -1219,19 +1273,20 @@ async fn chat_send(
             }
             Err(e) => return Err(provider_err(e)),
         }
-    } else if model.provider_id == chain::CHAIN_PROVIDER {
-        chain_steps(&hub, &keys, &settings, &model.model_id)?
     } else {
-        vec![model_step(&hub, &keys, &model)?]
+        build_route(&hub, &keys, &settings, &model)?
     };
-    let route = Route::new(
-        model.clone(),
-        steps,
-        Arc::clone(&hub.limits),
-        settings.spend_caps.clone(),
-    );
+    if has_image && !route.sees_images() {
+        return Err(format!(
+            "{} can't see images here. Remove the image or pick a model that can.",
+            model.model_id
+        ));
+    }
     // Unregistered when `_turn` drops, on every path out of here.
     let (_turn, cancel) = begin_turn(&turns, &db, &session_id, &model).await?;
+    let attachments = drafts.take(&attachments, &session_id, &media)?;
+    let files = Some(Arc::clone(&*media));
+    let global_dir = instructions::global_dir();
     let emit = |ev: SessionEvent| {
         let _ = on_event.send(ev);
     };
@@ -1252,6 +1307,9 @@ async fn chat_send(
                 route,
                 session_id: &session_id,
                 user_text: text,
+                attachments,
+                files,
+                global_dir,
                 cancel,
                 project,
                 deny_patterns: settings.deny_patterns,
@@ -1259,6 +1317,7 @@ async fn chat_send(
                 env: agent_cli::scrubbed_env(std::env::vars().collect(), &hub.secret_env_names()),
                 shells: agent.shells(&session_id),
                 approvals: Arc::clone(&agent.approvals),
+                steer: agent.new_steering(&session_id),
                 checkpoints: Arc::clone(&cps),
                 media: Some(media_set(
                     &hub,
@@ -1276,6 +1335,9 @@ async fn chat_send(
                 route,
                 session_id: &session_id,
                 user_text: text,
+                attachments,
+                files,
+                global_dir,
                 cancel,
             };
             let _ = run_turn(input, &emit).await;
@@ -1525,6 +1587,17 @@ pub fn builder() -> Builder<Wry> {
         chain_save,
         chain_delete,
         cost_summary,
+        context::attach_pick::<Wry>,
+        context::attach_dropped,
+        context::attach_image,
+        context::attach_remove,
+        context::chat_steer,
+        context::chat_compact,
+        context::context_info,
+        context::memory_add,
+        context::custom_commands,
+        context::tools_list,
+        context::session_export::<Wry>,
         projects_list,
         project_pick::<Wry>,
         project_remove,

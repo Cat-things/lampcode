@@ -152,6 +152,31 @@ export const commands = {
 	chainSave: (chain: Chain, replaces: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_save", { chain, replaces }, options),
 	chainDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_delete", { name }, options),
 	costSummary: (sessionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CostSummary_Serialize>("cost_summary", { sessionId }, options),
+	attachPick: (options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_pick", undefined, options),
+	/**  Attach the files that were just dropped on the window. */
+	attachDropped: (options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_dropped", undefined, options),
+	/**  Attach an image pasted from the clipboard. */
+	attachImage: (bytes: number[], options?: InvokeOptions) => __TAURI_INVOKE<DraftInfo>("attach_image", { bytes }, options),
+	attachRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("attach_remove", { id }, options),
+	/**
+	 *  Hand the agent a message while it works. False when no agent turn is running, so the caller
+	 *  keeps the message.
+	 */
+	chatSteer: (sessionId: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("chat_steer", { sessionId, text }, options),
+	/**  `/compact`. False when there is nothing worth summarising. */
+	chatCompact: (sessionId: string, model: ModelRef, onEvent: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("chat_compact", { sessionId, model, onEvent }, options),
+	/**  The context meter for a chat that isn't running. */
+	contextInfo: (sessionId: string, model: ModelRef, options?: InvokeOptions) => __TAURI_INVOKE<ContextInfo_Serialize>("context_info", { sessionId, model }, options),
+	/**
+	 *  `/remember`: add a note to the project's memory, or the global one without a project. Returns
+	 *  the file it went to.
+	 */
+	memoryAdd: (projectId: string | null, note: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("memory_add", { projectId, note }, options),
+	customCommands: (projectId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CustomCommand[]>("custom_commands", { projectId }, options),
+	/**  `/tools`: what the agent can use in a project chat. */
+	toolsList: (options?: InvokeOptions) => __TAURI_INVOKE<ToolInfo[]>("tools_list", undefined, options),
+	/**  `/export`: save the chat as Markdown where the user chooses. `None` when they cancel. */
+	sessionExport: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("session_export", { sessionId }, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),
 	/**  Opens the OS folder picker. Returns `None` if the user cancels. */
 	projectPick: (options?: InvokeOptions) => __TAURI_INVOKE<Project | null>("project_pick", undefined, options),
@@ -166,7 +191,7 @@ export const commands = {
 	 *  Run one chat turn. Progress streams through `on_event` (errors too); the
 	 *  command returns when the turn is over.
 	 */
-	chatSend: (sessionId: string, model: ModelRef, text: string, onEvent: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_send", { sessionId, model, text, onEvent }, options),
+	chatSend: (sessionId: string, model: ModelRef, message: Outgoing, onEvent: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_send", { sessionId, model, message, onEvent }, options),
 	chatCancel: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("chat_cancel", { sessionId }, options),
 	/**  Switch a session's permission mode. Takes effect from the next tool call, even mid-turn. */
 	sessionSetMode: (sessionId: string, mode: Mode, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_set_mode", { sessionId, mode }, options),
@@ -335,6 +360,19 @@ export type ApprovalReq_Serialize = {
 	provider: string,
 };
 
+/**  What was added, and why the rest was not. */
+export type AttachResult = {
+	added: DraftInfo[],
+	problems: string[],
+};
+
+/**  Something the user added to a message. */
+export type Attachment = 
+/**  Kept in the media store; `file` is its name there. */
+{ kind: "image"; name: string; file: string } | 
+/**  A text file, as it was when it was attached. */
+{ kind: "text"; name: string; text: string; truncated: boolean };
+
 export type BlockedAttempt = {
 	host: string,
 	reason: string,
@@ -373,6 +411,31 @@ export type Confirmation = {
 	envAllow: string[],
 };
 
+/**  How full the context is, for the meter in the composer. */
+export type ContextInfo = ContextInfo_Serialize | ContextInfo_Deserialize;
+
+/**  How full the context is, for the meter in the composer. */
+export type ContextInfo_Deserialize = {
+	used: number,
+	/**  The model's window; `None` when unknown. */
+	limit?: number | null,
+	/**  The first message still sent word for word, once the chat was compacted. */
+	keptFrom?: string | null,
+	/**  What stands in for everything before it. */
+	summary?: string | null,
+};
+
+/**  How full the context is, for the meter in the composer. */
+export type ContextInfo_Serialize = {
+	used: number,
+	/**  The model's window; `None` when unknown. */
+	limit: number | null,
+	/**  The first message still sent word for word, once the chat was compacted. */
+	keptFrom: string | null,
+	/**  What stands in for everything before it. */
+	summary: string | null,
+};
+
 /**  `/cost` and the Providers page: what this chat and each provider cost so far. */
 export type CostSummary = CostSummary_Serialize | CostSummary_Deserialize;
 
@@ -386,6 +449,15 @@ export type CostSummary_Deserialize = {
 export type CostSummary_Serialize = {
 	session: SessionCost | null,
 	providers: ProviderSpend[],
+};
+
+export type CustomCommand = {
+	/**  Without the slash. */
+	name: string,
+	description: string,
+	body: string,
+	/**  Comes from the project folder, not from the user's own commands. */
+	project: boolean,
 };
 
 export type DangerRule = {
@@ -439,6 +511,14 @@ export type DetectedServer_Serialize = {
 	label: string,
 	/**  The server answered 401: it needs a key. */
 	authRequired: boolean,
+};
+
+export type DraftInfo = {
+	id: string,
+	name: string,
+	image: boolean,
+	/**  Only the start of the file will be sent. */
+	truncated: boolean,
 };
 
 /**
@@ -709,6 +789,13 @@ export type ModelRef = {
 export type NetworkStatus = {
 	allowed: AllowedHost[],
 	blocked: BlockedAttempt[],
+};
+
+/**  A message on its way out. */
+export type Outgoing = {
+	text: string,
+	/**  Draft ids from the attach commands. */
+	attachments: string[],
 };
 
 /**  What the user is asked to confirm for one pack. */
@@ -1038,6 +1125,14 @@ export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessa
 { type: "stepSaved"; message: StoredMessage_Deserialize } | { type: "toolStarted"; callId: string; name: string } | 
 /**  Live output of a running tool (shell). */
 { type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Deserialize } | { type: "approvalRequested"; request: ApprovalReq_Deserialize } | { type: "approvalResolved"; id: string } | 
+/**  How full the context window is. */
+{ type: "context"; info: ContextInfo_Deserialize } | 
+/**  The older messages are being summarised. */
+{ type: "compacting" } | 
+/**  Summarising failed; the turn goes on with the full history. */
+{ type: "compactFailed"; message: string } | 
+/**  Steering messages the turn ended without delivering. */
+{ type: "steerReturned"; texts: string[] } | 
 /**  The agent replaced its todo list. */
 { type: "todos"; todos: Todo[] } | 
 /**
@@ -1056,6 +1151,14 @@ export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage
 { type: "stepSaved"; message: StoredMessage_Serialize } | { type: "toolStarted"; callId: string; name: string } | 
 /**  Live output of a running tool (shell). */
 { type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Serialize } | { type: "approvalRequested"; request: ApprovalReq_Serialize } | { type: "approvalResolved"; id: string } | 
+/**  How full the context window is. */
+{ type: "context"; info: ContextInfo_Serialize } | 
+/**  The older messages are being summarised. */
+{ type: "compacting" } | 
+/**  Summarising failed; the turn goes on with the full history. */
+{ type: "compactFailed"; message: string } | 
+/**  Steering messages the turn ended without delivering. */
+{ type: "steerReturned"; texts: string[] } | 
 /**  The agent replaced its todo list. */
 { type: "todos"; todos: Todo[] } | 
 /**
@@ -1292,6 +1395,8 @@ export type StoredMessage_Deserialize = {
 	error?: string | null,
 	/**  Tool results only. */
 	tool?: ToolMeta_Deserialize | null,
+	/**  User messages only. */
+	attachments?: Attachment[],
 	/**  Unix millis. */
 	createdAt: number | null,
 };
@@ -1311,6 +1416,8 @@ export type StoredMessage_Serialize = {
 	error: string | null,
 	/**  Tool results only. */
 	tool: ToolMeta_Serialize | null,
+	/**  User messages only. */
+	attachments: Attachment[],
 	/**  Unix millis. */
 	createdAt: number | null,
 };
@@ -1331,6 +1438,12 @@ export type ToolCall = {
 	name: string,
 	/**  JSON text of the arguments, exactly as the model produced it. */
 	arguments: string,
+};
+
+export type ToolInfo = {
+	name: string,
+	description: string,
+	readOnly: boolean,
 };
 
 /**  What the transcript shows for a tool result besides its text. */
@@ -1360,6 +1473,7 @@ export type UpdateCheck = "notAsked" | "enabled" | "disabled";
 export type Usage = Usage_Serialize | Usage_Deserialize;
 
 export type Usage_Deserialize = {
+	/**  Every prompt token, cached ones included. */
 	input: number,
 	output: number,
 	cached: number,
@@ -1368,6 +1482,7 @@ export type Usage_Deserialize = {
 };
 
 export type Usage_Serialize = {
+	/**  Every prompt token, cached ones included. */
 	input: number,
 	output: number,
 	cached: number,

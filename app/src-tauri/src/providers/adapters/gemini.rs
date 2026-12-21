@@ -29,10 +29,15 @@ pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
     let mut input: Vec<Value> = Vec::new();
     for (at, m) in req.messages.iter().enumerate() {
         match m.role {
-            Role::User => input.push(json!({
-                "type": "user_input",
-                "content": [{ "type": "text", "text": m.content }],
-            })),
+            Role::User => {
+                let mut content = vec![json!({ "type": "text", "text": m.content })];
+                content.extend(
+                    m.images
+                        .iter()
+                        .map(|i| json!({ "type": "image", "mime_type": i.mime, "data": i.data })),
+                );
+                input.push(json!({ "type": "user_input", "content": content }));
+            }
             Role::Assistant => {
                 // Thought signatures were packed into the first call's id.
                 let sigs = m

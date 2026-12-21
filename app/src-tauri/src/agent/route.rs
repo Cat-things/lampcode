@@ -3,7 +3,7 @@
 
 use crate::agent::turn::{Partial, SessionEvent, stream_reply, turn_cost};
 use crate::providers::ratelimit::RateLimitTracker;
-use crate::providers::{ChatRequest, Provider, ProviderError};
+use crate::providers::{ChatMessage, ChatRequest, Provider, ProviderError};
 use crate::storage::{Db, ModelRef, SpendCap, StorageError};
 use age::secrecy::{ExposeSecret, SecretString};
 use std::collections::BTreeMap;
@@ -21,11 +21,30 @@ pub struct Step {
     /// The provider key, so an error that echoes it back is scrubbed even when the key has no
     /// recognisable shape (see `ProviderError::display_scrubbed`).
     pub secret: Option<SecretString>,
+    /// Context window in tokens, when known.
+    pub context: Option<u32>,
+    /// The model takes images.
+    pub images: bool,
 }
 
 impl Step {
     pub fn error_text(&self, e: &ProviderError) -> String {
         e.display_scrubbed(self.secret.as_ref().map(|k| k.expose_secret()))
+    }
+
+    /// The history for this model: images become a note when it can't see them.
+    pub(crate) fn visible(&self, messages: &[ChatMessage]) -> Vec<ChatMessage> {
+        let mut out = messages.to_vec();
+        if !self.images {
+            for m in out.iter_mut().filter(|m| !m.images.is_empty()) {
+                let n = m.images.len();
+                m.images.clear();
+                m.content.push_str(&format!(
+                    "\n\n[{n} attached image(s) left out: this model can't see images.]"
+                ));
+            }
+        }
+        out
     }
 }
 
@@ -85,12 +104,89 @@ impl Route {
         }
     }
 
+    /// The context window of the model that answered last (the first one before that).
+    pub fn limit(&self) -> Option<u32> {
+        self.steps[*self.current.lock().unwrap()].context
+    }
+
+    /// Whether any model here takes images.
+    pub fn sees_images(&self) -> bool {
+        self.steps.iter().any(|s| s.images)
+    }
+
+    /// One question to the cheapest model that can answer it, outside the conversation. Models
+    /// whose window is under `size` tokens come last. Tries the next one on any failure.
+    pub(crate) async fn ask_cheapest(
+        &self,
+        db: &Db,
+        session_id: &str,
+        size: u32,
+        cancel: &CancellationToken,
+        request: impl Fn(&Step) -> ChatRequest,
+    ) -> Result<String, String> {
+        let store = |e: StorageError| crate::security::redact(&e.to_string()).into_owned();
+        let mut order: Vec<&Step> = self.steps.iter().collect();
+        let key = |s: &Step| {
+            let small = s.context.is_some_and(|c| c < size.saturating_mul(2));
+            (small, s.prices.map_or(f64::INFINITY, |(i, o)| i + o))
+        };
+        order.sort_by(|a, b| {
+            let (a, b) = (key(a), key(b));
+            a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+        });
+        let capped = db.caps_hit(&self.caps).await.map_err(store)?;
+        let mut why = "every model is at its spend cap or resting".to_string();
+        for step in order {
+            if capped.contains_key(&step.model.provider_id) || self.limits.cooling_secs(&step.model).is_some() {
+                continue;
+            }
+            let watch = |ev: SessionEvent| {
+                if let SessionEvent::RateLimit { info, .. } = &ev {
+                    self.limits.observe(&step.model, info);
+                }
+            };
+            let (p, outcome) = stream_reply(
+                step.provider.as_ref(),
+                request(step),
+                cancel.clone(),
+                &step.model.provider_id,
+                &watch,
+            )
+            .await;
+            if let Some(u) = &p.usage {
+                db.record_spend(
+                    &step.model.provider_id,
+                    &step.model.model_id,
+                    Some(session_id),
+                    u,
+                    turn_cost(u, step.prices),
+                )
+                .await
+                .map_err(store)?;
+            }
+            match outcome {
+                Ok(_) if !p.text.trim().is_empty() => return Ok(p.text.trim().to_string()),
+                Ok(_) => why = format!("{} sent an empty answer", step.model.model_id),
+                Err(e) => {
+                    self.limits.failed(&step.model, &e);
+                    why = step.error_text(&e);
+                    if cancel.is_cancelled() {
+                        break;
+                    }
+                }
+            }
+        }
+        Err(why)
+    }
+
     /// Ask the first step that can answer. The request is built per step, because the model id
     /// differs. An answer cut off by a failure is dropped and the next step starts over.
+    /// In a chain, models whose window is smaller than `needed` tokens are passed over.
     pub(crate) async fn reply(
         &self,
         db: &Db,
         session_id: &str,
+        needed: u32,
         cancel: &CancellationToken,
         request: impl Fn(&Step) -> ChatRequest,
         emit: &(dyn Fn(SessionEvent) + Send + Sync),
@@ -106,7 +202,10 @@ impl Route {
             } else {
                 None
             };
-            if let Some(why) = capped.or_else(|| cooling.map(|s| format!("resting for {}", short_secs(s)))) {
+            let small = (chain && step.context.is_some_and(|c| c < needed))
+                .then(|| "too small for this conversation".to_string());
+            let resting = cooling.map(|s| format!("resting for {}", short_secs(s)));
+            if let Some(why) = capped.or(resting).or(small) {
                 passed.insert(i, why);
                 continue;
             }
@@ -248,6 +347,8 @@ mod tests {
             },
             prices: None,
             secret: None,
+            context: None,
+            images: false,
         };
         let names = |l: &[&str]| {
             let steps: Vec<Step> = l.iter().map(|n| step(n)).collect();

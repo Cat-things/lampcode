@@ -38,7 +38,7 @@ const sessions = [
   { id: "s3", projectId: null, title: "Rust lifetimes refresher", updatedAt: now - 86_400_000, model: null },
 ];
 const messages = [
-  { id: "m1", role: "user", content: "Why does my React router render twice in dev?", reasoning: null, toolCalls: [], toolCallId: null, model: null, usage: null, cost: null, error: null, createdAt: now },
+  { id: "m1", role: "user", content: "Why does my React router render twice in dev?", reasoning: null, toolCalls: [], toolCallId: null, model: null, usage: null, cost: null, error: null, attachments: [], createdAt: now },
   {
     id: "m2",
     role: "assistant",
@@ -51,6 +51,7 @@ const messages = [
     usage: { input: 1840, output: 212, cached: 0, cost: null },
     cost: 0,
     error: null,
+    attachments: [],
     createdAt: now,
   },
 ];
@@ -76,6 +77,19 @@ mockIPC((cmd, args) => {
     case "models_list":
     case "models_refresh":
       return models[a.providerId as string] ?? [];
+    case "shells_list":
+    case "checkpoints_list":
+    case "changes_list":
+    case "project_files":
+    case "session_todos":
+    case "tools_list":
+      return [];
+    case "context_info":
+      return { used: 71_000, limit: 131072, keptFrom: "m2", summary: "Goal: find out why the router renders twice.\nFacts: React 19, StrictMode in main.tsx." };
+    case "custom_commands":
+      return [{ name: "review", description: "Review the current diff", body: "Review $ARGUMENTS", project: true }];
+    case "attach_pick":
+      return { added: [{ id: "d1", name: "server.log", image: false, truncated: true }], problems: [".env looks like it holds secrets (it matches `.env*`), so it can't be attached."] };
     case "ratelimits":
       return { groq: { requestsLimit: 1000, requestsRemaining: 640, tokensLimit: null, tokensRemaining: null, resetSecs: 30 } };
     case "chains_list":

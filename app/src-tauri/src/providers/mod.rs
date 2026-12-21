@@ -57,6 +57,24 @@ pub struct ChatMessage {
     pub tool_calls: Vec<ToolCall>,
     #[serde(default)]
     pub tool_call_id: Option<String>,
+    /// Pictures that go with a user message.
+    #[serde(default)]
+    pub images: Vec<ImageData>,
+}
+
+/// An image to send inline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageData {
+    pub mime: String,
+    /// Base64, no data URL prefix.
+    pub data: String,
+}
+
+impl ImageData {
+    pub fn data_url(&self) -> String {
+        format!("data:{};base64,{}", self.mime, self.data)
+    }
 }
 
 impl ChatMessage {
@@ -67,6 +85,7 @@ impl ChatMessage {
             reasoning: None,
             tool_calls: vec![],
             tool_call_id: None,
+            images: vec![],
         }
     }
     pub fn assistant(text: impl Into<String>) -> Self {
@@ -105,6 +124,7 @@ pub struct ChatRequest {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
+    /// Every prompt token, cached ones included.
     pub input: u32,
     pub output: u32,
     pub cached: u32,

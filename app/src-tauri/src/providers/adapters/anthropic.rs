@@ -24,7 +24,15 @@ pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
     let mut messages: Vec<Value> = Vec::new();
     for m in &req.messages {
         match m.role {
-            Role::User => messages.push(json!({ "role": "user", "content": [{ "type": "text", "text": m.content }] })),
+            Role::User => {
+                let mut blocks: Vec<Value> = m
+                    .images
+                    .iter()
+                    .map(|i| json!({ "type": "image", "source": { "type": "base64", "media_type": i.mime, "data": i.data } }))
+                    .collect();
+                blocks.push(json!({ "type": "text", "text": m.content }));
+                messages.push(json!({ "role": "user", "content": blocks }));
+            }
             Role::Assistant => {
                 let mut blocks = Vec::new();
                 if !m.content.is_empty() {
@@ -107,8 +115,10 @@ impl StreamState for AnthropicStream {
         let mut out = Vec::new();
         match kind {
             "message_start" => {
-                self.usage.input = n("/message/usage/input_tokens").unwrap_or(0);
-                self.usage.cached = n("/message/usage/cache_read_input_tokens").unwrap_or(0);
+                let u = |k: &str| n(&format!("/message/usage/{k}")).unwrap_or(0);
+                self.usage.cached = u("cache_read_input_tokens");
+                // `input_tokens` leaves out what the cache held; `Usage::input` is the whole prompt.
+                self.usage.input = u("input_tokens") + self.usage.cached + u("cache_creation_input_tokens");
             }
             "content_block_start" => {
                 let index = n("/index").unwrap_or(0);
@@ -373,7 +383,7 @@ mod tests {
             args_delta: "".into()
         }));
         assert!(out.contains(&ChatEvent::Usage(Usage {
-            input: 20,
+            input: 25,
             output: 9,
             cached: 5,
             cost: None

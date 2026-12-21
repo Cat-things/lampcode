@@ -50,8 +50,20 @@ export function HeadroomBars({ value }: { value: number | null }) {
   );
 }
 
-export function ModelPicker({ value, onChange }: { value: ModelRef | null; onChange: (m: ModelRef) => void }) {
+export function ModelPicker({
+  value,
+  onChange,
+  openSignal = 0,
+}: {
+  value: ModelRef | null;
+  onChange: (m: ModelRef) => void;
+  /** Opens the picker when it changes (`/model`). */
+  openSignal?: number;
+}) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (openSignal) setOpen(true);
+  }, [openSignal]);
   const button = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const label = value ? (isChain(value) ? `Chain: ${value.modelId}` : value.modelId) : "Choose a model";

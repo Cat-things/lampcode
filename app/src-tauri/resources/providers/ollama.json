@@ -13,6 +13,7 @@
   "tags": ["local", "free"],
   "quirks": {
     "reasoning": "auto",
-    "ratelimit_headers": "none"
+    "ratelimit_headers": "none",
+    "images": "native"
   }
 }

@@ -24,6 +24,9 @@ pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
             Role::Tool => "tool",
         };
         let mut msg = json!({ "role": role, "content": m.content });
+        if !m.images.is_empty() {
+            msg["images"] = m.images.iter().map(|i| json!(i.data)).collect();
+        }
         if !m.tool_calls.is_empty() {
             msg["tool_calls"] = m
                 .tool_calls

@@ -45,6 +45,43 @@ pub struct ToolMeta {
     pub media: Vec<crate::media::MediaItem>,
 }
 
+/// Something the user added to a message.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Attachment {
+    /// Kept in the media store; `file` is its name there.
+    Image { name: String, file: String },
+    /// A text file, as it was when it was attached.
+    Text {
+        name: String,
+        text: String,
+        truncated: bool,
+    },
+}
+
+impl Attachment {
+    pub fn name(&self) -> &str {
+        match self {
+            Attachment::Image { name, .. } | Attachment::Text { name, .. } => name,
+        }
+    }
+}
+
+/// What stands in for the older messages of a chat (see `agent::compact`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Compaction {
+    pub summary: String,
+    /// The user's messages from the summarised part, word for word.
+    pub asks: Vec<String>,
+    /// File contents the kept messages still refer to.
+    pub carried: Vec<String>,
+    /// Id of the first message still sent as it is.
+    pub keep_from: String,
+    /// Unix millis.
+    pub at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredMessage {
@@ -70,9 +107,33 @@ pub struct StoredMessage {
     /// Tool results only.
     #[serde(default)]
     pub tool: Option<ToolMeta>,
+    /// User messages only.
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
     /// Unix millis.
     #[specta(type = f64)]
     pub created_at: i64,
+}
+
+impl StoredMessage {
+    /// A message with no extras; the id and time are filled in when it is stored.
+    pub fn new(role: Role, content: impl Into<String>) -> Self {
+        Self {
+            id: String::new(),
+            role,
+            content: content.into(),
+            reasoning: None,
+            tool_calls: vec![],
+            tool_call_id: None,
+            model: None,
+            usage: None,
+            cost: None,
+            error: None,
+            tool: None,
+            attachments: vec![],
+            created_at: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
@@ -293,6 +354,26 @@ impl Db {
         let raw = serde_json::to_string(todos).unwrap_or_else(|_| "[]".into());
         sqlx::query("UPDATE sessions SET todos = ? WHERE id = ?")
             .bind(raw)
+            .bind(id)
+            .execute(self.pool())
+            .await
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub async fn compaction(&self, id: &str) -> Result<Option<Compaction>, StorageError> {
+        let raw: Option<Option<String>> = sqlx::query_scalar("SELECT compaction FROM sessions WHERE id = ?")
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(db_err)?;
+        Ok(raw.flatten().and_then(|r| serde_json::from_str(&r).ok()))
+    }
+
+    pub async fn set_compaction(&self, id: &str, c: &Compaction) -> Result<(), StorageError> {
+        let json = serde_json::to_string(c).map_err(|e| StorageError::Encode(e.to_string()))?;
+        sqlx::query("UPDATE sessions SET compaction = ? WHERE id = ?")
+            .bind(redact(&json).as_ref())
             .bind(id)
             .execute(self.pool())
             .await
@@ -527,20 +608,7 @@ mod tests {
     }
 
     fn msg(role: Role, text: &str) -> StoredMessage {
-        StoredMessage {
-            id: String::new(),
-            role,
-            content: text.into(),
-            reasoning: None,
-            tool_calls: vec![],
-            tool_call_id: None,
-            model: None,
-            usage: None,
-            cost: None,
-            error: None,
-            tool: None,
-            created_at: 0,
-        }
+        StoredMessage::new(role, text)
     }
 
     #[tokio::test]

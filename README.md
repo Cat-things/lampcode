@@ -46,6 +46,8 @@ Open a project folder, pick a model and ask for something. The agent reads your 
 
 **The agent.** It reads, writes and edits files (multi-edits apply atomically), searches with gitignore-aware glob and grep, and runs PowerShell or bash in a real PTY with timeouts, background processes and cancel. Every file it touches is snapshotted first, outside your `.git`, so `/undo` reverts a turn and the timeline restores to before any earlier one.
 
+**Context.** The agent follows `AGENTS.md`, `CLAUDE.md` and `LAMPCODE.md` in your project, and notes you save with `/remember`. When a chat gets close to the model's limit, older messages are summarised for the model while the transcript stays whole. Drop in files or paste screenshots, queue messages while the agent works, or steer it with Alt+Enter. Type `/` for commands, or add your own as Markdown files in `.lampcode/commands/`.
+
 **The workspace panel.** Ctrl+J opens a live terminal for the agent's commands, a diff of every change with per-file revert, a file browser with a quick editor, and the agent's todo list. Resize it or pop it out into its own window.
 
 **Yearly recap.** From December 20 you get a look back at your year: prompts, models, streaks, files changed. It ends with a card you can save or copy. It is built from local history only and can be turned off in Settings.
@@ -87,7 +89,7 @@ Everything goes through one outbound client that can only reach hosts you config
 | 3 | Agent core: tools, permission modes, approvals | ✅ |
 | 4 | Workspace panel and checkpoints | ✅ |
 | 5 | Pooling: rate limits, fallback chains, spend caps | ✅ |
-| 6 | Context: project instructions, memory, compaction | ❌ |
+| 6 | Context: project instructions, memory, compaction | ✅ |
 | 7 | Extensibility: MCP, skills, sub-agents, the Tool Maker, a secrets vault | ❌ |
 | 8 | Installers and releases | ❌ |
 

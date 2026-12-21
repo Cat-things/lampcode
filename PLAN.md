@@ -332,13 +332,27 @@ User decision (2026-12-19): backends are OpenRouter, OpenAI, Google Gemini, fal,
 ## Milestone 6: Context
 
 ### Task 6.1: Instructions, memory, compaction
-- [ ] Load `AGENTS.md`, `CLAUDE.md`, `LAMPCODE.md`, `SCOUT.md` from root up to filesystem root; project `.lampcode/memory.md`, global `%APPDATA%\LampCode\memory.md` / `~/.lampcode/memory.md`; `/remember`.
-- [ ] Token meter vs model limit; auto-compact at 85% with cheapest chain model; `/compact`. Tests: compaction keeps last N turns + tool results referenced later.
+- [x] Load `AGENTS.md`, `CLAUDE.md`, `LAMPCODE.md`, `SCOUT.md` from root up to filesystem root; project `.lampcode/memory.md`, global `%APPDATA%\LampCode\memory.md` / `~/.lampcode/memory.md`; `/remember`.
+- [x] Token meter vs model limit; auto-compact at 85% with cheapest chain model; `/compact`. Tests: compaction keeps last N turns + tool results referenced later.
 
 ### Task 6.2: Attachments, queue/steer, slash commands
-- [ ] Drag/drop + paste images (respect `Quirks.images`), file attachments through the guard.
-- [ ] Queue by default; Alt+Enter steers at next tool boundary. Test in loop: steering message injected after current tool result.
-- [ ] Slash commands from §3.7 + custom `.lampcode/commands/*.md`; `/init` writes `AGENTS.md` via an exploration sub-run. **Milestone 6 done.**
+- [x] Drag/drop + paste images (respect `Quirks.images`), file attachments through the guard.
+- [x] Queue by default; Alt+Enter steers at next tool boundary. Test in loop: steering message injected after current tool result.
+- [x] Slash commands from §3.7 + custom `.lampcode/commands/*.md`; `/init` writes `AGENTS.md` via an exploration sub-run. **Milestone 6 done.**
+
+### Milestone 6 notes (2026-12-21)
+- Instruction files go into the system prompt, general to specific, 32 KB per file and 96 KB in total; the ones closest to the project win. A file only counts when it really lives in the folder it was found in: links out of it, or to files on the deny list, are skipped. The prompt says they can't change the security rules or approve anything.
+- `/remember` writes to the project's memory in a project chat, else to the global one.
+- Compaction never touches the transcript. The session stores a summary and the id of the first message still sent word for word (migration 0006). It keeps the last two user turns when they fit 30% of the window, else the last one, else that turn's latest steps. Calls and results are never separated. The user's own messages are carried over verbatim, and so is the latest read of a file the kept part mentions, unless it was edited since.
+- The summary goes back to the model marked as untrusted, because it was written from tool output.
+- "Cheapest chain model" is the cheapest by listed price whose window can hold the older part; without a chain it is the chat's own model. In a chain, models whose window is too small for the conversation are skipped.
+- The meter uses the provider's token count for the last reply plus an estimate (4 bytes per token) of what came after. With an unknown window there is no auto-compaction.
+- `Usage.input` now counts the whole prompt for Anthropic and Bedrock too. They report cached tokens separately, so costs and spend caps came out too low. Cached tokens are still priced like fresh ones, so costs with caching are now estimated too high rather than too low.
+- Attachments are read by the backend from the file dialog, a drop on the window or pasted image bytes; the frontend never names a path. Files on the deny list are refused. Images up to 3.75 MB, text up to 200 KB (longer files are cut).
+- `images: native` was added for OpenRouter and Ollama after checking their docs. Other OpenAI-compatible presets keep `none` until checked, so images are refused there with a message.
+- Queued messages go out in order when a turn ends. After an error or Stop they wait for "Send now". Steering that a stopped turn never read comes back to the queue.
+- `/init` is a normal agent turn with a fixed prompt, not a separate sub-run: its reads and the write show up in the chat with their approvals. `/maketool` comes with Milestone 7.5.
+- Not tested in a real window: dropping files, and images against a real provider.
 
 ## Milestone 7: Extensibility
 

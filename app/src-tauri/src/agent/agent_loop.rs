@@ -7,15 +7,17 @@
 //! every tool call left without a result gets one, so the history stays valid for the next turn.
 
 use super::permissions::{self, ApprovalAnswer, ApprovalKind, Decision, Mode, Rules};
-use super::prompt;
 use super::route::{Reply, Route, Step};
-use super::turn::{SessionEvent, history, save_user, turn_cost};
-use crate::providers::{ChatRequest, ProviderError, Role, ToolCall};
+use super::steer::Steering;
+use super::turn::{SessionEvent, save_user, turn_cost};
+use super::{compact, instructions, prompt};
+use crate::media::MediaStore;
+use crate::providers::{ChatRequest, ProviderError, Role, ToolCall, ToolSpec};
 use crate::pty::Shells;
 use crate::security::danger::DangerList;
 use crate::security::guard::Guard;
 use crate::storage::Db;
-use crate::storage::sessions::{StoredMessage, ToolMeta};
+use crate::storage::sessions::{Attachment, StoredMessage, ToolMeta};
 use crate::tools::checkpoint::{Checkpoints, path_key};
 use crate::tools::{self, Effect, Tool, ToolCtx, ToolOutput};
 use futures_util::future::join_all;
@@ -56,6 +58,13 @@ pub struct AgentInput<'a> {
     pub route: Route,
     pub session_id: &'a str,
     pub user_text: String,
+    pub attachments: Vec<Attachment>,
+    /// Where attached images are kept.
+    pub files: Option<Arc<MediaStore>>,
+    /// The folder with the global memory file.
+    pub global_dir: Option<PathBuf>,
+    /// Messages the user sends while the agent works.
+    pub steer: Arc<Steering>,
     pub cancel: CancellationToken,
     pub project: PathBuf,
     /// The user's additions to the sensitive file deny list.
@@ -85,8 +94,34 @@ fn store_err(e: crate::storage::StorageError) -> String {
 
 /// Run one user message through the agent loop.
 pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(), String> {
+    let result = agent_turn(&input, emit).await;
+    // The turn stopped before it could deliver these: the user gets them back.
+    let texts = input.steer.close();
+    if !texts.is_empty() {
+        emit(SessionEvent::SteerReturned { texts });
+    }
+    result
+}
+
+/// Add steering messages to the conversation.
+async fn deliver(input: &AgentInput<'_>, texts: Vec<String>, emit: Emit<'_>) -> Result<(), String> {
+    for text in texts {
+        save_user(input.db, input.session_id, &input.route.selected, &text, &[], emit).await?;
+    }
+    Ok(())
+}
+
+async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String> {
     let db = input.db;
-    let user = save_user(db, input.session_id, &input.route.selected, &input.user_text, emit).await?;
+    let user = save_user(
+        db,
+        input.session_id,
+        &input.route.selected,
+        &input.user_text,
+        &input.attachments,
+        emit,
+    )
+    .await?;
     let turn = Turn {
         id: user.id,
         label: user.content,
@@ -113,6 +148,8 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
         }
     }
     let session_id = input.session_id.to_string();
+    let project_notes = instructions::section(&instructions::load(&guard, input.global_dir.as_deref()));
+    let mut compact_failed = false;
 
     for _ in 0..MAX_STEPS {
         let mode = db
@@ -121,19 +158,31 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             .map_err(store_err)?
             .map(|s| s.mode)
             .unwrap_or_default();
-        let offered: Vec<&Arc<dyn Tool>> = all_tools
+        let offered: Vec<ToolSpec> = all_tools
             .iter()
             .filter(|t| mode != Mode::Plan || t.read_only())
+            .map(|t| t.spec())
             .collect();
-        let system = prompt::system_prompt(guard.root(), mode);
-        let messages = history(&db.messages(input.session_id).await.map_err(store_err)?);
+        let system = format!("{}{project_notes}", prompt::system_prompt(guard.root(), mode));
+        let overhead = compact::overhead(&system, &offered);
+        let (view, needed) = compact::prepare(
+            db,
+            input.session_id,
+            &input.route,
+            overhead,
+            &mut compact_failed,
+            &input.cancel,
+            emit,
+        )
+        .await?;
+        let messages = view.chat(input.session_id, input.files.as_deref());
         let request = |step: &Step| ChatRequest {
             model: step.model.model_id.clone(),
             system: Some(system.clone()),
-            messages: messages.clone(),
+            messages: step.visible(&messages),
             max_tokens: None,
             temperature: None,
-            tools: offered.iter().map(|t| t.spec()).collect(),
+            tools: offered.clone(),
         };
         let Reply {
             step,
@@ -142,7 +191,7 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             outcome,
         } = input
             .route
-            .reply(db, input.session_id, &input.cancel, request, emit)
+            .reply(db, input.session_id, needed, &input.cancel, request, emit)
             .await
             .map_err(store_err)?;
         let cost = p.usage.as_ref().and_then(|u| turn_cost(u, step.prices));
@@ -164,6 +213,7 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             cost,
             error: None,
             tool: None,
+            attachments: vec![],
             created_at: 0,
         };
         let stop = match outcome {
@@ -205,6 +255,13 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             .map_err(store_err)?;
         }
         if calls.is_empty() {
+            let late = input.steer.take_or_close();
+            if !late.is_empty() {
+                emit(SessionEvent::StepSaved { message: saved });
+                deliver(input, late, emit).await?;
+                continue;
+            }
+            compact::report(db, input.session_id, &input.route, overhead, emit).await?;
             emit(SessionEvent::Finished {
                 message: saved,
                 stop_reason: stop,
@@ -221,7 +278,7 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             on_output: Arc::new(|_| {}),
             session_id: session_id.clone(),
         };
-        let results = run_calls(&input, &session_id, &turn, &all_tools, &calls, &ctx, emit).await?;
+        let results = run_calls(input, &session_id, &turn, &all_tools, &calls, &ctx, emit).await?;
         for (call, out) in calls.iter().zip(&results) {
             if call.name == "todo_write" && !out.is_error {
                 let args = serde_json::from_str(&call.arguments).unwrap_or_default();
@@ -241,23 +298,14 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
         for (call, out) in calls.iter().zip(results) {
             let name = call.name.clone();
             let msg = StoredMessage {
-                id: String::new(),
-                role: Role::Tool,
-                content: out.content,
-                reasoning: None,
-                tool_calls: vec![],
                 tool_call_id: Some(call.id.clone()),
-                model: None,
-                usage: None,
-                cost: None,
-                error: None,
                 tool: Some(ToolMeta {
                     name,
                     is_error: out.is_error,
                     diff: out.diff,
                     media: out.media,
                 }),
-                created_at: 0,
+                ..StoredMessage::new(Role::Tool, out.content)
             };
             let saved = db.append_message(input.session_id, msg).await.map_err(store_err)?;
             emit(SessionEvent::ToolResult { message: saved });
@@ -270,6 +318,7 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             });
             return Err(message);
         }
+        deliver(input, input.steer.take(), emit).await?;
     }
     let message = format!("Stopped after {MAX_STEPS} steps. Send a message to let the agent continue.");
     emit(SessionEvent::Error {

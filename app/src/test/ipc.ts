@@ -74,6 +74,9 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
       return current;
     }
     if (cmd === "cost_summary") return { session: null, providers: [] };
+    if (cmd === "context_info") return { used: 0, limit: null, keptFrom: null, summary: null };
+    if (cmd === "custom_commands" || cmd === "tools_list") return [];
+    if (cmd === "chat_steer") return false;
     if (cmd === "models_list") return [];
     if (cmd === "catalog_info") return "2026-11-20";
     return null;

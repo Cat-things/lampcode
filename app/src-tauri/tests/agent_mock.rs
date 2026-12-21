@@ -4,7 +4,7 @@ mod support;
 
 use age::secrecy::SecretString;
 use lampcode_lib::agent::permissions::{ApprovalAnswer, ApprovalKind, Mode, PLAN_DENIED};
-use lampcode_lib::agent::{AgentInput, Approvals, Route, SessionEvent, Step, run_agent_turn};
+use lampcode_lib::agent::{AgentInput, Approvals, Route, SessionEvent, Steering, Step, run_agent_turn};
 use lampcode_lib::media::{
     MediaApi, MediaKind, MediaModelSpec, MediaPrice, MediaSet, MediaSpec, MediaStore, PriceUnit,
 };
@@ -59,6 +59,8 @@ struct Harness {
     checkpoints: Arc<Checkpoints>,
     _store: tempfile::TempDir,
     media: Option<Arc<MediaSet>>,
+    context: Option<u32>,
+    steer: Arc<Steering>,
 }
 
 async fn harness(mode: Mode) -> Harness {
@@ -79,6 +81,8 @@ async fn harness(mode: Mode) -> Harness {
         shells: Arc::new(Shells::default()),
         _store: store,
         media: None,
+        context: None,
+        steer: Arc::default(),
     }
 }
 
@@ -98,6 +102,8 @@ async fn run(
         },
         prices: None,
         secret: None,
+        context: h.context,
+        images: false,
     });
     let events = Mutex::new(Vec::new());
     let approvals = Arc::clone(&h.approvals);
@@ -117,6 +123,10 @@ async fn run(
             route,
             session_id: &h.session,
             user_text: message.into(),
+            attachments: vec![],
+            files: None,
+            global_dir: None,
+            steer: Arc::clone(&h.steer),
             cancel,
             project: h.project.path().to_path_buf(),
             deny_patterns: vec![],
@@ -573,4 +583,98 @@ async fn saving_outside_the_project_is_refused_without_asking() {
     })
     .await;
     assert!(h.server.seen().iter().all(|r| r.path != "/v1/images/generations"));
+}
+
+#[tokio::test]
+async fn steering_is_delivered_right_after_the_current_tool_result() {
+    let h = harness(Mode::Ask).await;
+    std::fs::write(h.project.path().join("AGENTS.md"), "Use tabs here.").unwrap();
+    h.server.push(tool_call(
+        "write_file",
+        serde_json::json!({"path": "a.txt", "content": "x"}),
+    ));
+    h.server.push(text("Switching."));
+    let steer = Arc::clone(&h.steer);
+    let events = run(&h, "start", CancellationToken::new(), move |_| {
+        // The user types while the tool call waits.
+        assert!(steer.push("use b.txt instead".into()));
+        Some(ApprovalAnswer::AllowOnce)
+    })
+    .await;
+    assert!(
+        matches!(events.last(), Some(SessionEvent::Finished { .. })),
+        "{events:?}"
+    );
+    let body = &h.server.seen()[1].body;
+    let roles: Vec<_> = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["role"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(roles, ["system", "user", "assistant", "tool", "user"]);
+    assert_eq!(body["messages"][4]["content"], "use b.txt instead");
+    assert!(
+        body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Use tabs here.")
+    );
+    assert!(!h.steer.push("too late".into()));
+}
+
+#[tokio::test]
+async fn steering_comes_back_when_the_turn_stops_early() {
+    let h = harness(Mode::Ask).await;
+    h.server.push(tool_call(
+        "write_file",
+        serde_json::json!({"path": "a.txt", "content": "x"}),
+    ));
+    let steer = Arc::clone(&h.steer);
+    let events = run(&h, "start", CancellationToken::new(), move |_| {
+        steer.push("wait".into());
+        None // the user presses Stop
+    })
+    .await;
+    assert!(events.contains(&SessionEvent::SteerReturned {
+        texts: vec!["wait".into()]
+    }));
+}
+
+#[tokio::test]
+async fn a_long_agent_turn_is_compacted_between_steps() {
+    let mut h = harness(Mode::Ask).await;
+    h.context = Some(12_000);
+    std::fs::write(h.project.path().join("big.txt"), "line of text\n".repeat(1_500)).unwrap();
+    let read = || tool_call("read_file", serde_json::json!({"path": "big.txt"}));
+    h.server.push(read());
+    h.server.push(read());
+    // The third request is the summary.
+    h.server.push(text("Done: read big.txt"));
+    h.server.push(text("All good."));
+    let events = run(&h, "check big.txt", CancellationToken::new(), |_| None).await;
+    assert!(
+        matches!(events.last(), Some(SessionEvent::Finished { .. })),
+        "{events:?}"
+    );
+    let seen = h.server.seen();
+    assert_eq!(seen.len(), 4);
+    assert!(
+        seen[2]
+            .body
+            .get("tools")
+            .is_none_or(|t| t.as_array().is_none_or(|a| a.is_empty()))
+    );
+    let msgs = seen[3].body["messages"].as_array().unwrap();
+    let roles: Vec<_> = msgs.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(
+        roles,
+        ["system", "user", "assistant", "tool"],
+        "the last call keeps its result"
+    );
+    let head = msgs[1]["content"].as_str().unwrap();
+    assert!(
+        head.contains("check big.txt") && head.contains("Done: read big.txt"),
+        "{head}"
+    );
 }

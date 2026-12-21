@@ -76,12 +76,19 @@ pub fn run() {
             app.manage(ipc::Turns::default());
             app.manage(ipc::AgentState::default());
             app.manage(ipc::PendingImport::default());
+            app.manage(ipc::Drafts::default());
             // One scan at startup (loopback only); after that only the Rescan button probes.
             if app.state::<Hub>().start_scan() {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move { handle.state::<Hub>().scan_now().await });
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Remember what the user dropped; the frontend asks for it without naming paths.
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                window.state::<ipc::Drafts>().on_dropped(paths);
+            }
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

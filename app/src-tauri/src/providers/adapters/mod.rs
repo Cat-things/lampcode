@@ -242,6 +242,39 @@ mod tests {
     use crate::providers::preset::parse_preset;
     use crate::security::net::Allowlist;
 
+    #[test]
+    fn images_use_each_protocols_own_part() {
+        use crate::providers::{ChatMessage, ChatRequest, ImageData, quirks::Quirks};
+        let req = ChatRequest {
+            messages: vec![ChatMessage {
+                images: vec![ImageData {
+                    mime: "image/png".into(),
+                    data: "QUJD".into(),
+                }],
+                ..ChatMessage::user("look")
+            }],
+            ..Default::default()
+        };
+        let q = Quirks::default();
+        let at = |v: serde_json::Value, p: &str| v.pointer(p).cloned().unwrap_or_default();
+        let url = "data:image/png;base64,QUJD";
+        assert_eq!(
+            at(openai_responses::build_body(&req), "/input/0/content/1/image_url"),
+            url
+        );
+        let a = anthropic::build_body(&req, &q);
+        assert_eq!(at(a.clone(), "/messages/0/content/0/source/media_type"), "image/png");
+        assert_eq!(at(a, "/messages/0/content/0/source/data"), "QUJD");
+        let g = gemini::build_body(&req, &q);
+        assert_eq!(at(g.clone(), "/input/0/content/1/type"), "image");
+        assert_eq!(at(g, "/input/0/content/1/data"), "QUJD");
+        let v = vertex::build_body(&req, &q);
+        assert_eq!(at(v, "/contents/0/parts/1/inlineData/mimeType"), "image/png");
+        let b = bedrock::build_body(&req, &q);
+        assert_eq!(at(b, "/messages/0/content/1/image/format"), "png");
+        assert_eq!(at(ollama::build_body(&req, &q), "/messages/0/images/0"), "QUJD");
+    }
+
     fn endpoint(protocol: &str) -> Endpoint {
         let preset = parse_preset(
             "t.json",
