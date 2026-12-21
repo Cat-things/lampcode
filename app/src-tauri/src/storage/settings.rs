@@ -65,6 +65,7 @@ pub const NOT_PATCHABLE: &[&str] = &[
     "favoriteModels",
     "chains",
     "spendCaps",
+    "mcpServers",
 ];
 
 /// One change to one entry of a per-provider or per-model setting. Applied under the settings
@@ -190,6 +191,8 @@ pub struct Settings {
     pub chains: Vec<Chain>,
     /// Local spend caps by provider id.
     pub spend_caps: BTreeMap<String, SpendCap>,
+    /// MCP servers the user added. Their secrets are in the key store.
+    pub mcp_servers: Vec<crate::mcp::McpServer>,
 }
 
 /// Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped.

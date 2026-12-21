@@ -34,6 +34,11 @@ export const IconStack = (p: P) => (
     <path d="M4 17l8 4 8-4" />
   </Svg>
 );
+export const IconPuzzle = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 8h4.2a2.3 2.3 0 1 1 4.6 0H17v4.2a2.3 2.3 0 1 1 0 4.6V20H4V8z" />
+  </Svg>
+);
 export const IconPlug = (p: P) => (
   <Svg {...p}>
     <path d="M9 3v5M15 3v5" />

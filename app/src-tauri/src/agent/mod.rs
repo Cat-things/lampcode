@@ -13,6 +13,7 @@ pub mod turn;
 
 pub use agent_loop::{AgentInput, Approvals, run_agent_turn};
 pub use compact::ContextInfo;
+pub use instructions::home_dir;
 pub use route::{Route, Step};
 pub use steer::Steering;
 pub use turn::{SessionEvent, TurnInput, record_refused, run_turn};

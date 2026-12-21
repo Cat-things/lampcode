@@ -89,6 +89,11 @@ pub enum SessionEvent {
     ApprovalResolved {
         id: String,
     },
+    /// An MCP server's tools are missing from this turn.
+    McpFailed {
+        server: String,
+        message: String,
+    },
     /// How full the context window is.
     Context {
         info: ContextInfo,

@@ -10,6 +10,8 @@ function alwaysLabel(rule: AllowRule): string {
       return `Always allow for ${rule.path}`;
     case "generate":
       return `Always allow ${rule.model} in this chat`;
+    case "mcp":
+      return `Always allow ${rule.tool} in this chat`;
   }
 }
 
@@ -44,6 +46,12 @@ function Title({ req }: { req: ApprovalReq }) {
           Generate {k.media === "video" ? "a video" : k.count > 1 ? `${k.count} images` : "an image"} with {k.provider}?
         </>
       );
+    case "mcp":
+      return (
+        <>
+          Use <span className="font-mono">{k.tool}</span> from {k.server}?
+        </>
+      );
   }
 }
 
@@ -70,7 +78,8 @@ export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a
       </h3>
       {req.danger && (
         <p className="mt-1 text-sm text-danger">
-          <span className="font-semibold">Danger list:</span> {req.danger}
+          {k.kind !== "mcp" && <span className="font-semibold">Danger list: </span>}
+          {req.danger}
         </p>
       )}
       {k.kind === "command" && (
@@ -120,6 +129,20 @@ export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a
             </>
           )}
         </dl>
+      )}
+      {k.kind === "mcp" && (
+        <>
+          <pre className="mt-2 max-h-60 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] whitespace-pre-wrap">{k.arguments}</pre>
+          <p className="mt-1 text-xs text-ink-muted">
+            {k.host ? (
+              <>
+                This is sent to <span className="font-mono">{k.host}</span>.
+              </>
+            ) : (
+              "The server runs on this computer."
+            )}
+          </p>
+        </>
       )}
       <p className="mt-1 text-xs text-ink-faint">
         Requested by <span className="font-mono">{req.tool}</span>

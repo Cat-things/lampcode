@@ -5,7 +5,7 @@
 use crate::security::redact;
 use serde::Serialize;
 use specta::Type;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -20,10 +20,11 @@ pub struct BlockedAttempt {
 }
 
 /// Hosts the app may talk to, each with why it is allowed (shown in
-/// Settings > Privacy > Network).
+/// Settings > Privacy > Network). A host can have several reasons (a provider and an MCP server
+/// on the same machine) and stays allowed until the last one goes.
 #[derive(Debug, Default)]
 pub struct Allowlist {
-    hosts: RwLock<BTreeMap<String, String>>,
+    hosts: RwLock<BTreeMap<String, BTreeSet<String>>>,
     blocked: Mutex<VecDeque<BlockedAttempt>>,
 }
 
@@ -42,7 +43,9 @@ impl Allowlist {
         self.hosts
             .write()
             .unwrap()
-            .insert(normalize_host(host), reason.to_string());
+            .entry(normalize_host(host))
+            .or_default()
+            .insert(reason.to_string());
     }
 
     pub fn revoke(&self, host: &str) {
@@ -52,9 +55,12 @@ impl Allowlist {
     /// Replace every entry with the given source label, keeping the others.
     pub fn replace_source(&self, source: &str, hosts: impl IntoIterator<Item = String>) {
         let mut map = self.hosts.write().unwrap();
-        map.retain(|_, r| r != source);
+        map.retain(|_, reasons| {
+            reasons.remove(source);
+            !reasons.is_empty()
+        });
         for h in hosts {
-            map.insert(normalize_host(&h), source.to_string());
+            map.entry(normalize_host(&h)).or_default().insert(source.to_string());
         }
     }
 
@@ -67,7 +73,7 @@ impl Allowlist {
             .read()
             .unwrap()
             .iter()
-            .map(|(h, r)| (h.clone(), r.clone()))
+            .map(|(h, r)| (h.clone(), r.iter().cloned().collect::<Vec<_>>().join(", ")))
             .collect()
     }
 
@@ -286,6 +292,17 @@ mod tests {
         list.replace_source("providers", ["b.com".to_string()]);
         assert!(!list.is_allowed("a.com"));
         assert!(list.is_allowed("b.com") && list.is_allowed("mcp.local"));
+    }
+
+    #[test]
+    fn a_host_shared_by_two_sources_stays_until_both_drop_it() {
+        let list = Allowlist::new();
+        list.replace_source("providers", ["127.0.0.1".to_string()]);
+        list.replace_source("mcp", ["127.0.0.1".to_string()]);
+        list.replace_source("mcp", []);
+        assert_eq!(list.entries(), [("127.0.0.1".to_string(), "providers".to_string())]);
+        list.replace_source("providers", []);
+        assert!(!list.is_allowed("127.0.0.1"));
     }
 
     #[test]

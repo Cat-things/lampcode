@@ -59,6 +59,7 @@ struct Harness {
     checkpoints: Arc<Checkpoints>,
     _store: tempfile::TempDir,
     media: Option<Arc<MediaSet>>,
+    mcp: Option<(Arc<lampcode_lib::mcp::Manager>, Vec<lampcode_lib::mcp::Launch>)>,
     context: Option<u32>,
     steer: Arc<Steering>,
 }
@@ -81,6 +82,7 @@ async fn harness(mode: Mode) -> Harness {
         shells: Arc::new(Shells::default()),
         _store: store,
         media: None,
+        mcp: None,
         context: None,
         steer: Arc::default(),
     }
@@ -136,6 +138,7 @@ async fn run(
             approvals: Arc::clone(&h.approvals),
             checkpoints: Arc::clone(&h.checkpoints),
             media: h.media.clone(),
+            mcp: h.mcp.clone(),
         },
         &emit,
     )
@@ -677,4 +680,99 @@ async fn a_long_agent_turn_is_compacted_between_steps() {
         head.contains("check big.txt") && head.contains("Done: read big.txt"),
         "{head}"
     );
+}
+
+fn mcp_launch(command: String, args: &[&str]) -> lampcode_lib::mcp::Launch {
+    use lampcode_lib::mcp::{Launch, McpServer, McpTransport};
+    Launch {
+        server: McpServer {
+            id: "docs".into(),
+            name: "Docs".into(),
+            enabled: true,
+            transport: McpTransport::Stdio {
+                command,
+                args: args.iter().map(|s| s.to_string()).collect(),
+                env: Default::default(),
+            },
+            secrets: vec!["TOKEN".into()],
+            accepted_host: None,
+            tools: Default::default(),
+        },
+        secrets: vec![("TOKEN".into(), SecretString::from("sekrit-123456"))],
+        env: Arc::new(std::env::vars().collect()),
+    }
+}
+
+fn mcp_manager() -> Arc<lampcode_lib::mcp::Manager> {
+    lampcode_lib::mcp::Manager::new(GuardedClient::new(Allowlist::new()))
+}
+
+#[tokio::test]
+async fn mcp_tool_asks_then_runs_and_its_secret_stays_out_of_the_chat() {
+    let mut h = harness(Mode::Ask).await;
+    let bin = support::agent_fixture::mock_mcp_server().display().to_string();
+    h.mcp = Some((mcp_manager(), vec![mcp_launch(bin, &[])]));
+    h.server
+        .push(tool_call("mcp__docs__env", serde_json::json!({"name": "TOKEN"})));
+    h.server
+        .push(tool_call("mcp__docs__env", serde_json::json!({"name": "HOME"})));
+    h.server.push(text("Done."));
+    let cards = Mutex::new(0);
+    let events = run(&h, "go", CancellationToken::new(), |kind| {
+        let ApprovalKind::Mcp {
+            server,
+            tool,
+            arguments,
+            host,
+        } = kind
+        else {
+            panic!("{kind:?}")
+        };
+        assert_eq!((server.as_str(), tool.as_str(), host), ("Docs", "env", &None));
+        assert!(arguments.contains("TOKEN"));
+        *cards.lock().unwrap() += 1;
+        Some(ApprovalAnswer::AlwaysAllow)
+    })
+    .await;
+    assert_eq!(*cards.lock().unwrap(), 1, "the second call was already allowed");
+    let results: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            SessionEvent::ToolResult { message } => Some(message.content.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results[0], "[secret]");
+    assert_eq!(results.len(), 2);
+    let sent = h.server.seen();
+    let offered = sent[0].body["tools"].to_string();
+    assert!(
+        offered.contains("mcp__docs__echo") && offered.contains("[MCP server"),
+        "{offered}"
+    );
+    assert!(!sent.iter().any(|r| r.raw_body.contains("sekrit-123456")));
+}
+
+#[tokio::test]
+async fn a_broken_mcp_server_does_not_stop_the_turn() {
+    let mut h = harness(Mode::Ask).await;
+    h.mcp = Some((mcp_manager(), vec![mcp_launch("no-such-program-here".into(), &[])]));
+    h.server.push(text("Still here."));
+    let events = run(&h, "go", CancellationToken::new(), |_| None).await;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::McpFailed { server, message } if server == "Docs" && message.contains("could not start")))
+    );
+    assert!(events.iter().any(|e| matches!(e, SessionEvent::Finished { .. })));
+}
+
+#[tokio::test]
+async fn plan_mode_offers_no_mcp_tools() {
+    let mut h = harness(Mode::Plan).await;
+    let bin = support::agent_fixture::mock_mcp_server().display().to_string();
+    h.mcp = Some((mcp_manager(), vec![mcp_launch(bin, &[])]));
+    h.server.push(text("A plan."));
+    run(&h, "go", CancellationToken::new(), |_| None).await;
+    assert!(!h.server.seen()[0].raw_body.contains("mcp__docs"));
 }

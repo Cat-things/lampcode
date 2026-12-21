@@ -78,6 +78,8 @@ pub struct AgentInput<'a> {
     pub checkpoints: Arc<Checkpoints>,
     /// Image and video models the generate tools may use; `None` or empty offers no such tools.
     pub media: Option<Arc<crate::media::MediaSet>>,
+    /// The connections to MCP servers, and the servers this turn may use.
+    pub mcp: Option<(Arc<crate::mcp::Manager>, Vec<crate::mcp::Launch>)>,
 }
 
 /// The user message a turn answers: its checkpoint is keyed and labelled by it.
@@ -146,6 +148,16 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
                 }));
             }
         }
+    }
+    if let Some((manager, launches)) = input.mcp.as_ref().filter(|(_, l)| !l.is_empty()) {
+        let (servers, failed) = tokio::select! {
+            r = manager.for_turn(launches.clone()) => r,
+            _ = input.cancel.cancelled() => Default::default(),
+        };
+        for (server, message) in failed {
+            emit(SessionEvent::McpFailed { server, message });
+        }
+        all_tools.extend(tools::mcp::tools(&servers, input.files.clone()));
     }
     let session_id = input.session_id.to_string();
     let project_notes = instructions::section(&instructions::load(&guard, input.global_dir.as_deref()));

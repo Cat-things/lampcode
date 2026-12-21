@@ -342,7 +342,7 @@ pub fn child_env_allow(
     env
 }
 
-fn base_command(path: &Path, env: Vec<(String, String)>) -> Command {
+pub(crate) fn base_command(path: &Path, env: Vec<(String, String)>) -> Command {
     let mut cmd = Command::new(path);
     cmd.env_clear().envs(env).kill_on_drop(true);
     #[cfg(unix)]
@@ -881,7 +881,7 @@ mod job {
 }
 
 /// Everything a CLI run started, so all of it can be killed together.
-struct ProcessTree {
+pub(crate) struct ProcessTree {
     #[cfg(not(windows))]
     pid: Option<u32>,
     #[cfg(windows)]
@@ -892,7 +892,7 @@ impl ProcessTree {
     /// Fails closed: if the process cannot be placed under tree control, there is no safe way to
     /// guarantee its descendants die, so the caller must not run the turn. `fault` is a test seam
     /// that simulates that failure.
-    fn attach(child: &tokio::process::Child, fault: bool) -> Result<Self, String> {
+    pub(crate) fn attach(child: &tokio::process::Child, fault: bool) -> Result<Self, String> {
         if fault {
             return Err("simulated failure".into());
         }
@@ -908,7 +908,7 @@ impl ProcessTree {
         Ok(Self { pid: child.id() })
     }
 
-    async fn kill(&self) {
+    pub(crate) async fn kill(&self) {
         #[cfg(windows)]
         self.job.terminate();
         #[cfg(not(windows))]

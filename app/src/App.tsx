@@ -3,11 +3,12 @@ import { Chat } from "./features/chat/Chat";
 import { UpdatePrompt } from "./features/onboarding/UpdatePrompt";
 import { RecapLauncher } from "./features/recap/RecapLauncher";
 import { CommandPalette } from "./features/palette/CommandPalette";
+import { ExtensionsPage } from "./features/extensions/ExtensionsPage";
 import { ProvidersPage } from "./features/providers/ProvidersPage";
 import { SessionsPage } from "./features/sessions/SessionsPage";
 import { Sidebar } from "./features/sessions/Sidebar";
 import { SettingsPage } from "./features/settings/SettingsPage";
-import { IconChat, IconGear, IconPlug, IconStack } from "./lib/icons";
+import { IconChat, IconGear, IconPlug, IconPuzzle, IconStack } from "./lib/icons";
 import { SettingsProvider, useSettings } from "./settings/SettingsProvider";
 import { AppDataProvider, useAppData, type View } from "./state/AppData";
 
@@ -15,6 +16,7 @@ const RAIL: { kind: View["kind"]; label: string; icon: typeof IconChat }[] = [
   { kind: "chat", label: "Home", icon: IconChat },
   { kind: "sessions", label: "Sessions", icon: IconStack },
   { kind: "providers", label: "Providers", icon: IconPlug },
+  { kind: "extensions", label: "Extensions", icon: IconPuzzle },
   { kind: "settings", label: "Settings", icon: IconGear },
 ];
 
@@ -68,6 +70,11 @@ function Shell() {
         {view.kind === "chat" && <Chat sessionId={view.sessionId} projectId={view.projectId} />}
         {view.kind === "sessions" && <SessionsPage />}
         {view.kind === "providers" && <ProvidersPage initial={view.providerId} />}
+        {view.kind === "extensions" && (
+          <div className="h-full overflow-y-auto">
+            <ExtensionsPage />
+          </div>
+        )}
         {view.kind === "settings" && (
           <div className="h-full overflow-y-auto">
             <SettingsPage />

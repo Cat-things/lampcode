@@ -335,6 +335,7 @@ mod tests {
         for c in chunks {
             let (evs, end) = state
                 .on_item(SseEvent {
+                    id: None,
                     event: None,
                     data: c.to_string(),
                 })
@@ -541,6 +542,7 @@ mod tests {
         let mut s = OpenAiStream::new(&Quirks::default(), false);
         let err = s
             .on_item(SseEvent {
+                id: None,
                 event: None,
                 data: r#"{"error":{"message":"overloaded","code":503}}"#.into(),
             })

@@ -9,6 +9,8 @@ use futures_util::{Stream, StreamExt};
 pub struct SseEvent {
     pub event: Option<String>,
     pub data: String,
+    /// The latest event id the server sent, for picking up a dropped stream (MCP).
+    pub id: Option<String>,
 }
 
 /// Upper bound for one buffered line; a provider that never sends a newline
@@ -55,6 +57,7 @@ pub struct SseParser {
     lines: LineBuffer,
     event: Option<String>,
     data: Vec<String>,
+    id: Option<String>,
 }
 
 impl SseParser {
@@ -91,7 +94,8 @@ impl SseParser {
         match field {
             "data" => self.data.push(value.to_string()),
             "event" => self.event = Some(value.to_string()),
-            _ => {} // id, retry: not used
+            "id" => self.id = Some(value.to_string()),
+            _ => {} // retry: not used
         }
     }
 
@@ -103,6 +107,7 @@ impl SseParser {
         out.push(SseEvent {
             event: self.event.take(),
             data: self.data.join("\n"),
+            id: self.id.clone(),
         });
         self.data.clear();
     }
@@ -232,6 +237,7 @@ mod tests {
         assert_eq!(
             evs[0],
             SseEvent {
+                id: None,
                 event: Some("message_start".into()),
                 data: "{\"a\":1}".into()
             }
@@ -246,6 +252,7 @@ mod tests {
         assert_eq!(
             evs,
             vec![SseEvent {
+                id: None,
                 event: None,
                 data: "{\"x\":1}".into()
             }]

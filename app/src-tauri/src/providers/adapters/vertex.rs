@@ -416,6 +416,7 @@ mod tests {
 
     fn ev(data: Value) -> SseEvent {
         SseEvent {
+            id: None,
             event: None,
             data: data.to_string(),
         }

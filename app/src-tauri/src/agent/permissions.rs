@@ -5,6 +5,7 @@
 //! secret-looking files always need a per-file approval, and Plan mode never changes anything.
 //! The outbound allowlist is enforced below this layer, in the HTTP client, for every mode.
 
+use crate::mcp::McpPolicy;
 use crate::security::danger::DangerList;
 use crate::security::guard::PathCheck;
 use crate::tools::{Effect, FileDiff};
@@ -37,6 +38,8 @@ pub enum AllowRule {
     File { path: String },
     /// Generations with one media model, at its usual price.
     Generate { provider: String, model: String },
+    /// One tool of one MCP server.
+    Mcp { server: String, tool: String },
 }
 
 pub struct Rules<'a> {
@@ -77,6 +80,14 @@ pub enum ApprovalKind {
         /// USD at the listed price; `None` when the provider publishes none.
         estimate: Option<f64>,
         save_as: Option<String>,
+    },
+    /// A tool of an MCP server.
+    Mcp {
+        server: String,
+        tool: String,
+        arguments: String,
+        /// Where the arguments go, when the server is not on this computer.
+        host: Option<String>,
     },
 }
 
@@ -132,7 +143,7 @@ pub fn command_allowed(cmd: &str, allow: &[AllowRule]) -> bool {
                     .strip_prefix(prefix.as_str())
                     .is_some_and(|rest| rest.starts_with(' '))
         }
-        AllowRule::File { .. } | AllowRule::Generate { .. } => false,
+        AllowRule::File { .. } | AllowRule::Generate { .. } | AllowRule::Mcp { .. } => false,
     })
 }
 
@@ -222,10 +233,51 @@ fn decide_generate(mode: Mode, g: &crate::tools::media::GenerateEffect, rules: &
     )
 }
 
+/// The user's rule for the tool comes first, then the mode, where a call counts as a command:
+/// LampCode can't know what it does. "Ask" is a choice made for this one tool, so it holds in
+/// Yolo too.
+fn decide_mcp(mode: Mode, m: &crate::tools::mcp::McpEffect, rules: &Rules) -> Decision {
+    if mode == Mode::Plan {
+        return Decision::Deny(PLAN_DENIED.into());
+    }
+    let kind = ApprovalKind::Mcp {
+        server: m.server.clone(),
+        tool: m.tool.clone(),
+        arguments: m.arguments.clone(),
+        host: m.host.clone(),
+    };
+    let remembered = rules
+        .allow
+        .iter()
+        .any(|r| matches!(r, AllowRule::Mcp { server, tool } if *server == m.server_id && *tool == m.tool));
+    match m.policy {
+        McpPolicy::Off => return Decision::Deny("The user turned this tool off.".into()),
+        McpPolicy::Ask => return ask(kind, None, None),
+        McpPolicy::Allow => return Decision::Run,
+        McpPolicy::Mode if mode == Mode::Yolo || remembered => return Decision::Run,
+        McpPolicy::Mode => {}
+    }
+    if m.destructive {
+        return ask(kind, Some("The server says this tool can destroy data".into()), None);
+    }
+    if mode == Mode::Auto {
+        return Decision::Run;
+    }
+    ask(
+        kind,
+        None,
+        Some(AllowRule::Mcp {
+            server: m.server_id.clone(),
+            tool: m.tool.clone(),
+        }),
+    )
+}
+
 pub fn decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision {
     match effect {
         Effect::None => Decision::Run,
         Effect::Generate(g) => decide_generate(mode, g, rules),
+        Effect::Mcp(m) => decide_mcp(mode, m, rules),
         Effect::Read(paths) => {
             if let Some(p) = paths.iter().find(|p| p.secret.is_some()) {
                 return ask(
@@ -558,5 +610,48 @@ mod tests {
         assert_eq!(short(&decide(Mode::Yolo, &secret, &rules)), D::Deny);
         let fine = generate(vec![path("assets/x.png", true, false)]);
         assert_eq!(short(&decide(Mode::Ask, &fine, &rules)), D::Ask);
+    }
+
+    #[test]
+    fn mcp_calls_follow_the_tool_rule_then_the_mode() {
+        let danger = DangerList::new(&[], &[]).unwrap();
+        let call = |policy, destructive| {
+            Effect::Mcp(Box::new(crate::tools::mcp::McpEffect {
+                server_id: "docs".into(),
+                server: "Docs".into(),
+                tool: "search".into(),
+                arguments: "{}".into(),
+                host: None,
+                policy,
+                destructive,
+            }))
+        };
+        let run = |mode, policy, destructive, allow: &[AllowRule]| {
+            let rules = Rules { danger: &danger, allow };
+            decide(mode, &call(policy, destructive), &rules)
+        };
+        let asks = |d: &Decision| matches!(d, Decision::Ask(_));
+        for mode in [Mode::Ask, Mode::AcceptEdits] {
+            assert!(asks(&run(mode, McpPolicy::Mode, false, &[])));
+        }
+        assert_eq!(run(Mode::Auto, McpPolicy::Mode, false, &[]), Decision::Run);
+        assert!(asks(&run(Mode::Auto, McpPolicy::Mode, true, &[])), "destructive");
+        assert_eq!(run(Mode::Yolo, McpPolicy::Mode, true, &[]), Decision::Run);
+        for mode in [Mode::Ask, Mode::AcceptEdits, Mode::Auto, Mode::Yolo] {
+            assert!(asks(&run(mode, McpPolicy::Ask, false, &[])), "{mode:?}");
+            assert_eq!(run(mode, McpPolicy::Allow, true, &[]), Decision::Run, "{mode:?}");
+        }
+        for policy in [McpPolicy::Mode, McpPolicy::Ask, McpPolicy::Allow] {
+            assert_eq!(run(Mode::Plan, policy, false, &[]), Decision::Deny(PLAN_DENIED.into()));
+        }
+        let rule = |tool: &str| {
+            [AllowRule::Mcp {
+                server: "docs".into(),
+                tool: tool.into(),
+            }]
+        };
+        assert_eq!(run(Mode::Ask, McpPolicy::Mode, false, &rule("search")), Decision::Run);
+        assert!(asks(&run(Mode::Ask, McpPolicy::Mode, false, &rule("delete"))));
+        assert!(asks(&run(Mode::Ask, McpPolicy::Ask, false, &rule("search"))));
     }
 }

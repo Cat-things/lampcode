@@ -37,6 +37,13 @@ pub fn global_dir() -> Option<PathBuf> {
     }
 }
 
+/// The user's home folder.
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 /// The start of a file, cut at a character boundary. `None` when it is missing, not a regular
 /// file, not text, or blank.
 fn read_capped(path: &Path, cap: usize) -> Option<(String, bool)> {

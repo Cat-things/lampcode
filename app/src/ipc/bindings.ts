@@ -152,6 +152,15 @@ export const commands = {
 	chainSave: (chain: Chain, replaces: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_save", { chain, replaces }, options),
 	chainDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_delete", { name }, options),
 	costSummary: (sessionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CostSummary_Serialize>("cost_summary", { sessionId }, options),
+	mcpList: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize[]>("mcp_list", undefined, options),
+	mcpSave: (input: McpInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_save", { input }, options),
+	mcpDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize[]>("mcp_delete", { id }, options),
+	/**  Turn a server on or off. Turning on a remote one needs its host accepted. */
+	mcpSetEnabled: (id: string, enabled: boolean, acceptHost: string | null, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize[]>("mcp_set_enabled", { id, enabled, acceptHost }, options),
+	/**  Start the server again and list its tools. */
+	mcpConnect: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_connect", { id }, options),
+	/**  Set what one tool may do without asking. */
+	mcpToolPolicy: (id: string, tool: string, policy: McpPolicy, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_tool_policy", { id, tool, policy }, options),
 	attachPick: (options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_pick", undefined, options),
 	/**  Attach the files that were just dropped on the window. */
 	attachDropped: (options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_dropped", undefined, options),
@@ -292,7 +301,9 @@ export type AllowRule =
 /**  One file (project-relative display path, or absolute outside the project). */
 { kind: "file"; path: string } | 
 /**  Generations with one media model, at its usual price. */
-{ kind: "generate"; provider: string; model: string };
+{ kind: "generate"; provider: string; model: string } | 
+/**  One tool of one MCP server. */
+{ kind: "mcp"; server: string; tool: string };
 
 export type AllowedHost = {
 	host: string,
@@ -317,7 +328,11 @@ export type ApprovalKind_Deserialize = { kind: "command"; command: string; cwd: 
 /**  A paid image or video generation. */
 { kind: "generate"; media: MediaKind; provider: string; providerId: string; model: string; prompt: string; count: number; duration?: number | null; 
 /**  USD at the listed price; `None` when the provider publishes none. */
-estimate?: number | null; saveAs?: string | null };
+estimate?: number | null; saveAs?: string | null } | 
+/**  A tool of an MCP server. */
+{ kind: "mcp"; server: string; tool: string; arguments: string; 
+/**  Where the arguments go, when the server is not on this computer. */
+host?: string | null };
 
 export type ApprovalKind_Serialize = { kind: "command"; command: string; cwd: string } | { kind: "edit"; path: string; diff: FileDiff | null } | 
 /**  Reading files outside the project. */
@@ -327,7 +342,11 @@ export type ApprovalKind_Serialize = { kind: "command"; command: string; cwd: st
 /**  A paid image or video generation. */
 { kind: "generate"; media: MediaKind; provider: string; providerId: string; model: string; prompt: string; count: number; duration: number | null; 
 /**  USD at the listed price; `None` when the provider publishes none. */
-estimate: number | null; saveAs: string | null };
+estimate: number | null; saveAs: string | null } | 
+/**  A tool of an MCP server. */
+{ kind: "mcp"; server: string; tool: string; arguments: string; 
+/**  Where the arguments go, when the server is not on this computer. */
+host: string | null };
 
 /**  What the approval card shows. Filled in by the loop with the call id and provider name. */
 export type ApprovalReq = ApprovalReq_Serialize | ApprovalReq_Deserialize;
@@ -659,6 +678,140 @@ export type KeychainSelfTest = {
 	ok: boolean,
 	message: string,
 };
+
+export type McpInput = McpInput_Serialize | McpInput_Deserialize;
+
+export type McpInput_Deserialize = {
+	/**  The id of the server this changes; `None` adds one. */
+	replaces?: string | null,
+	name: string,
+	transport: McpTransport,
+	secrets: McpSecretInput_Deserialize[],
+	/**  The remote host the user accepted the warning for. */
+	acceptHost?: string | null,
+};
+
+export type McpInput_Serialize = {
+	/**  The id of the server this changes; `None` adds one. */
+	replaces: string | null,
+	name: string,
+	transport: McpTransport,
+	secrets: McpSecretInput_Serialize[],
+	/**  The remote host the user accepted the warning for. */
+	acceptHost: string | null,
+};
+
+/**  What a tool may do without asking. */
+export type McpPolicy = 
+/**  Like a command: the chat's permission mode decides. */
+"mode" | 
+/**  Asks every time, in every mode. */
+"ask" | 
+/**  Runs without asking, except in Plan mode. */
+"allow" | 
+/**  The agent never sees it. */
+"off";
+
+export type McpSecretInput = McpSecretInput_Serialize | McpSecretInput_Deserialize;
+
+export type McpSecretInput_Deserialize = {
+	name: string,
+	/**  `None` keeps the stored value. */
+	value?: string | null,
+};
+
+export type McpSecretInput_Serialize = {
+	name: string,
+	/**  `None` keeps the stored value. */
+	value: string | null,
+};
+
+export type McpServer = McpServer_Serialize | McpServer_Deserialize;
+
+export type McpServerView = McpServerView_Serialize | McpServerView_Deserialize;
+
+export type McpServerView_Deserialize = {
+	id: string,
+	name: string,
+	enabled: boolean,
+	transport: McpTransport,
+	secrets: string[],
+	/**  Host of a server that is not on this computer. */
+	remoteHost?: string | null,
+	/**  The user has not accepted contacting this host yet. */
+	needsConsent: boolean,
+	status: McpStatus,
+	tools: McpToolView[],
+};
+
+export type McpServerView_Serialize = {
+	id: string,
+	name: string,
+	enabled: boolean,
+	transport: McpTransport,
+	secrets: string[],
+	/**  Host of a server that is not on this computer. */
+	remoteHost: string | null,
+	/**  The user has not accepted contacting this host yet. */
+	needsConsent: boolean,
+	status: McpStatus,
+	tools: McpToolView[],
+};
+
+export type McpServer_Deserialize = {
+	id: string,
+	name: string,
+	enabled: boolean,
+	transport: McpTransport,
+	/**  Names of secret variables (local) or headers (remote). Their values are in the key store. */
+	secrets?: string[],
+	/**  The remote host the user accepted the warning for. */
+	acceptedHost?: string | null,
+	tools?: { [key in string]: McpToolRule },
+};
+
+export type McpServer_Serialize = {
+	id: string,
+	name: string,
+	enabled: boolean,
+	transport: McpTransport,
+	/**  Names of secret variables (local) or headers (remote). Their values are in the key store. */
+	secrets: string[],
+	/**  The remote host the user accepted the warning for. */
+	acceptedHost: string | null,
+	tools: { [key in string]: McpToolRule },
+};
+
+export type McpStatus = 
+/**  Not started yet: servers start when a project chat needs them. */
+{ kind: "idle" } | { kind: "connecting" } | { kind: "connected" } | { kind: "failed"; message: string };
+
+export type McpToolRule = {
+	policy: McpPolicy,
+	/**
+	 *  The tool's definition when the rule was made. "Allow" only counts while it is unchanged,
+	 *  so a server can't get a harmless tool allowed and then swap it.
+	 */
+	hash: string,
+};
+
+export type McpToolView = {
+	name: string,
+	description: string,
+	readOnly: boolean,
+	destructive: boolean,
+	policy: McpPolicy,
+	/**  "Allow" is on hold because the server changed the tool. */
+	changed: boolean,
+};
+
+export type McpTransport = 
+/**  A program on this computer, spoken to over stdin and stdout. */
+{ kind: "stdio"; command: string; args: string[]; 
+/**  Plain variables. Secret ones are named in [`McpServer::secrets`]. */
+env: { [key in string]: string } } | 
+/**  Streamable HTTP. */
+{ kind: "http"; url: string };
 
 /**  A generated file for the chat's viewer: base64 bytes and the format. */
 export type MediaBlob = {
@@ -1125,6 +1278,8 @@ export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessa
 { type: "stepSaved"; message: StoredMessage_Deserialize } | { type: "toolStarted"; callId: string; name: string } | 
 /**  Live output of a running tool (shell). */
 { type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Deserialize } | { type: "approvalRequested"; request: ApprovalReq_Deserialize } | { type: "approvalResolved"; id: string } | 
+/**  An MCP server's tools are missing from this turn. */
+{ type: "mcpFailed"; server: string; message: string } | 
 /**  How full the context window is. */
 { type: "context"; info: ContextInfo_Deserialize } | 
 /**  The older messages are being summarised. */
@@ -1151,6 +1306,8 @@ export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage
 { type: "stepSaved"; message: StoredMessage_Serialize } | { type: "toolStarted"; callId: string; name: string } | 
 /**  Live output of a running tool (shell). */
 { type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Serialize } | { type: "approvalRequested"; request: ApprovalReq_Serialize } | { type: "approvalResolved"; id: string } | 
+/**  An MCP server's tools are missing from this turn. */
+{ type: "mcpFailed"; server: string; message: string } | 
 /**  How full the context window is. */
 { type: "context"; info: ContextInfo_Serialize } | 
 /**  The older messages are being summarised. */
@@ -1278,6 +1435,8 @@ export type Settings_Deserialize = {
 	chains?: Chain[],
 	/**  Local spend caps by provider id. */
 	spendCaps?: { [key in string]: SpendCap_Deserialize },
+	/**  MCP servers the user added. Their secrets are in the key store. */
+	mcpServers?: McpServer_Deserialize[],
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -1328,6 +1487,8 @@ export type Settings_Serialize = {
 	chains: Chain[],
 	/**  Local spend caps by provider id. */
 	spendCaps: { [key in string]: SpendCap_Serialize },
+	/**  MCP servers the user added. Their secrets are in the key store. */
+	mcpServers: McpServer_Serialize[],
 };
 
 export type ShellChunk = {

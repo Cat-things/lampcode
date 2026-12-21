@@ -7,6 +7,7 @@ use crate::agent::{
     AgentInput, Approvals, Route, SessionEvent, Steering, Step, TurnInput, instructions, record_refused,
     run_agent_turn, run_turn,
 };
+use crate::mcp::Manager as McpManager;
 use crate::media::{MediaKind, MediaSet, MediaStore};
 use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
 use crate::providers::add_server::{self, AddServerInput, AddedServer};
@@ -41,6 +42,7 @@ use tauri_specta::{Builder, collect_commands};
 use tokio_util::sync::CancellationToken;
 
 mod context;
+mod mcp;
 mod workspace;
 
 pub use context::Drafts;
@@ -205,6 +207,14 @@ fn apply_to_hub(hub: &Hub, keys: &KeyStore, settings: &Settings) {
     hub.set_enabled_keyless(settings.remote_optin.clone());
     hub.set_variants(settings.provider_variant.clone());
     hub.refresh_allowlist(keys, &settings.disabled_providers);
+    allow_mcp(hub, settings);
+}
+
+/// Put the hosts of the active MCP servers on the allowlist, and only those.
+pub fn allow_mcp(hub: &Hub, settings: &Settings) {
+    hub.client()
+        .allowlist()
+        .replace_source(crate::mcp::ALLOW_SOURCE, crate::mcp::hosts(&settings.mcp_servers));
 }
 
 // ---- keys ----
@@ -1301,6 +1311,10 @@ async fn chat_send(
     match project {
         Some(project) => {
             let capped = db.caps_hit(&settings.spend_caps).await.map_err(ui_err)?;
+            let (launches, missing) = mcp::launches(&settings, &hub, &keys);
+            for (server, message) in missing {
+                emit(SessionEvent::McpFailed { server, message });
+            }
             let danger = DangerList::new(&settings.danger_disabled, &settings.danger_extra).map_err(ui_err)?;
             let input = AgentInput {
                 db: &db,
@@ -1326,6 +1340,7 @@ async fn chat_send(
                     &capped,
                     Arc::clone(&*media),
                 )),
+                mcp: Some((Arc::clone(&*app.state::<Arc<McpManager>>()), launches)),
             };
             let _ = run_agent_turn(input, &emit).await;
         }
@@ -1501,6 +1516,7 @@ async fn recap_save_png<R: Runtime>(app: AppHandle<R>, png: Vec<u8>, year: i32) 
 /// removes every saved key and the encrypted key file, and empties the database.
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)]
 async fn delete_everything(
     db: State<'_, Db>,
     keys: State<'_, KeyStore>,
@@ -1509,9 +1525,16 @@ async fn delete_everything(
     agent: State<'_, AgentState>,
     cps: State<'_, Arc<Checkpoints>>,
     media: State<'_, Arc<MediaStore>>,
+    mcp: State<'_, Arc<McpManager>>,
 ) -> Result<(), String> {
     stop_everything(&turns, &agent);
-    let key_result = keys.wipe(&hub.provider_ids());
+    mcp.shutdown();
+    let mut ids = hub.provider_ids();
+    // Unreadable settings must not stop the deletion.
+    ids.extend(crate::mcp::secret_ids(
+        &db.settings().await.map(|s| s.mcp_servers).unwrap_or_default(),
+    ));
+    let key_result = keys.wipe(&ids);
     db.wipe_all().await.map_err(ui_err)?;
     cps.destroy().map_err(ui_err)?;
     media.destroy().map_err(ui_err)?;
@@ -1519,6 +1542,7 @@ async fn delete_everything(
     hub.set_enabled_keyless(Default::default());
     hub.set_variants(Default::default());
     hub.refresh_allowlist(&keys, &[]);
+    allow_mcp(&hub, &Settings::default());
     key_result.map_err(|e| ui_err(format!("The data was deleted, but some keys could not be removed: {e}")))
 }
 
@@ -1587,6 +1611,12 @@ pub fn builder() -> Builder<Wry> {
         chain_save,
         chain_delete,
         cost_summary,
+        mcp::mcp_list,
+        mcp::mcp_save,
+        mcp::mcp_delete,
+        mcp::mcp_set_enabled,
+        mcp::mcp_connect,
+        mcp::mcp_tool_policy,
         context::attach_pick::<Wry>,
         context::attach_dropped,
         context::attach_image,

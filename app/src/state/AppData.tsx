@@ -13,6 +13,7 @@ export type View =
   | { kind: "chat"; sessionId: string | null; projectId: string | null }
   | { kind: "sessions" }
   | { kind: "providers"; providerId?: string }
+  | { kind: "extensions" }
   | { kind: "settings" };
 
 type Ctx = {

@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod ipc;
+pub mod mcp;
 pub mod media;
 pub mod providers;
 pub mod pty;
@@ -61,6 +62,7 @@ pub fn run() {
             let hub = Hub::new(registry, catalog, Allowlist::new());
             hub.register_env_vars(&keys);
             let settings = startup_settings(tauri::async_runtime::block_on(db.settings()), &hub);
+            ipc::allow_mcp(&hub, &settings);
             hub.set_params(settings.provider_params);
             hub.set_enabled_keyless(settings.remote_optin);
             hub.set_variants(settings.provider_variant);
@@ -72,6 +74,7 @@ pub fn run() {
             app.manage(std::sync::Arc::new(media::MediaStore::new(data_dir.join("media"))));
             app.manage(db);
             app.manage(keys);
+            app.manage(mcp::Manager::new(hub.client().clone()));
             app.manage(hub);
             app.manage(ipc::Turns::default());
             app.manage(ipc::AgentState::default());
@@ -96,6 +99,7 @@ pub fn run() {
             // Commands the agent started must not outlive the app.
             if let tauri::RunEvent::Exit = event {
                 app.state::<ipc::AgentState>().kill_all();
+                app.state::<std::sync::Arc<mcp::Manager>>().shutdown();
             }
         });
 }

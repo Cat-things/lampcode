@@ -357,7 +357,15 @@ User decision (2026-12-19): backends are OpenRouter, OpenAI, Google Gemini, fal,
 ## Milestone 7: Extensibility
 
 ### Task 7.1: MCP client
-- [ ] stdio + Streamable HTTP; per-server enable, per-tool permission defaults; remote server warning; hosts added to allowlist. Tests with a tiny in-repo stdio MCP server fixture.
+- [x] stdio + Streamable HTTP; per-server enable, per-tool permission defaults; remote server warning; hosts added to allowlist. Tests with a tiny in-repo stdio MCP server fixture.
+
+Notes (2026-12-21):
+- Client in `mcp/client.rs`, no new dependency. Protocol 2025-11-25, older versions back to 2024-11-05 accepted. Checked by hand against the official `server-everything` over both transports (`cargo test --test mcp_mock -- --ignored`).
+- Servers come from the user only. Project files such as `.mcp.json` are never read, so a cloned repository can't start a program or add a host.
+- LampCode offers servers no capabilities (no sampling, roots or elicitation) and uses their tools only, not prompts or resources.
+- Per-tool rule: follow the chat's mode (default, a call counts as a command), always ask (Yolo included), allow, off. "Allow" is pinned to a hash of the tool's definition; a changed tool asks again. Plan mode never offers MCP tools, because `readOnlyHint` is only the server's claim.
+- Out of scope for the beta: OAuth sign-in to remote servers (a token can be added as a secret header) and the old HTTP+SSE transport.
+- Local servers run in the user's home folder and are shared by all chats. A turn waits up to 10 seconds for its servers, then goes on without the slow ones and says so.
 
 ### Task 7.2: Skills, sub-agents, web tools, external CLI sessions
 - [ ] Skills from `.lampcode/skills/` + global, names/descriptions in prompt, full file loaded on demand.

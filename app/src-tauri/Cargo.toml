@@ -86,3 +86,7 @@ tempfile = "3"
 [[example]]
 name = "mock_agent_cli"
 path = "tests/support/mock_agent_cli.rs"
+
+[[example]]
+name = "mock_mcp_server"
+path = "tests/support/mock_mcp_server.rs"

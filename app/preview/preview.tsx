@@ -97,6 +97,24 @@ mockIPC((cmd, args) => {
         { name: "free-default", steps: Object.values(models).flat().filter((m) => m.free).slice(0, 4).map((m) => ({ providerId: m.providerId, modelId: m.id })) },
         ...settings.chains,
       ];
+    case "mcp_list":
+      return [
+        {
+          id: "notes", name: "Notes", enabled: true, secrets: ["NOTES_TOKEN"], remoteHost: null, needsConsent: false,
+          transport: { kind: "stdio", command: "npx", args: ["-y", "@example/notes-server", "/home/you/notes"], env: {} },
+          status: { kind: "connected" },
+          tools: [
+            { name: "search_notes", description: "Search every note by title and text.", readOnly: true, destructive: false, policy: "ask", changed: true },
+            { name: "delete_note", description: "Delete a note for good.", readOnly: false, destructive: true, policy: "mode", changed: false },
+          ],
+        },
+        {
+          id: "docs", name: "Docs", enabled: true, secrets: [], remoteHost: "mcp.example.com", needsConsent: false,
+          transport: { kind: "http", url: "https://mcp.example.com/mcp" },
+          status: { kind: "failed", message: "the server refused access (401 Unauthorized). Add its token as a secret header, for example Authorization." },
+          tools: [],
+        },
+      ];
     case "cost_summary":
       return { session: null, providers: [] };
     case "projects_list":

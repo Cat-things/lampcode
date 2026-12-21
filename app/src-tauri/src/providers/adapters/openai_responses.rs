@@ -214,6 +214,7 @@ mod tests {
 
     fn feed(state: &mut ResponsesStream, data: &str) -> Result<(Vec<ChatEvent>, bool), ProviderError> {
         state.on_item(SseEvent {
+            id: None,
             event: None,
             data: data.into(),
         })

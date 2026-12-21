@@ -284,6 +284,7 @@ mod tests {
 
     fn ev(data: &str) -> SseEvent {
         SseEvent {
+            id: None,
             event: None,
             data: data.into(),
         }

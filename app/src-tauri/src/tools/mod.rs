@@ -3,6 +3,7 @@
 
 pub mod checkpoint;
 pub mod fs;
+pub mod mcp;
 pub mod media;
 pub mod search;
 pub mod shell;
@@ -33,6 +34,8 @@ pub enum Effect {
     },
     /// Generates images or video with a paid model (and may save them into the project).
     Generate(Box<media::GenerateEffect>),
+    /// Calls a tool of an MCP server.
+    Mcp(Box<mcp::McpEffect>),
     /// Talks to the session only (background shell output, process list).
     None,
 }

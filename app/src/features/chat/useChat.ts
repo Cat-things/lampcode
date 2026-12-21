@@ -122,6 +122,12 @@ export function useChat(sessionId: string | null) {
               setSwitches((s) => [...s, { after, text }]);
               break;
             }
+            case "mcpFailed": {
+              const after = lastId;
+              const text = `The MCP server ${ev.server} is not available: ${ev.message}`;
+              setSwitches((s) => [...s, { after, text }]);
+              break;
+            }
             case "userSaved":
               setMessages((m) => [...m, ev.message]);
               break;

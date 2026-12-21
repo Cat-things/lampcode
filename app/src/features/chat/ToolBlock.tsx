@@ -27,6 +27,7 @@ export function toolSummary(name: string, rawArgs: string): string {
     case "generate_video":
       return `${s("model")}: ${s("prompt")}`;
     default:
+      if (name.startsWith("mcp__")) return Object.keys(a).length ? JSON.stringify(a).slice(0, 80) : "";
       return s("path");
   }
 }
