@@ -91,7 +91,7 @@ Everything goes through one outbound client that can only reach hosts you config
 | 4 | Workspace panel and checkpoints | ✅ |
 | 5 | Pooling: rate limits, fallback chains, spend caps | ✅ |
 | 6 | Context: project instructions, memory, compaction | ✅ |
-| 7 | Extensibility: MCP, skills, sub-agents, the Tool Maker, a secrets vault | ❌ |
+| 7 | Extensibility: MCP, skills, sub-agents, the Tool Maker, a secrets vault | ✅ |
 | 8 | Installers and releases | ❌ |
 
 Details and decisions for each milestone are in [PLAN.md](PLAN.md).

@@ -4,6 +4,7 @@
 pub mod checkpoint;
 pub mod fs;
 pub mod helpers;
+pub mod maker;
 pub mod mcp;
 pub mod media;
 pub mod search;
@@ -42,6 +43,10 @@ pub enum Effect {
     Mcp(Box<mcp::McpEffect>),
     /// Reads a web page.
     Web(web::WebEffect),
+    /// Calls a custom tool the user approved.
+    Custom(Box<maker::CustomEffect>),
+    /// Makes, tests or deletes a custom tool. The flow in `agent/maker.rs` asks, in every mode.
+    Maker,
     /// Uses secrets from the vault.
     Vault(Box<vault::VaultEffect>),
     /// Asks the user something; the answer is the result.
@@ -132,6 +137,10 @@ pub trait Tool: Send + Sync {
     /// True when the tool never changes anything (offered in Plan mode).
     fn read_only(&self) -> bool;
     fn effect(&self, args: &Value, ctx: &ToolCtx) -> Result<Effect, String>;
+    /// The steps of a macro, which the agent loop runs instead of calling `run`.
+    fn steps(&self) -> Option<&[maker::macro_rt::MacroStep]> {
+        None
+    }
     /// The change an edit would make, for the approval card. Tools that don't edit return None.
     async fn preview(&self, _args: &Value, _ctx: &ToolCtx) -> Result<Option<FileDiff>, String> {
         Ok(None)

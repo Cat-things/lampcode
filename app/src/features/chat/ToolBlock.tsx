@@ -24,6 +24,10 @@ export function toolSummary(name: string, rawArgs: string): string {
     case "shell_kill":
       return s("id");
     case "skill":
+    case "create_tool":
+    case "edit_tool":
+    case "test_tool":
+    case "delete_tool":
       return s("name");
     case "ask_user":
       return s("question");

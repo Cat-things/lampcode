@@ -351,7 +351,7 @@ User decision (2026-12-19): backends are OpenRouter, OpenAI, Google Gemini, fal,
 - Attachments are read by the backend from the file dialog, a drop on the window or pasted image bytes; the frontend never names a path. Files on the deny list are refused. Images up to 3.75 MB, text up to 200 KB (longer files are cut).
 - `images: native` was added for OpenRouter and Ollama after checking their docs. Other OpenAI-compatible presets keep `none` until checked, so images are refused there with a message.
 - Queued messages go out in order when a turn ends. After an error or Stop they wait for "Send now". Steering that a stopped turn never read comes back to the queue.
-- `/init` is a normal agent turn with a fixed prompt, not a separate sub-run: its reads and the write show up in the chat with their approvals. `/maketool` comes with Milestone 7.5.
+- `/init` is a normal agent turn with a fixed prompt, not a separate sub-run: its reads and the write show up in the chat with their approvals.
 - Not tested in a real window: dropping files, and images against a real provider.
 
 ## Milestone 7: Extensibility
@@ -385,18 +385,30 @@ Notes (2026-12-21):
 
 ### Task 7.3: Manifest, store, hash pinning
 **Files:** `tools/maker/{manifest,store,pin}.rs`. **Produces:** `Manifest` per §3.8; `ToolStore::{create,edit,delete,list,versions,rollback}`; `pin::hash_dir(path) -> [u8;32]`; `ToolState { Untrusted, Approved{hash,version}, Modified{diff} }`.
-- [ ] Tests: `created_tool_not_callable_before_approval`, `one_byte_change_disables_tool`, `repo_shipped_tools_start_disabled`, name clash with built-in rejected, input_schema validated (`jsonschema` crate).
+- [x] Tests: `created_tool_not_callable_before_approval`, `one_byte_change_disables_tool`, `repo_shipped_tools_start_disabled`, name clash with built-in rejected, input_schema validated (`jsonschema` crate).
 
 ### Task 7.4: Runtimes + sandbox
 **Files:** `tools/maker/{runtime,macro_rt,sandbox}.rs`.
-- [ ] Script runtimes: JSON on stdin, cwd = project root, timeout, output cap, env cleared except PATH/HOME/locale + declared + user-mapped secrets. Macro runtime with `{{args.x}}` / `{{steps.n.output}}` templating.
-- [ ] bwrap on Linux when present (ro-bind project for `project-read`, rw for `project-write`, `--unshare-net` unless network declared); Windows Job Object. Card shows sandbox status honestly.
-- [ ] Tests: `tool_sees_only_declared_env`, `tool_cannot_get_keychain_value`, `shell_metachar_args_are_inert_json` (`; rm -rf /`, `$(whoami)`), `macro_chaining_two_builtins_works`.
+- [x] Script runtimes: JSON on stdin, cwd = project root, timeout, output cap, env cleared except PATH/HOME/locale + declared + user-mapped secrets. Macro runtime with `{{args.x}}` / `{{steps.n.output}}` templating.
+- [x] bwrap on Linux when present (ro-bind project for `project-read`, rw for `project-write`, `--unshare-net` unless network declared); Windows Job Object. Card shows sandbox status honestly.
+- [x] Tests: `tool_sees_only_declared_env`, `tool_cannot_get_keychain_value`, `shell_metachar_args_are_inert_json` (`; rm -rf /`, `$(whoami)`), `macro_chaining_two_builtins_works`.
 
 ### Task 7.5: Approval flow + Tools page + MCP export
-- [ ] create/edit ALWAYS ask, Yolo included (test `tool_creation_asks_in_yolo`). Card: manifest, highlighted source, plain-words permissions, `test_tool` result, secret mappings.
-- [ ] Tools page per §3.8 (list, badges, toggle, counts, source view, tests, versions, promote/demote, zip import/export, untrusted banner). `/maketool`.
-- [ ] "Export as MCP server": generates a standalone stdio MCP server folder (Node, no deps) wrapping selected tools. **Milestone 7.5 done.**
+- [x] create/edit ALWAYS ask, Yolo included (test `tool_creation_asks_in_yolo`). Card: manifest, highlighted source, plain-words permissions, `test_tool` result, secret mappings.
+- [x] Tools page per §3.8 (list, badges, toggle, counts, source view, tests, versions, promote/demote, zip import/export, untrusted banner). `/maketool`.
+- [x] "Export as MCP server": generates a standalone stdio MCP server folder (Node, no deps) wrapping selected tools. **Milestone 7.5 done.**
+
+### Milestone 7.5 rulings (2026-12-21)
+- **One call, two cards.** `create_tool` and `edit_tool` first show the code and ask to run its tests, then show the results and ask to keep it. Failed tests go back to the agent without a second card, unless a variable still has no value. Both cards appear in every mode.
+- `created_tool_not_callable_before_approval` is a part of `tool_creation_asks_in_yolo`, since both need the same setup.
+- **What runs is the approved copy** in `<data>/tools/<hash>`, not the folder it came from. A changed file turns the tool off until it is reviewed again. "Always allow" belongs to one version's hash.
+- Macros give no new power: every step goes through the normal checks, so the macro itself doesn't ask unless it is marked `danger`. A value can't be placed inside a shell step's command. Macros can only be tested in a chat and can't be exported as MCP.
+- A tool with a vault entry connected asks in every mode until it is allowed for the chat. The user connects entries on the Tools page; the agent can't.
+- **Sandbox limits, shown on every card.** bubblewrap turns the network on or off but can't tell hosts apart, so `network` hosts are a statement by the tool, and so is `exec`. `project-read` includes secret files in the project. Without bubblewrap, and always on Windows, a script can do what the user can; Windows adds a Job Object with memory and process limits.
+- `list_tools` leaves out the descriptions of tools that aren't approved, because that text comes from the repository.
+- The review shows a warning when a file has invisible or text-reordering characters.
+- `/undo` doesn't touch tool folders; the version history on the Tools page does that.
+- An exported MCP server runs without LampCode's sandbox and approvals, and the export form says so.
 
 ## Milestone 7.6: Vault
 
@@ -568,7 +580,7 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | age | 0.12.1 | yes, clean | |
 | zeroize, thiserror, serde, serde_json, tokio | latest 1.x/2.x | yes, clean | |
 | sqlx (+core, sqlite) | 0.9.1 | yes, clean | |
-| tempfile (dev) | 3.27.0 | n/a | tests only |
+| tempfile | 3.27.0 | yes, clean | temporary folders for tool tests; was dev only before |
 | react, react-dom | 19.x | yes, clean | react-dom hits = SVG `amplitude` attribute |
 | @tauri-apps/api, @tauri-apps/cli | 2.x | yes, clean | |
 | vite, @vitejs/plugin-react, typescript | 8.x / 6.x / 6.0 | yes, clean | |
@@ -601,6 +613,8 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | azure_identity (NOT added) | 1.0.0 | metadata only | pulls azure_core with its own HTTP client (bypasses the guarded client) and an optional openssl feature; Azure is key only |
 | axum (dev) | 0.8.9 | n/a | mock provider server in tests |
 | react-markdown, remark-gfm, rehype-highlight (+ highlight.js, lowlight) | 10.1.0 / 4.0.1 / 7.0.2 | yes, clean | |
+| jsonschema (no default features) + jsonschema-graph, -regex, -value, referencing, fluent-uri, borrow-or-share, fancy-regex, ahash, bytecount, email_address, data-encoding, micromap, outref, strum, strum_macros, uuid-simd, vsimd, unicode-general-category | 0.67.0 | yes, clean | checks custom tool arguments; its HTTP and file `$ref` loading are features that stay off, and it has no reqwest in our tree |
+| zip (`deflate-flate2`) + flate2 (`rust_backend`), typed-path, constant_time_eq, nix | 9.10.0 / 1.1.11 | yes, clean | tool import and export; pure Rust |
 | models.dev data snapshot | 2026-11-21 | n/a | MIT, see THIRD_PARTY_NOTICES.md; now includes `modalities.output` |
 
 ## Skills

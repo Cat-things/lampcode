@@ -12,6 +12,7 @@ export const BUILTIN: SlashCommand[] = [
   { name: "remember", description: "Save a note to memory", args: "note" },
   { name: "cost", description: "Show what this chat has cost" },
   { name: "init", description: "Explore the project and write AGENTS.md" },
+  { name: "maketool", description: "Have the agent make a custom tool", args: "what it should do" },
   { name: "tools", description: "List the agent's tools" },
   { name: "export", description: "Save this chat as Markdown" },
   { name: "help", description: "List commands and shortcuts" },
@@ -42,6 +43,12 @@ export function expandCustom(body: string, args: string): string {
   // A function, so `$&` in what the user typed stays as typed.
   if (body.includes("$ARGUMENTS")) return body.replace(/\$ARGUMENTS/g, () => args);
   return args ? `${body}\n\n${args}` : body;
+}
+
+export function makeToolPrompt(what: string): string {
+  return `Make a custom tool for this: ${what}
+
+Check with list_tools whether one already does it. If not, use create_tool: keep it small, ask for no more access than it needs, and add tests that cover a normal case and a mistake. If something important is unclear, ask me first.`;
 }
 
 export const INIT_PROMPT = `Explore this project and write an AGENTS.md in its root for coding agents that will work here later.

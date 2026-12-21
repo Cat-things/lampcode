@@ -278,6 +278,23 @@ describe("slash commands", () => {
   });
 });
 
+describe("custom tools", () => {
+  it("points to unapproved project tools and turns /maketool into a request", async () => {
+    const { calls, turns, box } = project((cmd) => (cmd === "custom_tools_waiting" ? 2 : undefined));
+    expect(await screen.findByText(/This project ships 2 custom tools/)).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "custom_tools_waiting")?.args).toEqual({ projectPath: "/code/app" });
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(screen.queryByText(/This project ships/)).toBeNull();
+    const input = await box();
+    await userEvent.type(input, "/maketool {Enter}");
+    expect(await screen.findByText(/Say what the tool should do/)).toBeTruthy();
+    expect(turns).toHaveLength(0);
+    await userEvent.clear(input);
+    await userEvent.type(input, "/maketool count TODOs{Enter}");
+    expect(turns[0].text).toContain("Make a custom tool for this: count TODOs");
+  });
+});
+
 describe("context", () => {
   it("shows the meter and where the summary starts", async () => {
     project((cmd) => (cmd === "context_info" ? { used: 64_000, limit: 128_000, keptFrom: "assistant-older answer", summary: "Goal: ship" } : undefined));

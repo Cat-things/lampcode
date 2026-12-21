@@ -5,6 +5,7 @@ pub mod recap;
 pub mod sessions;
 pub mod settings;
 pub mod spend;
+pub mod tools;
 pub mod vault;
 
 pub use db::{Db, StorageError};

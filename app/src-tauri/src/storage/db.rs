@@ -109,6 +109,8 @@ impl Db {
             "DELETE FROM allowlist_log",
             "DELETE FROM vault_entries",
             "DELETE FROM vault_log",
+            "DELETE FROM custom_tools",
+            "DELETE FROM custom_tool_versions",
         ] {
             sqlx::query(q).execute(&mut *tx).await.map_err(db_err)?;
         }
@@ -355,6 +357,8 @@ mod tests {
                 "allowlist_log",
                 "checkpoint_files",
                 "checkpoints",
+                "custom_tool_versions",
+                "custom_tools",
                 "messages",
                 "messages_fts",
                 "projects",

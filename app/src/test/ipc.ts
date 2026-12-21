@@ -80,6 +80,8 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
     if (cmd === "context_info") return { used: 0, limit: null, keptFrom: null, summary: null };
     if (cmd === "custom_commands" || cmd === "tools_list") return [];
     if (cmd === "mcp_list" || cmd === "vault_list" || cmd === "vault_log" || cmd === "web_search_keys" || cmd === "agent_clis_ready") return [];
+    if (cmd === "custom_tools") return { tools: [], projects: [], sandbox: { on: true, note: "Scripts run in a sandbox." } };
+    if (cmd === "custom_tools_waiting") return 0;
     if (cmd === "skills_list") return { dir: "/home/u/.lampcode/skills", skills: [] };
     if (cmd === "chat_steer") return false;
     if (cmd === "models_list") return [];

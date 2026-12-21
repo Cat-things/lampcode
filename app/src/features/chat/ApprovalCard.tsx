@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { AllowRule, ApprovalAnswer, ApprovalReq_Serialize as ApprovalReq } from "../../ipc/bindings";
 import { DiffCard } from "./DiffCard";
 import { QuestionCard } from "./QuestionCard";
+import { Access, EnvList, TestList, ToolSheetView } from "../tools/ToolSheetView";
 
 function alwaysLabel(rule: AllowRule): string {
   switch (rule.kind) {
@@ -15,6 +16,8 @@ function alwaysLabel(rule: AllowRule): string {
       return `Always allow ${rule.tool} in this chat`;
     case "web":
       return `Always allow ${rule.host} in this chat`;
+    case "custom":
+      return `Always allow ${rule.tool} in this chat`;
     case "vaultCommand":
       return `Allow ${rule.entries.join(", ")} with \`${rule.prefix}\` in this chat`;
     case "vaultRequest":
@@ -65,6 +68,30 @@ function Title({ req }: { req: ApprovalReq }) {
           Open a page on <span className="font-mono">{k.host}</span>?
         </>
       );
+    case "customTool":
+      return (
+        <>
+          Use your tool <span className="font-mono">{k.tool}</span>?
+        </>
+      );
+    case "toolTest":
+      return (
+        <>
+          Run the tests of the new code for <span className="font-mono">{k.sheet.name}</span>?
+        </>
+      );
+    case "toolSave":
+      return (
+        <>
+          {k.sheet.changes.length ? "Save the new version of" : "Add the tool"} <span className="font-mono">{k.sheet.name}</span>?
+        </>
+      );
+    case "toolDelete":
+      return (
+        <>
+          Delete the tool <span className="font-mono">{k.name}</span>?
+        </>
+      );
     case "vaultCommand":
       return (
         <>
@@ -79,6 +106,19 @@ function Title({ req }: { req: ApprovalReq }) {
       );
     case "question":
       return <>{k.question}</>;
+  }
+}
+
+function allowLabel(k: ApprovalReq["kind"]): string {
+  switch (k.kind) {
+    case "toolTest":
+      return "Run tests";
+    case "toolSave":
+      return k.sheet.changes.length ? "Save version" : "Add tool";
+    case "toolDelete":
+      return "Delete tool";
+    default:
+      return "Allow once";
   }
 }
 
@@ -100,7 +140,9 @@ function PermissionCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: App
   const [feedback, setFeedback] = useState<string | null>(null);
   const k = req.kind;
   const secret = k.kind === "secret";
-  const risky = secret || !!req.danger;
+  const risky = secret || !!req.danger || k.kind === "toolDelete";
+  // These need reading first, so no button is one Enter away.
+  const review = k.kind === "toolTest" || k.kind === "toolSave";
   return (
     <section
       role="group"
@@ -178,6 +220,30 @@ function PermissionCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: App
           </p>
         </>
       )}
+      {k.kind === "customTool" && (
+        <div className="mt-2 flex flex-col gap-2">
+          <pre className="max-h-60 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] whitespace-pre-wrap">{k.arguments}</pre>
+          <Access lines={k.access} />
+          {k.env.length > 0 && <EnvList env={k.env} />}
+        </div>
+      )}
+      {k.kind === "toolTest" && (
+        <div className="mt-2 flex flex-col gap-3">
+          <p className="text-sm text-ink-muted">This runs the code below for the first time. You decide about keeping it afterwards.</p>
+          <ToolSheetView sheet={k.sheet} />
+        </div>
+      )}
+      {k.kind === "toolSave" && (
+        <div className="mt-2 flex flex-col gap-3">
+          {k.results.length > 0 ? <TestList results={k.results} /> : <p className="text-sm text-danger">It has no test results.</p>}
+          <ToolSheetView sheet={k.sheet} />
+        </div>
+      )}
+      {k.kind === "toolDelete" && (
+        <p className="mt-1 text-sm text-ink-muted">
+          Its files {k.project ? "in this project " : ""}and earlier versions are removed. This can't be undone.
+        </p>
+      )}
       {k.kind === "web" && (
         <pre className="mt-2 max-h-40 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] break-all whitespace-pre-wrap">
           {k.url}
@@ -208,11 +274,11 @@ function PermissionCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: App
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
-            autoFocus={!risky}
+            autoFocus={!risky && !review}
             onClick={() => onAnswer({ kind: "allowOnce" })}
             className={`h-8 rounded-md px-3 font-medium ${risky ? "border border-danger/60 text-danger" : "bg-beam text-beam-ink"}`}
           >
-            Allow once
+            {allowLabel(k)}
           </button>
           {req.always && (
             <button
@@ -225,7 +291,7 @@ function PermissionCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: App
           )}
           <button
             type="button"
-            autoFocus={risky}
+            autoFocus={risky && !review}
             onClick={() => onAnswer({ kind: "deny" })}
             className="h-8 rounded-md border border-line-strong px-3"
           >

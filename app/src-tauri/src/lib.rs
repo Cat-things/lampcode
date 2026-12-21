@@ -73,6 +73,9 @@ pub fn run() {
                 data_dir.join("checkpoints"),
             )));
             app.manage(std::sync::Arc::new(media::MediaStore::new(data_dir.join("media"))));
+            app.manage(std::sync::Arc::new(tools::maker::Maker::new(
+                tools::maker::store::ToolStore::new(db.clone(), data_dir.join("tools")),
+            )));
             app.manage(db);
             app.manage(keys);
             app.manage(mcp::Manager::new(hub.client().clone()));

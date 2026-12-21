@@ -6,7 +6,7 @@
 //! Cancel is honoured while streaming, while waiting for an approval and inside every tool, and
 //! every tool call left without a result gets one, so the history stays valid for the next turn.
 
-use super::permissions::{self, ApprovalAnswer, ApprovalKind, Decision, Mode, Rules};
+use super::permissions::{self, ApprovalAnswer, ApprovalKind, ApprovalReq, Decision, Mode, Rules};
 use super::route::{Reply, Route, Step};
 use super::steer::Steering;
 use super::turn::{SessionEvent, save_user, turn_cost};
@@ -21,7 +21,8 @@ use crate::storage::Db;
 use crate::storage::sessions::{Attachment, StoredMessage, ToolMeta};
 use crate::tools::checkpoint::{Checkpoints, path_key};
 use crate::tools::helpers::{LoadSkill, TASK, TASK_TOOLS, TaskArgs};
-use crate::tools::vault::{VaultEffect, VaultUseKind};
+use crate::tools::maker::{self, Maker};
+use crate::tools::vault::VaultUseKind;
 use crate::tools::{self, Effect, Tool, ToolCtx, ToolOutput};
 use futures_util::future::{BoxFuture, join_all};
 use serde_json::Value;
@@ -91,17 +92,19 @@ pub struct AgentInput<'a> {
     pub web: Option<crate::web::WebAccess>,
     /// The user's vault.
     pub vault: Option<VaultAccess<'a>>,
+    /// Custom tools, and the tools to make them.
+    pub maker: Option<Arc<Maker>>,
 }
 
 /// The user message a turn answers: its checkpoint is keyed and labelled by it.
-struct Turn {
+pub(super) struct Turn {
     id: String,
     label: String,
 }
 
 type Emit<'a> = &'a (dyn Fn(SessionEvent) + Send + Sync);
 
-fn store_err(e: crate::storage::StorageError) -> String {
+pub(super) fn store_err(e: crate::storage::StorageError) -> String {
     crate::security::redact(&e.to_string()).into_owned()
 }
 
@@ -189,6 +192,9 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
         all_tools.push(Arc::new(LoadSkill(found)));
     }
     project_notes.push_str(&vault::section(&entries));
+    if input.maker.is_some() {
+        project_notes.push_str(maker::GUIDANCE);
+    }
     let entries = Arc::new(entries);
     let mut compact_failed = false;
 
@@ -199,7 +205,13 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
             .map_err(store_err)?
             .map(|s| s.mode)
             .unwrap_or_default();
-        let offered: Vec<ToolSpec> = all_tools
+        // Read again for each step: the agent may just have made one, or a file may have changed.
+        let mut step_tools = all_tools.clone();
+        if let Some(m) = &input.maker {
+            let root = guard.root().display().to_string();
+            step_tools.extend(maker::tools(m, &root, input.global_dir.as_deref()).await?);
+        }
+        let offered: Vec<ToolSpec> = step_tools
             .iter()
             .filter(|t| mode != Mode::Plan || t.read_only())
             .map(|t| t.spec())
@@ -325,9 +337,10 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
         let run = Runner {
             input,
             turn: &turn,
-            all: &all_tools,
+            all: &step_tools,
             ctx: &ctx,
             emit,
+            depth: 0,
         };
         let results = run.run_calls(&calls).await?;
         for (call, out) in calls.iter().zip(&results) {
@@ -379,6 +392,21 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
     Err(message)
 }
 
+/// The vault entries a call uses, and how the log describes it.
+fn vault_use(effect: &Effect) -> Option<(Vec<String>, VaultAction, String)> {
+    match effect {
+        Effect::Vault(v) => {
+            let action = match v.action {
+                VaultUseKind::Command { .. } => VaultAction::Command,
+                VaultUseKind::Request { .. } => VaultAction::Request,
+            };
+            Some((v.names(), action, v.detail()))
+        }
+        Effect::Custom(c) if !c.vault().is_empty() => Some((c.vault(), VaultAction::Tool, c.name.clone())),
+        _ => None,
+    }
+}
+
 /// One call, checked and ready, or already answered.
 enum Prepared {
     Done(ToolOutput),
@@ -390,20 +418,22 @@ enum Prepared {
     },
 }
 
-const CANCELLED: &str = "Cancelled by the user before this ran.";
+pub(super) const CANCELLED: &str = "Cancelled by the user before this ran.";
 
 /// Runs the calls of one step, for the main agent or a helper.
-struct Runner<'a> {
-    input: &'a AgentInput<'a>,
-    turn: &'a Turn,
-    all: &'a [Arc<dyn Tool>],
-    ctx: &'a ToolCtx,
-    emit: Emit<'a>,
+pub(super) struct Runner<'a> {
+    pub(super) input: &'a AgentInput<'a>,
+    pub(super) turn: &'a Turn,
+    pub(super) all: &'a [Arc<dyn Tool>],
+    pub(super) ctx: &'a ToolCtx,
+    pub(super) emit: Emit<'a>,
+    /// How many macros this runs inside.
+    pub(super) depth: u8,
 }
 
 impl Runner<'_> {
     /// Decide and run every call of one step. Returns one output per call, in order.
-    async fn run_calls(&self, calls: &[ToolCall]) -> Result<Vec<ToolOutput>, String> {
+    pub(super) async fn run_calls(&self, calls: &[ToolCall]) -> Result<Vec<ToolOutput>, String> {
         let mut out: Vec<Option<ToolOutput>> = vec![None; calls.len()];
         // Read-only calls that need no approval, waiting to run together.
         let mut batch: Vec<(usize, Arc<dyn Tool>, Value)> = Vec::new();
@@ -494,13 +524,20 @@ impl Runner<'_> {
         if call.name == TASK {
             return self.task(args, call).await;
         }
+        if maker::NAMES.contains(&call.name.as_str()) {
+            return self.maker(args, call).await;
+        }
+        if let Some(steps) = tool.steps() {
+            return self.run_macro(steps, &args, call).await;
+        }
         let mut call_ctx = ToolCtx::clone(ctx);
         if let Some(access) = &self.input.vault {
             if !ctx.vault.is_empty()
-                && let Ok(Effect::Vault(v)) = tool.effect(&args, ctx)
+                && let Ok(effect) = tool.effect(&args, ctx)
+                && let Some((names, ..)) = vault_use(&effect)
             {
                 // No record, no use.
-                match self.log_vault(&v, true).await.and_then(|_| access.take(&v.names())) {
+                match self.log_vault(&effect, true).await.and_then(|_| access.take(&names)) {
                     Ok(s) => call_ctx.secrets = s,
                     Err(e) => return ToolOutput::err(e),
                 }
@@ -534,22 +571,20 @@ impl Runner<'_> {
         }
     }
 
-    async fn log_vault(&self, v: &VaultEffect, allowed: bool) -> Result<(), String> {
-        let action = match v.action {
-            VaultUseKind::Command { .. } => VaultAction::Command,
-            VaultUseKind::Request { .. } => VaultAction::Request,
+    /// Write a use of the vault to its log. Calls that use none are not logged.
+    async fn log_vault(&self, effect: &Effect, allowed: bool) -> Result<(), String> {
+        let Some((names, action, detail)) = vault_use(effect) else {
+            return Ok(());
         };
         self.input
             .db
-            .log_vault_use(&v.names(), action, &v.detail(), Some(self.input.session_id), allowed)
+            .log_vault_use(&names, action, &detail, Some(self.input.session_id), allowed)
             .await
             .map_err(store_err)
     }
 
     async fn prepare(&self, call: &ToolCall) -> Result<Prepared, String> {
-        let Self {
-            input, all, ctx, emit, ..
-        } = self;
+        let Self { input, all, ctx, .. } = self;
         let session_id = input.session_id;
         let Some(tool) = all.iter().find(|t| t.spec().name == call.name).cloned() else {
             return Ok(Prepared::Done(ToolOutput::err(format!(
@@ -593,17 +628,11 @@ impl Runner<'_> {
         let mut req = match decision {
             Decision::Run => return Ok(Prepared::Run { tool, args, edits }),
             Decision::Deny(why) => {
-                if let Effect::Vault(v) = &effect {
-                    self.log_vault(v, false).await?;
-                }
+                self.log_vault(&effect, false).await?;
                 return Ok(Prepared::Done(ToolOutput::err(why)));
             }
             Decision::Ask(req) => *req,
         };
-        req.id = uuid::Uuid::new_v4().to_string();
-        req.call_id = call.id.clone();
-        req.tool = call.name.clone();
-        req.provider = input.route.provider_names();
         // The card shows the real change. An edit that can't apply is reported without asking.
         let preview = match tool.preview(&args, ctx).await {
             Ok(d) => d,
@@ -612,22 +641,11 @@ impl Runner<'_> {
         if let ApprovalKind::Edit { diff, .. } = &mut req.kind {
             *diff = preview;
         }
-        let rx = input.approvals.register(&req.id);
-        let id = req.id.clone();
         let question = matches!(req.kind, ApprovalKind::Question { .. });
         let always = req.always.clone();
-        emit(SessionEvent::ApprovalRequested { request: req });
-        let answer = tokio::select! {
-            a = rx => a.ok(),
-            _ = input.cancel.cancelled() => None,
-        };
-        input.approvals.drop_pending(&id);
-        emit(SessionEvent::ApprovalResolved { id });
-        let approved = matches!(answer, Some(ApprovalAnswer::AllowOnce | ApprovalAnswer::AlwaysAllow));
-        if let Effect::Vault(v) = &effect
-            && !approved
-        {
-            self.log_vault(v, false).await?;
+        let answer = self.ask(req, call).await;
+        if !matches!(answer, Some(ApprovalAnswer::AllowOnce | ApprovalAnswer::AlwaysAllow)) {
+            self.log_vault(&effect, false).await?;
         }
         Ok(match answer {
             None => Prepared::Done(ToolOutput::err(CANCELLED)),
@@ -652,6 +670,25 @@ impl Runner<'_> {
                 feedback.trim()
             ))),
         })
+    }
+
+    /// Show an approval card and wait for the answer. `None` when the turn was cancelled.
+    pub(super) async fn ask(&self, mut req: ApprovalReq, call: &ToolCall) -> Option<ApprovalAnswer> {
+        let Self { input, emit, .. } = self;
+        req.id = uuid::Uuid::new_v4().to_string();
+        req.call_id = call.id.clone();
+        req.tool = call.name.clone();
+        req.provider = input.route.provider_names();
+        let id = req.id.clone();
+        let rx = input.approvals.register(&id);
+        emit(SessionEvent::ApprovalRequested { request: req });
+        let answer = tokio::select! {
+            a = rx => a.ok(),
+            _ = input.cancel.cancelled() => None,
+        };
+        input.approvals.drop_pending(&id);
+        emit(SessionEvent::ApprovalResolved { id });
+        answer
     }
 
     /// The `task` tool. Boxed, because a helper runs its own calls through this type again.
@@ -761,6 +798,7 @@ calling any tool.",
                 all: &tools,
                 ctx: self.ctx,
                 emit: &quiet,
+                depth: self.depth,
             };
             let results = run.run_calls(&calls).await?;
             if input.cancel.is_cancelled() {

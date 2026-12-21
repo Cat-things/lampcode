@@ -9,6 +9,7 @@ use crate::mcp::McpPolicy;
 use crate::security::danger::DangerList;
 use crate::security::guard::PathCheck;
 use crate::security::vault::VaultEntry;
+use crate::tools::maker::{CustomEffect, EnvSource, TestResult, ToolSheet};
 use crate::tools::vault::{VaultEffect, VaultUseKind};
 use crate::tools::{Effect, FileDiff};
 use serde::{Deserialize, Serialize};
@@ -44,6 +45,8 @@ pub enum AllowRule {
     Mcp { server: String, tool: String },
     /// Pages of one web host.
     Web { host: String },
+    /// One version of a custom tool.
+    Custom { tool: String, hash: String },
     /// These vault entries with one command prefix.
     VaultCommand { entries: Vec<String>, prefix: String },
     /// One vault entry with one method on one host.
@@ -105,6 +108,27 @@ pub enum ApprovalKind {
     Web {
         url: String,
         host: String,
+    },
+    /// Calling a custom tool the user approved earlier.
+    CustomTool {
+        tool: String,
+        arguments: String,
+        /// What it may do, in plain words.
+        access: Vec<String>,
+        env: Vec<EnvSource>,
+    },
+    /// Running the tests of a tool that isn't approved.
+    ToolTest {
+        sheet: Box<ToolSheet>,
+    },
+    /// Adding a new tool, or a new version, after its tests ran.
+    ToolSave {
+        sheet: Box<ToolSheet>,
+        results: Vec<TestResult>,
+    },
+    ToolDelete {
+        name: String,
+        project: bool,
     },
     /// A command that gets vault entries as environment variables.
     VaultCommand {
@@ -340,6 +364,38 @@ fn decide_web(mode: Mode, w: &crate::tools::web::WebEffect, rules: &Rules) -> De
     ask(kind, None, Some(AllowRule::Web { host: w.host.clone() }))
 }
 
+/// A custom tool is treated like a command. One that gets a vault entry asks like any other use
+/// of the vault, and a macro runs because each of its steps is checked by itself.
+fn decide_custom(mode: Mode, c: &CustomEffect, rules: &Rules) -> Decision {
+    if mode == Mode::Plan {
+        return Decision::Deny(PLAN_DENIED.into());
+    }
+    let rule = AllowRule::Custom {
+        tool: c.name.clone(),
+        hash: c.hash.clone(),
+    };
+    let secret = !c.vault().is_empty();
+    let run = match mode {
+        Mode::Yolo => !secret,
+        _ if c.danger => false,
+        _ => c.is_macro || (mode == Mode::Auto && !secret),
+    };
+    if run || (!c.danger && rules.allow.contains(&rule)) {
+        return Decision::Run;
+    }
+    ask(
+        ApprovalKind::CustomTool {
+            tool: c.name.clone(),
+            arguments: c.arguments.clone(),
+            access: c.access.clone(),
+            env: c.env.clone(),
+        },
+        c.danger
+            .then(|| "This tool is marked as dangerous, so it asks every time".to_string()),
+        (!c.danger).then_some(rule),
+    )
+}
+
 /// Every use of a vault entry asks, Yolo included, until the user allows that entry with that
 /// command prefix (or method and host) for the chat. Outside the entry's scope it is refused
 /// without asking: the user set the scope when nobody was talking them into anything.
@@ -439,6 +495,10 @@ pub fn decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision {
         Effect::Mcp(m) => decide_mcp(mode, m, rules),
         Effect::Web(w) => decide_web(mode, w, rules),
         Effect::Vault(v) => decide_vault(mode, v, rules),
+        Effect::Custom(c) => decide_custom(mode, c, rules),
+        Effect::Maker if mode == Mode::Plan => Decision::Deny(PLAN_DENIED.into()),
+        // Not a free pass: the flow in `agent/maker.rs` asks before it does anything.
+        Effect::Maker => Decision::Run,
         // A question is not a permission: it waits for the user in every mode.
         Effect::Question { question, options } => ask(
             ApprovalKind::Question {

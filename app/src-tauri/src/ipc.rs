@@ -32,6 +32,7 @@ use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage
 use crate::storage::spend::{ProviderSpend, SessionCost};
 use crate::storage::{Db, ModelRef, Settings, SettingsEdit};
 use crate::tools::checkpoint::Checkpoints;
+use crate::tools::maker::Maker;
 use age::secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -44,6 +45,7 @@ use tokio_util::sync::CancellationToken;
 
 mod context;
 mod mcp;
+mod tools;
 mod vault;
 mod web;
 mod workspace;
@@ -1351,6 +1353,7 @@ async fn chat_send(
                 )),
                 mcp: Some((Arc::clone(&*app.state::<Arc<McpManager>>()), launches)),
                 web,
+                maker: Some(Arc::clone(&*app.state::<Arc<Maker>>())),
                 vault: Some(VaultAccess {
                     keys: &keys,
                     used: Arc::clone(&*app.state::<Arc<UsedSecrets>>()),
@@ -1542,6 +1545,7 @@ async fn delete_everything(
     media: State<'_, Arc<MediaStore>>,
     mcp: State<'_, Arc<McpManager>>,
     used: State<'_, Arc<UsedSecrets>>,
+    maker: State<'_, Arc<Maker>>,
 ) -> Result<(), String> {
     stop_everything(&turns, &agent);
     mcp.shutdown();
@@ -1558,6 +1562,7 @@ async fn delete_everything(
     db.wipe_all().await.map_err(ui_err)?;
     cps.destroy().map_err(ui_err)?;
     media.destroy().map_err(ui_err)?;
+    maker.store.destroy().map_err(ui_err)?;
     hub.set_params(Default::default());
     hub.set_enabled_keyless(Default::default());
     hub.set_variants(Default::default());
@@ -1638,6 +1643,20 @@ pub fn builder() -> Builder<Wry> {
         mcp::mcp_connect,
         mcp::mcp_tool_policy,
         web::web_search_keys,
+        tools::custom_tools,
+        tools::custom_tools_waiting,
+        tools::custom_tool_detail,
+        tools::custom_tool_approve,
+        tools::custom_tool_enable,
+        tools::custom_tool_env,
+        tools::custom_tool_save,
+        tools::custom_tool_test,
+        tools::custom_tool_rollback,
+        tools::custom_tool_move,
+        tools::custom_tool_delete,
+        tools::custom_tool_export,
+        tools::custom_tool_import,
+        tools::custom_tools_export_mcp,
         vault::vault_list,
         vault::vault_save,
         vault::vault_delete,

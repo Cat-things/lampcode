@@ -5,6 +5,7 @@ pub mod commands;
 pub mod compact;
 pub mod hop;
 pub mod instructions;
+pub mod maker;
 pub mod permissions;
 pub mod prompt;
 pub mod route;

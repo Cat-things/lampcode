@@ -8,8 +8,9 @@ import { ProvidersPage } from "./features/providers/ProvidersPage";
 import { SessionsPage } from "./features/sessions/SessionsPage";
 import { Sidebar } from "./features/sessions/Sidebar";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { ToolsPage } from "./features/tools/ToolsPage";
 import { VaultPage } from "./features/vault/VaultPage";
-import { IconChat, IconGear, IconKey, IconPlug, IconPuzzle, IconStack } from "./lib/icons";
+import { IconChat, IconGear, IconKey, IconPlug, IconPuzzle, IconStack, IconTool } from "./lib/icons";
 import { SettingsProvider, useSettings } from "./settings/SettingsProvider";
 import { AppDataProvider, useAppData, type View } from "./state/AppData";
 
@@ -18,6 +19,7 @@ const RAIL: { kind: View["kind"]; label: string; icon: typeof IconChat }[] = [
   { kind: "sessions", label: "Sessions", icon: IconStack },
   { kind: "providers", label: "Providers", icon: IconPlug },
   { kind: "extensions", label: "Extensions", icon: IconPuzzle },
+  { kind: "tools", label: "Tools", icon: IconTool },
   { kind: "vault", label: "Vault", icon: IconKey },
   { kind: "settings", label: "Settings", icon: IconGear },
 ];
@@ -75,6 +77,11 @@ function Shell() {
         {view.kind === "extensions" && (
           <div className="h-full overflow-y-auto">
             <ExtensionsPage />
+          </div>
+        )}
+        {view.kind === "tools" && (
+          <div className="h-full overflow-y-auto">
+            <ToolsPage />
           </div>
         )}
         {view.kind === "vault" && (

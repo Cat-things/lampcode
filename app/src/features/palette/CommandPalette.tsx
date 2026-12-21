@@ -49,6 +49,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       },
       { id: "sessions", label: "Go to Sessions", run: go(() => setView({ kind: "sessions" })) },
       { id: "providers", label: "Go to Providers", run: go(() => setView({ kind: "providers" })) },
+      { id: "tools", label: "Go to Tools", run: go(() => setView({ kind: "tools" })) },
       { id: "settings", label: "Go to Settings", hint: "Ctrl+,", run: go(() => setView({ kind: "settings" })) },
       {
         id: "theme",

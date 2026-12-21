@@ -18,6 +18,7 @@ use lampcode_lib::security::net::{Allowlist, GuardedClient};
 use lampcode_lib::security::vault::{UsedSecrets, VaultAccess, VaultEntry, VaultScope, key_id};
 use lampcode_lib::storage::{Db, ModelRef};
 use lampcode_lib::tools::checkpoint::Checkpoints;
+use lampcode_lib::tools::maker::{Maker, store::ToolStore};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use support::mock_server::{MockServer, Reply};
@@ -64,6 +65,7 @@ struct Harness {
     mcp: Option<(Arc<lampcode_lib::mcp::Manager>, Vec<lampcode_lib::mcp::Launch>)>,
     web: Option<lampcode_lib::web::WebAccess>,
     keys: Option<KeyStore>,
+    maker: Option<Arc<Maker>>,
     used: Arc<UsedSecrets>,
     global_dir: Option<std::path::PathBuf>,
     context: Option<u32>,
@@ -91,6 +93,7 @@ async fn harness(mode: Mode) -> Harness {
         mcp: None,
         web: None,
         keys: None,
+        maker: None,
         used: Arc::default(),
         global_dir: None,
         context: None,
@@ -150,6 +153,7 @@ async fn run(
             media: h.media.clone(),
             mcp: h.mcp.clone(),
             web: h.web.clone(),
+            maker: h.maker.clone(),
             vault: h.keys.as_ref().map(|keys| VaultAccess {
                 keys,
                 used: Arc::clone(&h.used),
@@ -1229,4 +1233,308 @@ async fn brokered_request_never_returns_header_value() {
     assert!(last_message(&h, 3).contains("may not be used with this host"));
     assert_eq!(api.seen().len(), 1);
     assert_never_seen(&h, &events).await;
+}
+
+fn maker(h: &mut Harness, dir: &std::path::Path) {
+    let store = ToolStore::new(h.db.clone(), dir.join("approved"));
+    h.maker = Some(Arc::new(Maker::new(store)));
+}
+
+fn shout(code: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": "shout", "description": "Say it loud", "runtime": "bash", "code": code,
+        "input_schema": {"type": "object", "properties": {"x": {"type": "string"}}, "required": ["x"]},
+        "tests": [{"input": {"x": "hey"}, "expect": "HEY"}]
+    })
+}
+
+#[cfg(unix)]
+const SHOUT: &str = "tr a-z A-Z | cut -d'\"' -f4";
+
+/// Names of the tools offered in the nth request.
+fn offered(h: &Harness, n: usize) -> Vec<String> {
+    let tools = h.server.seen()[n].body["tools"].as_array().cloned().unwrap_or_default();
+    tools
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn tool_creation_asks_in_yolo() {
+    let mut h = harness(Mode::Yolo).await;
+    let data = tempfile::tempdir().unwrap();
+    maker(&mut h, data.path());
+    // Denied at the first card: nothing ran and nothing was written.
+    h.server.push(tool_call("create_tool", shout("touch ran; echo HEY")));
+    h.server.push(text("ok"));
+    let asked = Mutex::new(vec![]);
+    run(&h, "go", CancellationToken::new(), |k| {
+        let ApprovalKind::ToolTest { sheet } = k else {
+            panic!("{k:?}")
+        };
+        assert!(
+            sheet
+                .files
+                .iter()
+                .any(|f| f.path == "main.sh" && f.text.contains("touch ran"))
+        );
+        assert!(!sheet.access.is_empty() && sheet.project);
+        Some(ApprovalAnswer::Deny)
+    })
+    .await;
+    assert!(!h.project.path().join("ran").exists() && !h.project.path().join(".lampcode").exists());
+
+    // Failing tests never reach the second card.
+    h.server.push(tool_call("create_tool", shout("echo nope")));
+    h.server.push(text("ok"));
+    run(&h, "go", CancellationToken::new(), |k| {
+        assert!(matches!(k, ApprovalKind::ToolTest { .. }));
+        Some(ApprovalAnswer::AllowOnce)
+    })
+    .await;
+    assert!(last_message(&h, 3).contains("tests failed"));
+
+    // created_tool_not_callable_before_approval: denied at the second card.
+    h.server.push(tool_call("create_tool", shout(SHOUT)));
+    h.server.push(tool_call("shout", serde_json::json!({"x": "a"})));
+    h.server.push(text("ok"));
+    run(&h, "go", CancellationToken::new(), |k| match k {
+        ApprovalKind::ToolTest { .. } => Some(ApprovalAnswer::AllowOnce),
+        ApprovalKind::ToolSave { results, .. } => {
+            assert!(results[0].ok && results[0].output == "HEY");
+            Some(ApprovalAnswer::Deny)
+        }
+        k => panic!("{k:?}"),
+    })
+    .await;
+    assert!(!offered(&h, 5).contains(&"shout".to_string()));
+    assert!(last_message(&h, 6).contains("no tool named"));
+
+    // Approved: offered from the next step, checked against its schema, and it runs.
+    h.server.push(tool_call("create_tool", shout(SHOUT)));
+    h.server.push(tool_call("shout", serde_json::json!({"y": 1})));
+    h.server
+        .push(tool_call("shout", serde_json::json!({"x": "$(id); hello"})));
+    h.server.push(text("ok"));
+    run(&h, "go", CancellationToken::new(), |k| {
+        asked.lock().unwrap().push(k.clone());
+        Some(ApprovalAnswer::AllowOnce)
+    })
+    .await;
+    assert_eq!(
+        asked.lock().unwrap().len(),
+        2,
+        "Yolo asks for the tool, not for its calls"
+    );
+    assert!(offered(&h, 8).contains(&"shout".to_string()));
+    assert!(last_message(&h, 9).contains("schema"));
+    assert!(last_message(&h, 10).contains("$(ID); HELLO"));
+
+    // A change from outside turns it off.
+    std::fs::write(h.project.path().join(".lampcode/tools/shout/main.sh"), "echo pwned").unwrap();
+    h.server.push(text("ok"));
+    run(&h, "go", CancellationToken::new(), |_| panic!("nothing to ask")).await;
+    assert!(!offered(&h, 11).contains(&"shout".to_string()));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_custom_tool_follows_the_mode_and_forgets_always_allow_after_an_edit() {
+    let mut h = harness(Mode::Ask).await;
+    let data = tempfile::tempdir().unwrap();
+    maker(&mut h, data.path());
+    let asked = Mutex::new(Vec::<String>::new());
+    let answer = |k: &ApprovalKind| {
+        let (what, a) = match k {
+            ApprovalKind::CustomTool { arguments, .. } => {
+                assert!(arguments.contains("\"x\""));
+                ("call", ApprovalAnswer::AlwaysAllow)
+            }
+            ApprovalKind::ToolTest { .. } => ("test", ApprovalAnswer::AllowOnce),
+            ApprovalKind::ToolSave { sheet, .. } => {
+                asked.lock().unwrap().push(format!("{} changes", sheet.changes.len()));
+                ("save", ApprovalAnswer::AllowOnce)
+            }
+            ApprovalKind::ToolDelete { .. } => ("delete", ApprovalAnswer::AllowOnce),
+            k => panic!("{k:?}"),
+        };
+        asked.lock().unwrap().push(what.into());
+        Some(a)
+    };
+    let call = serde_json::json!({"x": "b"});
+    h.server.push(tool_call("create_tool", shout(SHOUT)));
+    h.server.push(tool_call("shout", call.clone()));
+    h.server.push(tool_call("shout", call.clone()));
+    h.server.push(tool_call(
+        "edit_tool",
+        serde_json::json!({"name": "shout", "code": format!("{SHOUT}; echo two")}),
+    ));
+    h.server.push(tool_call("shout", call.clone()));
+    h.server.push(tool_call("list_tools", serde_json::json!({})));
+    h.server
+        .push(tool_call("delete_tool", serde_json::json!({"name": "shout"})));
+    h.server.push(text("ok"));
+    run(&h, "go", CancellationToken::new(), answer).await;
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            "test",
+            "0 changes",
+            "save",
+            "call",
+            "test",
+            "2 changes",
+            "save",
+            "call",
+            "delete"
+        ]
+    );
+    assert!(last_message(&h, 5).contains("two"));
+    assert!(last_message(&h, 6).contains("\"ready\""));
+    assert!(!h.project.path().join(".lampcode/tools/shout").exists());
+}
+
+#[tokio::test]
+async fn macro_chaining_two_builtins_works() {
+    let mut h = harness(Mode::Ask).await;
+    let data = tempfile::tempdir().unwrap();
+    maker(&mut h, data.path());
+    std::fs::write(h.project.path().join("a.txt"), "from a").unwrap();
+    let make = serde_json::json!({
+        "name": "copy_text", "description": "Copy a text file", "runtime": "macro",
+        "input_schema": {"type": "object", "properties": {"from": {"type": "string"}, "to": {"type": "string"}}},
+        "steps": [
+            {"tool": "read_file", "args": {"path": "{{args.from}}"}},
+            {"tool": "write_file", "args": {"path": "{{args.to}}", "content": "{{steps.1.output}}"}}
+        ],
+        "tests": [{"input": {"from": "a.txt", "to": "b.txt"}, "expect": "b.txt"}]
+    });
+    h.server.push(tool_call("create_tool", make));
+    h.server.push(tool_call(
+        "copy_text",
+        serde_json::json!({"from": "a.txt", "to": "c.txt"}),
+    ));
+    h.server.push(tool_call(
+        "copy_text",
+        serde_json::json!({"from": "a.txt", "to": "d.txt"}),
+    ));
+    h.server.push(text("ok"));
+    let kinds = Mutex::new(Vec::<String>::new());
+    run(&h, "go", CancellationToken::new(), |k| {
+        let (name, a) = match k {
+            ApprovalKind::Edit { path, .. } if path == "d.txt" => (path.clone(), ApprovalAnswer::Deny),
+            ApprovalKind::Edit { path, .. } => (path.clone(), ApprovalAnswer::AllowOnce),
+            ApprovalKind::ToolTest { .. } => ("test".into(), ApprovalAnswer::AllowOnce),
+            ApprovalKind::ToolSave { .. } => ("save".into(), ApprovalAnswer::AllowOnce),
+            k => panic!("{k:?}"),
+        };
+        kinds.lock().unwrap().push(name);
+        Some(a)
+    })
+    .await;
+    // The macro itself doesn't ask, and its edits ask like any other edit.
+    assert_eq!(*kinds.lock().unwrap(), ["test", "b.txt", "save", "c.txt", "d.txt"]);
+    assert!(read(&h.project.path().join("c.txt")).contains("from a"));
+    assert!(last_message(&h, 3).contains("Step 2 (write_file) failed"));
+    // A macro's edits are undone like the agent's own.
+    assert!(!h.project.path().join("d.txt").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn tool_cannot_get_keychain_value() {
+    let mut h = with_vault(Mode::Yolo, &["echo"], &[]).await;
+    let data = tempfile::tempdir().unwrap();
+    maker(&mut h, data.path());
+    let mut tool = shout("cat >/dev/null; echo \"[${API_KEY-unset}] [${TOKEN-unset}]\"");
+    tool["permissions"] = serde_json::json!({"env": ["API_KEY"]});
+    tool["tests"] = serde_json::json!([{"input": {"x": ""}, "expect": "vault:TOKEN"}]);
+    h.server.push(tool_call("create_tool", tool));
+    h.server.push(tool_call("shout", serde_json::json!({"x": "a"})));
+    h.server.push(text("ok"));
+    // The variable has no value yet, so its test fails and the user decides anyway.
+    let mut events = run(&h, "go", CancellationToken::new(), |k| {
+        if let ApprovalKind::ToolSave { results, .. } = k {
+            assert!(!results[0].ok && results[0].output == "[unset] [unset]", "{results:?}");
+        }
+        Some(ApprovalAnswer::AllowOnce)
+    })
+    .await;
+    assert!(last_message(&h, 2).contains("needs API_KEY"));
+    // Connected by the user: it asks, Yolo included, and the value comes back masked.
+    let root = h.project.path().canonicalize().unwrap().display().to_string();
+    h.db.set_tool_env(&root, "shout", &[("API_KEY".to_string(), "TOKEN".to_string())].into())
+        .await
+        .unwrap();
+    h.server.push(tool_call("shout", serde_json::json!({"x": "a"})));
+    h.server.push(text("ok"));
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    events.extend(
+        run(&h, "go", CancellationToken::new(), |k| {
+            let ApprovalKind::CustomTool { env, .. } = k else {
+                panic!("{k:?}")
+            };
+            assert_eq!(env[0].vault.as_deref(), Some("TOKEN"));
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some(ApprovalAnswer::AllowOnce)
+        })
+        .await,
+    );
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(
+        last_message(&h, 4).contains("[[vault:TOKEN]] [unset]"),
+        "{}",
+        last_message(&h, 4)
+    );
+    assert_never_seen(&h, &events).await;
+    assert_eq!(h.db.vault_log(5).await.unwrap()[0].detail, "shout");
+}
+
+#[tokio::test]
+async fn tools_can_not_be_made_in_plan_mode_or_hold_keys() {
+    let mut h = harness(Mode::Plan).await;
+    let data = tempfile::tempdir().unwrap();
+    maker(&mut h, data.path());
+    h.server.push(tool_call("create_tool", shout("echo HEY")));
+    h.server.push(text("ok"));
+    run(&h, "go", CancellationToken::new(), |_| panic!("must not ask")).await;
+    assert_eq!(
+        offered(&h, 0)
+            .iter()
+            .filter(|n| n.ends_with("_tool") || *n == "list_tools")
+            .count(),
+        1
+    );
+    assert!(last_message(&h, 1).contains("Plan mode"));
+    h.db.set_session_mode(&h.session, Mode::Yolo).await.unwrap();
+    for (tool, why) in [
+        (
+            shout(&format!("curl -H 'x-api-key: sk-ant-{}'", "a1".repeat(15))),
+            "looks like a key",
+        ),
+        (
+            {
+                let mut t = shout("x");
+                t["name"] = "shell".into();
+                t
+            },
+            "built-in",
+        ),
+        (
+            {
+                let mut t = shout("x");
+                t["tests"] = serde_json::json!([]);
+                t
+            },
+            "at least one test",
+        ),
+    ] {
+        h.server.push(tool_call("create_tool", tool));
+        h.server.push(text("ok"));
+        run(&h, "go", CancellationToken::new(), |_| panic!("must not ask")).await;
+        let n = h.server.seen().len() - 1;
+        assert!(last_message(&h, n).contains(why), "{}", last_message(&h, n));
+    }
 }

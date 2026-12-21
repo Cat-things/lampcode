@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ApprovalReq_Serialize as ApprovalReq } from "../../ipc/bindings";
+import { sheet } from "../../test/fixtures";
 import { ApprovalCard } from "./ApprovalCard";
 
 afterEach(cleanup);
@@ -58,4 +59,38 @@ test("vault cards name the entry and what it is used for", async () => {
   render(<ApprovalCard req={request} onAnswer={onAnswer} />);
   expect(screen.getByRole("heading").textContent).toBe("Send KEY from your vault to api.example?");
   expect(screen.getByText(/POST https:\/\/api\.example\/x/).textContent).toContain("{}");
+});
+
+test("a new tool shows its code, access and test results before it can be added", async () => {
+  const onAnswer = vi.fn();
+  const files = [{ path: "main.py", text: "print('\u202ehi')" }];
+  const env = [{ name: "API_KEY", vault: "KEY", found: true }];
+  const results = [{ input: "{}", expect: "hi", ok: true, output: "hi" }];
+  const req: ApprovalReq = { ...base, tool: "create_tool", kind: { kind: "toolSave", sheet: sheet({ files, env }), results } };
+  render(<ApprovalCard req={req} onAnswer={onAnswer} />);
+  expect(screen.getByRole("heading").textContent).toBe("Add the tool count_todos?");
+  expect(screen.getByText("Can't use the network")).toBeTruthy();
+  expect(screen.getByRole("list", { name: "Variables" }).textContent).toContain("from your vault (KEY)");
+  expect(screen.getByRole("list", { name: "Test results" }).textContent).toContain("Passed");
+  expect(screen.getByRole("alert").textContent).toContain("main.py contains invisible characters");
+  expect(document.activeElement).toBe(document.body);
+  await userEvent.click(screen.getByRole("button", { name: "Add tool" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "allowOnce" });
+});
+
+test("a changed tool shows what changed, and calls and deletions say what they do", () => {
+  const changes = [{ path: "main.py", unified: "@@ -1 +1 @@\n-a\n+b\n", added: 1, removed: 1, created: false }];
+  const card = (kind: ApprovalReq["kind"], always: ApprovalReq["always"] = null) => {
+    cleanup();
+    render(<ApprovalCard req={{ ...base, kind, always }} onAnswer={() => {}} />);
+    return screen.getByRole("heading").textContent;
+  };
+  expect(card({ kind: "toolSave", sheet: sheet({ changes, version: 2 }), results: [] })).toBe("Save the new version of count_todos?");
+  expect(screen.getByLabelText("Changes to main.py")).toBeTruthy();
+  expect(card({ kind: "toolTest", sheet: sheet() })).toBe("Run the tests of the new code for count_todos?");
+  expect(screen.getByRole("button", { name: "Run tests" })).toBeTruthy();
+  expect(card({ kind: "customTool", tool: "count_todos", arguments: '{"path":"src"}', access: ["Can't use the network"], env: [] }, { kind: "custom", tool: "count_todos", hash: "h" })).toBe("Use your tool count_todos?");
+  expect(screen.getByRole("button", { name: "Always allow count_todos in this chat" })).toBeTruthy();
+  expect(card({ kind: "toolDelete", name: "count_todos", project: true })).toBe("Delete the tool count_todos?");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Deny" }));
 });

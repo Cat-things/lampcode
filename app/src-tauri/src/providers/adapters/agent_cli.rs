@@ -837,9 +837,9 @@ mod job {
     use std::ffi::c_void;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-        TerminateJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_JOB_MEMORY,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject,
     };
 
     pub struct Job(HANDLE);
@@ -849,7 +849,8 @@ mod job {
     unsafe impl Sync for Job {}
 
     impl Job {
-        pub fn new(process: HANDLE) -> Option<Job> {
+        /// `limit` caps the memory of the whole job, in bytes, and the number of processes.
+        pub fn new(process: HANDLE, limit: Option<(usize, u32)>) -> Option<Job> {
             // SAFETY: plain Win32 calls with valid arguments; the handle is closed in Drop.
             unsafe {
                 let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -859,6 +860,12 @@ mod job {
                 let job = Job(h);
                 let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
                 info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if let Some((memory, processes)) = limit {
+                    info.BasicLimitInformation.LimitFlags |=
+                        JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+                    info.BasicLimitInformation.ActiveProcessLimit = processes;
+                    info.JobMemoryLimit = memory;
+                }
                 let ok = SetInformationJobObject(
                     h,
                     JobObjectExtendedLimitInformation,
@@ -906,11 +913,22 @@ impl ProcessTree {
         if fault {
             return Err("simulated failure".into());
         }
+        Self::take(child, false)
+    }
+
+    /// Like `attach`, with limits on Windows: 2 GB of memory and 64 processes. Elsewhere the
+    /// sandbox does the limiting.
+    pub(crate) fn attach_limited(child: &tokio::process::Child) -> Result<Self, String> {
+        Self::take(child, true)
+    }
+
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn take(child: &tokio::process::Child, limited: bool) -> Result<Self, String> {
         #[cfg(windows)]
         {
             let job = child
                 .raw_handle()
-                .and_then(|h| job::Job::new(h as _))
+                .and_then(|h| job::Job::new(h as _, limited.then_some((2 << 30, 64))))
                 .ok_or("could not place the process in a job object")?;
             Ok(Self { job })
         }

@@ -163,6 +163,28 @@ export const commands = {
 	mcpToolPolicy: (id: string, tool: string, policy: McpPolicy, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_tool_policy", { id, tool, policy }, options),
 	/**  Search services with a stored key (`brave`, `tavily`). */
 	webSearchKeys: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("web_search_keys", undefined, options),
+	customTools: (options?: InvokeOptions) => __TAURI_INVOKE<CustomToolsView_Serialize>("custom_tools", undefined, options),
+	/**  How many tools in a project wait for a review. */
+	customToolsWaiting: (projectPath: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("custom_tools_waiting", { projectPath }, options),
+	customToolDetail: (at: ToolRef, options?: InvokeOptions) => __TAURI_INVOKE<ToolDetail_Serialize>("custom_tool_detail", { at }, options),
+	customToolApprove: (at: ToolRef, hash: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_approve", { at, hash }, options),
+	customToolEnable: (at: ToolRef, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_enable", { at, on }, options),
+	/**  Connect the tool's variables to vault entries. */
+	customToolEnv: (at: ToolRef, env: { [key in string]: string }, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_env", { at, env }, options),
+	/**  Save the user's own edits as a new approved version. */
+	customToolSave: (at: ToolRef, files: ToolFile[], hash: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_save", { at, files, hash }, options),
+	/**  Run a script tool's tests. A tool of the user's own runs in an empty folder. */
+	customToolTest: (at: ToolRef, options?: InvokeOptions) => __TAURI_INVOKE<TestResult[]>("custom_tool_test", { at }, options),
+	customToolRollback: (at: ToolRef, version: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_rollback", { at, version }, options),
+	/**  Move a tool to a project, or to the user's own tools when `root` is empty. */
+	customToolMove: (at: ToolRef, root: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_move", { at, root }, options),
+	customToolDelete: (at: ToolRef, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_delete", { at }, options),
+	/**  Save a tool as a zip file. False when the user closed the dialog. */
+	customToolExport: (at: ToolRef, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("custom_tool_export", { at }, options),
+	/**  Add a tool from a zip file. It has to be approved like any tool from elsewhere. */
+	customToolImport: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<ToolRef | null>("custom_tool_import", { root }, options),
+	/**  Write an MCP server with these tools into a new folder, and return its path. */
+	customToolsExportMcp: (tools: ToolRef[], options?: InvokeOptions) => __TAURI_INVOKE<string | null>("custom_tools_export_mcp", { tools }, options),
 	/**  Names, scopes and hints. Never values. */
 	vaultList: (options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry[]>("vault_list", undefined, options),
 	/**  Add an entry (`value` needed) or change one (`None` keeps the value). */
@@ -326,6 +348,8 @@ export type AllowRule =
 { kind: "mcp"; server: string; tool: string } | 
 /**  Pages of one web host. */
 { kind: "web"; host: string } | 
+/**  One version of a custom tool. */
+{ kind: "custom"; tool: string; hash: string } | 
 /**  These vault entries with one command prefix. */
 { kind: "vaultCommand"; entries: string[]; prefix: string } | 
 /**  One vault entry with one method on one host. */
@@ -363,6 +387,14 @@ estimate?: number | null; saveAs?: string | null } |
 host?: string | null } | 
 /**  Reading a web page. */
 { kind: "web"; url: string; host: string } | 
+/**  Calling a custom tool the user approved earlier. */
+{ kind: "customTool"; tool: string; arguments: string; 
+/**  What it may do, in plain words. */
+access: string[]; env: EnvSource_Deserialize[] } | 
+/**  Running the tests of a tool that isn't approved. */
+{ kind: "toolTest"; sheet: ToolSheet_Deserialize } | 
+/**  Adding a new tool, or a new version, after its tests ran. */
+{ kind: "toolSave"; sheet: ToolSheet_Deserialize; results: TestResult[] } | { kind: "toolDelete"; name: string; project: boolean } | 
 /**  A command that gets vault entries as environment variables. */
 { kind: "vaultCommand"; command: string; cwd: string; entries: string[] } | 
 /**  A request with a vault entry as a header. */
@@ -387,6 +419,14 @@ estimate: number | null; saveAs: string | null } |
 host: string | null } | 
 /**  Reading a web page. */
 { kind: "web"; url: string; host: string } | 
+/**  Calling a custom tool the user approved earlier. */
+{ kind: "customTool"; tool: string; arguments: string; 
+/**  What it may do, in plain words. */
+access: string[]; env: EnvSource_Serialize[] } | 
+/**  Running the tests of a tool that isn't approved. */
+{ kind: "toolTest"; sheet: ToolSheet_Serialize } | 
+/**  Adding a new tool, or a new version, after its tests ran. */
+{ kind: "toolSave"; sheet: ToolSheet_Serialize; results: TestResult[] } | { kind: "toolDelete"; name: string; project: boolean } | 
 /**  A command that gets vault entries as environment variables. */
 { kind: "vaultCommand"; command: string; cwd: string; entries: string[] } | 
 /**  A request with a vault entry as a header. */
@@ -527,6 +567,56 @@ export type CustomCommand = {
 	project: boolean,
 };
 
+export type CustomToolView = CustomToolView_Serialize | CustomToolView_Deserialize;
+
+export type CustomToolView_Deserialize = {
+	at: ToolRef,
+	/**  The project's name, for tools kept in a project. */
+	project?: string | null,
+	description: string,
+	runtime?: Runtime | null,
+	state: ToolState,
+	enabled: boolean,
+	version?: number | null,
+	calls: number,
+	lastError?: string | null,
+	danger: boolean,
+	access: string[],
+	/**  Declared variables without a value. */
+	missing: string[],
+};
+
+export type CustomToolView_Serialize = {
+	at: ToolRef,
+	/**  The project's name, for tools kept in a project. */
+	project: string | null,
+	description: string,
+	runtime: Runtime | null,
+	state: ToolState,
+	enabled: boolean,
+	version: number | null,
+	calls: number,
+	lastError: string | null,
+	danger: boolean,
+	access: string[],
+	/**  Declared variables without a value. */
+	missing: string[],
+};
+
+export type CustomToolsView = CustomToolsView_Serialize | CustomToolsView_Deserialize;
+
+export type CustomToolsView_Deserialize = {
+	tools: CustomToolView_Deserialize[],
+	projects: ProjectRoot[],
+	sandbox: SandboxStatus,
+};
+
+export type CustomToolsView_Serialize = {
+	tools: CustomToolView_Serialize[],
+	projects: ProjectRoot[],
+	sandbox: SandboxStatus,
+};
+
 export type DangerRule = {
 	/**  Stable id for built-in rules, `user:<n>` for the user's own. */
 	id: string,
@@ -586,6 +676,27 @@ export type DraftInfo = {
 	image: boolean,
 	/**  Only the start of the file will be sent. */
 	truncated: boolean,
+};
+
+/**  Where the value of a declared variable comes from. */
+export type EnvSource = EnvSource_Serialize | EnvSource_Deserialize;
+
+/**  Where the value of a declared variable comes from. */
+export type EnvSource_Deserialize = {
+	name: string,
+	/**  The vault entry the user chose for it. */
+	vault?: string | null,
+	/**  There is a value: from the vault, or from LampCode's own environment. */
+	found: boolean,
+};
+
+/**  Where the value of a declared variable comes from. */
+export type EnvSource_Serialize = {
+	name: string,
+	/**  The vault entry the user chose for it. */
+	vault: string | null,
+	/**  There is a value: from the vault, or from LampCode's own environment. */
+	found: boolean,
 };
 
 /**
@@ -1058,6 +1169,12 @@ export type Project = {
 	name: string,
 };
 
+export type ProjectRoot = {
+	/**  What `ToolRef::root` is for this project. */
+	root: string,
+	name: string,
+};
+
 export type Protocol = "openai_chat" | "anthropic" | "ollama" | "openai_responses" | "gemini" | "vertex" | "bedrock" | "azure" | "cohere" | "cloudflare" | 
 /**
  *  Generates images or video only (fal, Replicate). Never offered for chat; used through
@@ -1297,6 +1414,14 @@ export type RestoreReport = {
 export type Role = "user" | "assistant" | 
 /**  Result of a tool call, answering `tool_call_id`. */
 "tool";
+
+export type Runtime = "python" | "node" | "bash" | "powershell" | "macro";
+
+/**  Whether scripts run in a sandbox on this computer, and what that means. */
+export type SandboxStatus = {
+	on: boolean,
+	note: string,
+};
 
 export type SearchEngine = { kind: "brave" } | { kind: "tavily" } | 
 /**  The user's own server. */
@@ -1673,6 +1798,13 @@ export type StoredMessage_Serialize = {
 
 export type Tag = "free" | "eu" | "local" | "router";
 
+export type TestResult = {
+	input: string,
+	expect: string,
+	ok: boolean,
+	output: string,
+};
+
 export type Theme = "dark" | "light" | "system";
 
 export type Todo = {
@@ -1687,6 +1819,27 @@ export type ToolCall = {
 	name: string,
 	/**  JSON text of the arguments, exactly as the model produced it. */
 	arguments: string,
+};
+
+export type ToolDetail = ToolDetail_Serialize | ToolDetail_Deserialize;
+
+export type ToolDetail_Deserialize = {
+	/**  Hand this back when approving, so what is approved is what was shown. */
+	hash: string,
+	sheet: ToolSheet_Deserialize,
+	versions: ToolVersion[],
+};
+
+export type ToolDetail_Serialize = {
+	/**  Hand this back when approving, so what is approved is what was shown. */
+	hash: string,
+	sheet: ToolSheet_Serialize,
+	versions: ToolVersion[],
+};
+
+export type ToolFile = {
+	path: string,
+	text: string,
 };
 
 export type ToolInfo = {
@@ -1714,6 +1867,67 @@ export type ToolMeta_Serialize = {
 	diff: FileDiff | null,
 	/**  Images or videos the call generated. */
 	media: MediaItem_Serialize[],
+};
+
+/**  Where a tool lives: a project folder, or the user's own tools (`root` is empty). */
+export type ToolRef = {
+	root: string,
+	name: string,
+};
+
+/**  Everything about a tool the user needs to judge it. */
+export type ToolSheet = ToolSheet_Serialize | ToolSheet_Deserialize;
+
+/**  Everything about a tool the user needs to judge it. */
+export type ToolSheet_Deserialize = {
+	name: string,
+	description: string,
+	version: number,
+	/**  Kept in the project's folder, not with the user's own tools. */
+	project: boolean,
+	runtime: Runtime,
+	danger: boolean,
+	/**  `tool.json` first, then the code. */
+	files: ToolFile[],
+	/**  What changed since the approved version. */
+	changes: FileDiff[],
+	/**  What it may do, in plain words. */
+	access: string[],
+	sandbox: SandboxStatus,
+	env: EnvSource_Deserialize[],
+};
+
+/**  Everything about a tool the user needs to judge it. */
+export type ToolSheet_Serialize = {
+	name: string,
+	description: string,
+	version: number,
+	/**  Kept in the project's folder, not with the user's own tools. */
+	project: boolean,
+	runtime: Runtime,
+	danger: boolean,
+	/**  `tool.json` first, then the code. */
+	files: ToolFile[],
+	/**  What changed since the approved version. */
+	changes: FileDiff[],
+	/**  What it may do, in plain words. */
+	access: string[],
+	sandbox: SandboxStatus,
+	env: EnvSource_Serialize[],
+};
+
+export type ToolState = 
+/**  Never approved: made by hand, imported, or part of a cloned project. */
+{ kind: "untrusted" } | { kind: "approved" } | 
+/**  Approved before, and changed since. */
+{ kind: "modified" } | 
+/**  Can't be used at all. */
+{ kind: "broken"; problem: string };
+
+export type ToolVersion = {
+	version: number,
+	approvedAt: number | null,
+	current: boolean,
 };
 
 /**  Answer to the one-time first-launch question about update checks. */

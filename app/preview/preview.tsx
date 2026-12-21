@@ -9,7 +9,7 @@ import "../src/styles.css";
 import type { SettingsEdit_Deserialize as SettingsEdit, Settings_Serialize as Settings } from "../src/ipc/bindings";
 import { applyEdit, applyPatch, applyRemoteOptin } from "../src/settings/edits";
 import { DEFAULT_SETTINGS } from "../src/test/ipc";
-import { model, provider } from "../src/test/fixtures";
+import { customTool, model, provider, sheet } from "../src/test/fixtures";
 
 const providers = [
   provider("groq", { name: "Groq" }),
@@ -82,8 +82,40 @@ mockIPC((cmd, args) => {
     case "changes_list":
     case "project_files":
     case "session_todos":
-    case "tools_list":
       return [];
+    case "tools_list":
+      return [
+        { name: "read_file", description: "Read a text file. Long files come in parts.", readOnly: true },
+        { name: "shell", description: "Run a command in the project folder. It asks first.", readOnly: false },
+      ];
+    case "custom_tools_waiting":
+      return 1;
+    case "custom_tools":
+      return {
+        tools: [
+          customTool({ calls: 12, version: 2, lastError: "main.py: KeyError: 'path'" }),
+          customTool({ at: { root: "", name: "release_notes" }, runtime: "macro", description: "Collect the commits since the last tag.", access: ["Runs these tools in order: shell, read_file"] }),
+          customTool({
+            at: { root: "D:/code/shop-frontend", name: "deploy_preview" }, project: "shop-frontend", runtime: "node", version: null, enabled: false, danger: true,
+            state: { kind: "untrusted" }, description: "Upload the build to the preview server.", missing: ["DEPLOY_TOKEN"],
+            access: ["Can read the project folder, secret files included", "Can use the network. It says it needs deploy.example.com", "Gets these variables: DEPLOY_TOKEN"],
+          }),
+          customTool({ at: { root: "D:/code/shop-frontend", name: "old_tool" }, project: "shop-frontend", runtime: null, version: null, enabled: false, description: "", access: [], state: { kind: "broken", problem: "tool.json is missing \"runtime\"." } }),
+        ],
+        projects: [{ root: "D:/code/shop-frontend", name: "shop-frontend" }],
+        sandbox: { on: false, note: "There is no sandbox on Windows, so an approved script can do anything your user account can." },
+      };
+    case "custom_tool_detail": {
+      const at = a.at as { root: string; name: string };
+      const own = at.root === "";
+      return {
+        hash: "h",
+        sheet: sheet({ name: at.name, project: !own, version: 2, env: own ? [] : [{ name: "DEPLOY_TOKEN", vault: null, found: false }] }),
+        versions: own ? [{ version: 2, approvedAt: now - 6e5, current: true }, { version: 1, approvedAt: now - 9e7, current: false }] : [],
+      };
+    }
+    case "custom_tool_test":
+      return [{ input: '{"path":"src"}', expect: "3", ok: true, output: "3" }];
     case "context_info":
       return { used: 71_000, limit: 131072, keptFrom: "m2", summary: "Goal: find out why the router renders twice.\nFacts: React 19, StrictMode in main.tsx." };
     case "custom_commands":
