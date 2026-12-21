@@ -8,13 +8,14 @@
 
 use super::permissions::{self, ApprovalAnswer, ApprovalKind, Decision, Mode, Rules};
 use super::prompt;
-use super::turn::{SessionEvent, history, save_user, stream_reply, turn_cost};
-use crate::providers::{ChatRequest, Provider, ProviderError, Role, ToolCall};
+use super::route::{Reply, Route, Step};
+use super::turn::{SessionEvent, history, save_user, turn_cost};
+use crate::providers::{ChatRequest, ProviderError, Role, ToolCall};
 use crate::pty::Shells;
 use crate::security::danger::DangerList;
 use crate::security::guard::Guard;
+use crate::storage::Db;
 use crate::storage::sessions::{StoredMessage, ToolMeta};
-use crate::storage::{Db, ModelRef};
 use crate::tools::checkpoint::{Checkpoints, path_key};
 use crate::tools::{self, Effect, Tool, ToolCtx, ToolOutput};
 use futures_util::future::join_all;
@@ -52,15 +53,10 @@ impl Approvals {
 
 pub struct AgentInput<'a> {
     pub db: &'a Db,
-    pub provider: &'a dyn Provider,
-    /// Shown on secret-file approval cards ("will be sent to <provider>").
-    pub provider_name: String,
-    pub model: ModelRef,
+    pub route: Route,
     pub session_id: &'a str,
     pub user_text: String,
-    pub prices: Option<(f64, f64)>,
     pub cancel: CancellationToken,
-    pub secret: Option<age::secrecy::SecretString>,
     pub project: PathBuf,
     /// The user's additions to the sensitive file deny list.
     pub deny_patterns: Vec<String>,
@@ -90,7 +86,7 @@ fn store_err(e: crate::storage::StorageError) -> String {
 /// Run one user message through the agent loop.
 pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(), String> {
     let db = input.db;
-    let user = save_user(db, input.session_id, &input.model, &input.user_text, emit).await?;
+    let user = save_user(db, input.session_id, &input.route.selected, &input.user_text, emit).await?;
     let turn = Turn {
         id: user.id,
         label: user.content,
@@ -129,28 +125,27 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             .iter()
             .filter(|t| mode != Mode::Plan || t.read_only())
             .collect();
-        let req = ChatRequest {
-            model: input.model.model_id.clone(),
-            system: Some(prompt::system_prompt(guard.root(), mode)),
-            messages: history(&db.messages(input.session_id).await.map_err(store_err)?),
+        let system = prompt::system_prompt(guard.root(), mode);
+        let messages = history(&db.messages(input.session_id).await.map_err(store_err)?);
+        let request = |step: &Step| ChatRequest {
+            model: step.model.model_id.clone(),
+            system: Some(system.clone()),
+            messages: messages.clone(),
             max_tokens: None,
             temperature: None,
             tools: offered.iter().map(|t| t.spec()).collect(),
         };
-        let message_id = uuid::Uuid::new_v4().to_string();
-        emit(SessionEvent::Started {
-            message_id: message_id.clone(),
-            model: input.model.clone(),
-        });
-        let (p, outcome) = stream_reply(
-            input.provider,
-            req,
-            input.cancel.clone(),
-            &input.model.provider_id,
-            emit,
-        )
-        .await;
-        let cost = p.usage.as_ref().and_then(|u| turn_cost(u, input.prices));
+        let Reply {
+            step,
+            message_id,
+            partial: p,
+            outcome,
+        } = input
+            .route
+            .reply(db, input.session_id, &input.cancel, request, emit)
+            .await
+            .map_err(store_err)?;
+        let cost = p.usage.as_ref().and_then(|u| turn_cost(u, step.prices));
         let mut calls: Vec<ToolCall> = p.calls.into_values().collect();
         for (i, c) in calls.iter_mut().enumerate() {
             if c.id.is_empty() {
@@ -164,7 +159,7 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
             reasoning: (!p.reasoning.is_empty()).then_some(p.reasoning),
             tool_calls: calls.clone(),
             tool_call_id: None,
-            model: Some(input.model.clone()),
+            model: Some(step.model.clone()),
             usage: p.usage,
             cost,
             error: None,
@@ -181,10 +176,7 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
                 return Err(ProviderError::Ception(c).display_redacted());
             }
             Err(e) => {
-                let msg = {
-                    use age::secrecy::ExposeSecret;
-                    e.display_scrubbed(input.secret.as_ref().map(|k| k.expose_secret()))
-                };
+                let msg = step.error_text(&e);
                 stored.error = Some(msg.clone());
                 // Calls cut off mid-stream have no results; keep only the text.
                 stored.tool_calls.clear();
@@ -203,11 +195,11 @@ pub async fn run_agent_turn(input: AgentInput<'_>, emit: Emit<'_>) -> Result<(),
         let saved = db.append_message(input.session_id, stored).await.map_err(store_err)?;
         if let Some(u) = &saved.usage {
             db.record_spend(
-                &input.model.provider_id,
-                &input.model.model_id,
+                &step.model.provider_id,
+                &step.model.model_id,
                 Some(input.session_id),
                 u,
-                saved.cost.unwrap_or(0.0),
+                saved.cost,
             )
             .await
             .map_err(store_err)?;
@@ -482,7 +474,7 @@ async fn prepare(
     req.id = uuid::Uuid::new_v4().to_string();
     req.call_id = call.id.clone();
     req.tool = call.name.clone();
-    req.provider = input.provider_name.clone();
+    req.provider = input.route.provider_names();
     // The card shows the real change. An edit that can't apply is reported without asking.
     let preview = match tool.preview(&args, ctx).await {
         Ok(d) => d,

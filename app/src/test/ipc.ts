@@ -19,6 +19,8 @@ export const DEFAULT_SETTINGS: Settings_Serialize = {
   dangerExtra: [],
   recapDisabled: false,
   recapShownYear: null,
+  chains: [],
+  spendCaps: {},
 };
 
 type Handler = (cmd: string, args: Record<string, unknown>) => unknown;
@@ -58,6 +60,20 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
     if (cmd === "sessions_list" || cmd === "projects_list" || cmd === "sessions_search") return [];
     if (cmd === "detect_list" || cmd === "detect_rescan") return { scanning: false, servers: [] };
     if (cmd === "ratelimits") return {};
+    if (cmd === "chains_list") return [{ name: "free-default", steps: [] }, ...current.chains];
+    if (cmd === "chain_save") {
+      const chain = a.chain as Settings_Serialize["chains"][number];
+      const rest = current.chains.filter((c) => c.name !== a.replaces);
+      current = { ...current, chains: [...rest, chain] };
+      saved.push(current);
+      return current;
+    }
+    if (cmd === "chain_delete") {
+      current = { ...current, chains: current.chains.filter((c) => c.name !== a.name) };
+      saved.push(current);
+      return current;
+    }
+    if (cmd === "cost_summary") return { session: null, providers: [] };
     if (cmd === "models_list") return [];
     if (cmd === "catalog_info") return "2026-11-20";
     return null;

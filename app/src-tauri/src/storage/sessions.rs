@@ -451,18 +451,21 @@ impl Db {
         model_id: &str,
         session_id: Option<&str>,
         usage: &Usage,
-        cost_usd: f64,
+        // `None` when unknown, stored like an unpriced generation.
+        cost: Option<f64>,
     ) -> Result<(), StorageError> {
         sqlx::query(
-            "INSERT INTO spend (provider_id, model_id, session_id, input_tokens, output_tokens, cost_usd, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO spend (provider_id, model_id, session_id, input_tokens, output_tokens, cost_usd, at, cost_known)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(provider_id)
         .bind(model_id)
         .bind(session_id)
         .bind(usage.input as i64)
         .bind(usage.output as i64)
-        .bind(cost_usd)
+        .bind(cost.unwrap_or(0.0))
         .bind(now_ms())
+        .bind(cost.is_some())
         .execute(self.pool())
         .await
         .map_err(db_err)?;

@@ -113,4 +113,29 @@ describe("Chat", () => {
     expect(document.querySelector("article b")).toBeNull();
     expect(screen.getByText("(https://evil.example/x)")).toBeTruthy();
   });
+
+  it("notes a chain's switch between the question and the answer", async () => {
+    const llama = { providerId: "groq", modelId: "llama" };
+    const other = { providerId: "openrouter", modelId: "nemotron" };
+    setup((emit) => {
+      emit({ type: "userSaved", message: msg("user", "hi") });
+      emit({ type: "started", messageId: "x", model: llama });
+      emit({ type: "textDelta", text: "dropped half" });
+      emit({ type: "modelSwitched", from: llama, to: other, reason: "Groq rate limited" });
+      emit({ type: "started", messageId: "a1", model: other });
+      emit({ type: "finished", stopReason: "stop", message: msg("assistant", "hello", { model: other }) });
+    });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Message" }), "hi{Enter}");
+    const note = await screen.findByText("Switched to nemotron (Groq rate limited).");
+    const answer = await screen.findByText("hello");
+    expect(note.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("dropped half")).toBeNull();
+  });
+
+  it("answers /cost without sending it to the model", async () => {
+    const { sent } = setup(() => {});
+    await userEvent.type(await screen.findByRole("textbox", { name: "Message" }), "/cost{Enter}");
+    expect(await screen.findByText("Nothing was spent this month.")).toBeTruthy();
+    expect(sent).toEqual([]);
+  });
 });

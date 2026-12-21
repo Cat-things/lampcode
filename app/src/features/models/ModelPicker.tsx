@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   commands,
+  type Chain,
   type ModelEntry_Serialize as ModelEntry,
   type ModelRef,
   type RateLimitInfo_Serialize as RateLimitInfo,
@@ -10,6 +11,8 @@ import { IconEye, IconStar, IconTool } from "../../lib/icons";
 import { useSettings } from "../../settings/SettingsProvider";
 import { useAppData } from "../../state/AppData";
 import { ProviderRail, isEuHosted, usable } from "../providers/Rail";
+import { ChainEditor } from "./ChainEditor";
+import { chainRef, isChain } from "./chains";
 import { SORTS, filterModels, isTextModel, loadSpeeds, mediaOutputs, modelKey, sortModels, type SortKey } from "./sortModels";
 
 /** Providers whose live list was already requested this app session. */
@@ -50,7 +53,8 @@ export function HeadroomBars({ value }: { value: number | null }) {
 export function ModelPicker({ value, onChange }: { value: ModelRef | null; onChange: (m: ModelRef) => void }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const label = value ? value.modelId : "Choose a model";
+  const [editing, setEditing] = useState(false);
+  const label = value ? (isChain(value) ? `Chain: ${value.modelId}` : value.modelId) : "Choose a model";
   return (
     <div className="relative">
       <button
@@ -75,6 +79,18 @@ export function ModelPicker({ value, onChange }: { value: ModelRef | null; onCha
             setOpen(false);
             button.current?.focus();
           }}
+          onEditChains={() => {
+            setOpen(false);
+            setEditing(true);
+          }}
+        />
+      )}
+      {editing && (
+        <ChainEditor
+          onClose={() => {
+            setEditing(false);
+            button.current?.focus();
+          }}
         />
       )}
     </div>
@@ -85,15 +101,18 @@ export function PickerPanel({
   value,
   onPick,
   onClose,
+  onEditChains,
 }: {
   value: ModelRef | null;
   onPick: (m: ModelRef) => void;
   onClose: () => void;
+  onEditChains: () => void;
 }) {
   const { providers } = useAppData();
   const { settings, edit } = useSettings();
   const ready = providers.filter(usable);
   const [models, setModels] = useState<ModelEntry[]>([]);
+  const [chains, setChains] = useState<Chain[]>([]);
   const [limits, setLimits] = useState<Record<string, RateLimitInfo>>({});
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("cheapest");
@@ -132,7 +151,12 @@ export function PickerPanel({
         }
         return list;
       }),
-    ).then((lists) => alive && setModels(lists.flat()));
+    ).then(async (lists) => {
+      if (alive) setModels(lists.flat());
+      // After the live lists: the built-in chain is made of what the providers serve now.
+      const all = await commands.chainsList().catch(() => null);
+      if (alive) setChains((all ?? []).filter((c) => c.steps.length > 0));
+    });
     return () => {
       alive = false;
     };
@@ -246,6 +270,26 @@ export function PickerPanel({
             Image/Video
           </button>
         </div>
+        {ready.length > 0 && !mediaOnly && (
+          <div role="group" aria-label="Fallback chains" className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2">
+            <span className="text-xs text-ink-faint">Chains</span>
+            {chains.map((c) => (
+              <button
+                key={c.name}
+                type="button"
+                aria-pressed={isChain(value) && value?.modelId === c.name}
+                title={c.steps.map((s) => s.modelId).join(" → ")}
+                onClick={() => onPick(chainRef(c))}
+                className="h-7 rounded-md border border-line-strong px-2 text-xs hover:bg-surface-3 aria-pressed:border-beam aria-pressed:text-beam"
+              >
+                {c.name}
+              </button>
+            ))}
+            <button type="button" onClick={onEditChains} className="h-7 rounded-md px-2 text-xs text-ink-muted hover:bg-surface-3 hover:text-ink">
+              Edit chains
+            </button>
+          </div>
+        )}
         {mediaOnly && (
           <p className="border-b border-line px-3 py-1.5 text-xs text-ink-faint">
             Image and video models are listed for reference. Only models that write text can answer a chat.

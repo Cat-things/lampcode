@@ -150,7 +150,13 @@ pub async fn send(
     let info = ratelimit::parse(endpoint.preset.quirks.ratelimit_headers, resp.headers());
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        let retry = ratelimit::retry_after(resp.headers());
+        let retry = ratelimit::retry_after(resp.headers()).or_else(|| {
+            // No retry-after: an exhausted request budget says when it resets.
+            (info.requests_remaining == Some(0))
+                .then_some(info.reset_secs)
+                .flatten()
+                .map(|s| s.ceil() as u64)
+        });
         let body = resp.text().await.unwrap_or_default();
         return Err(ProviderError::from_status(status, &body, retry));
     }
@@ -207,7 +213,7 @@ where
             };
             let step = match next {
                 Some(Ok(i)) => r.state.on_item(i),
-                Some(Err(e)) => Err(ProviderError::Other(crate::security::redact(&e).into_owned())),
+                Some(Err(e)) => Err(ProviderError::Connection(crate::security::redact(&e).into_owned())),
                 None => Ok((r.state.on_eof(), true)),
             };
             match step {

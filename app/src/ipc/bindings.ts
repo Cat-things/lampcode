@@ -146,6 +146,12 @@ export const commands = {
 	agentCliRevoke: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_cli_revoke", { path }, options),
 	/**  Check a fallback chain before it is saved: it must not route back into itself. */
 	chainValidate: (chain: Chain, options?: InvokeOptions) => __TAURI_INVOKE<null>("chain_validate", { chain }, options),
+	/**  The built-in chain first, then the user's. */
+	chainsList: (options?: InvokeOptions) => __TAURI_INVOKE<Chain[]>("chains_list", undefined, options),
+	/**  Save a chain. `replaces` is the name it had before, when an existing one was edited. */
+	chainSave: (chain: Chain, replaces: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_save", { chain, replaces }, options),
+	chainDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_delete", { name }, options),
+	costSummary: (sessionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CostSummary_Serialize>("cost_summary", { sessionId }, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),
 	/**  Opens the OS folder picker. Returns `None` if the user cancels. */
 	projectPick: (options?: InvokeOptions) => __TAURI_INVOKE<Project | null>("project_pick", undefined, options),
@@ -365,6 +371,21 @@ export type Confirmation = {
 	size: number,
 	/**  The CLI's own auth variables the user chose to pass through from LampCode's environment. */
 	envAllow: string[],
+};
+
+/**  `/cost` and the Providers page: what this chat and each provider cost so far. */
+export type CostSummary = CostSummary_Serialize | CostSummary_Deserialize;
+
+/**  `/cost` and the Providers page: what this chat and each provider cost so far. */
+export type CostSummary_Deserialize = {
+	session?: SessionCost | null,
+	providers: ProviderSpend[],
+};
+
+/**  `/cost` and the Providers page: what this chat and each provider cost so far. */
+export type CostSummary_Serialize = {
+	session: SessionCost | null,
+	providers: ProviderSpend[],
 };
 
 export type DangerRule = {
@@ -756,6 +777,14 @@ export type Protocol = "openai_chat" | "anthropic" | "ollama" | "openai_response
  */
 "media";
 
+export type ProviderSpend = {
+	providerId: string,
+	todayUsd: number | null,
+	monthUsd: number | null,
+	/**  Answers and generations this month whose price is unknown. */
+	unknown: number | null,
+};
+
 export type ProviderView = ProviderView_Serialize | ProviderView_Deserialize;
 
 export type ProviderView_Deserialize = {
@@ -987,11 +1016,22 @@ export type SecurityDefaults = {
 	deny: string[],
 };
 
+/**  Spend of one chat. */
+export type SessionCost = {
+	costUsd: number | null,
+	inputTokens: number | null,
+	outputTokens: number | null,
+	/**  Answers and generations whose price is unknown, so not part of `cost_usd`. */
+	unknown: number | null,
+};
+
 /**  Streamed to the frontend while a turn runs. */
 export type SessionEvent = SessionEvent_Serialize | SessionEvent_Deserialize;
 
 /**  Streamed to the frontend while a turn runs. */
-export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessage_Deserialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Deserialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Deserialize } | { type: "finished"; message: StoredMessage_Deserialize; stopReason: string } | { type: "error"; message: string; saved?: StoredMessage_Deserialize | null } | 
+export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessage_Deserialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Deserialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Deserialize } | 
+/**  A chain moved on to another model. `reason` says why, naming the provider. */
+{ type: "modelSwitched"; from: ModelRef; to: ModelRef; reason: string } | { type: "finished"; message: StoredMessage_Deserialize; stopReason: string } | { type: "error"; message: string; saved?: StoredMessage_Deserialize | null } | 
 /**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
 { type: "providerCeption"; kind: CeptionKind; hops: number } | 
 /**  An agent step ended with tool calls; the turn goes on. */
@@ -1007,7 +1047,9 @@ export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessa
 { type: "filesChanged"; paths: string[] };
 
 /**  Streamed to the frontend while a turn runs. */
-export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null } | 
+export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | 
+/**  A chain moved on to another model. `reason` says why, naming the provider. */
+{ type: "modelSwitched"; from: ModelRef; to: ModelRef; reason: string } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null } | 
 /**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
 { type: "providerCeption"; kind: CeptionKind; hops: number } | 
 /**  An agent step ended with tool calls; the turn goes on. */
@@ -1065,7 +1107,9 @@ export type SettingsEdit_Deserialize =
 /**  Turn a provider off or back on. */
 { kind: "disabled"; providerId: string; disabled: boolean } | 
 /**  Star or unstar a model (`provider_id/model_id`). */
-{ kind: "favorite"; model: string; favorite: boolean };
+{ kind: "favorite"; model: string; favorite: boolean } | 
+/**  Set or clear a provider's local spend cap. */
+{ kind: "spendCap"; providerId: string; cap?: SpendCap_Deserialize | null };
 
 /**
  *  One change to one entry of a per-provider or per-model setting. Applied under the settings
@@ -1079,7 +1123,9 @@ export type SettingsEdit_Serialize =
 /**  Turn a provider off or back on. */
 { kind: "disabled"; providerId: string; disabled: boolean } | 
 /**  Star or unstar a model (`provider_id/model_id`). */
-{ kind: "favorite"; model: string; favorite: boolean };
+{ kind: "favorite"; model: string; favorite: boolean } | 
+/**  Set or clear a provider's local spend cap. */
+{ kind: "spendCap"; providerId: string; cap: SpendCap_Serialize | null };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
 export type Settings_Deserialize = {
@@ -1125,6 +1171,10 @@ export type Settings_Deserialize = {
 	recapDisabled?: boolean,
 	/**  The last year whose recap opened on its own, so it auto-opens once per year. */
 	recapShownYear?: number | null,
+	/**  The user's fallback chains (the built-in one is computed, never stored). */
+	chains?: Chain[],
+	/**  Local spend caps by provider id. */
+	spendCaps?: { [key in string]: SpendCap_Deserialize },
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -1171,6 +1221,10 @@ export type Settings_Serialize = {
 	recapDisabled: boolean,
 	/**  The last year whose recap opened on its own, so it auto-opens once per year. */
 	recapShownYear: number | null,
+	/**  The user's fallback chains (the built-in one is computed, never stored). */
+	chains: Chain[],
+	/**  Local spend caps by provider id. */
+	spendCaps: { [key in string]: SpendCap_Serialize },
 };
 
 export type ShellChunk = {
@@ -1204,6 +1258,21 @@ export type ShellInfo_Serialize = {
 	/**  None while running or when killed. */
 	exitCode: number | null,
 	killed: boolean,
+};
+
+/**  Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped. */
+export type SpendCap = SpendCap_Serialize | SpendCap_Deserialize;
+
+/**  Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped. */
+export type SpendCap_Deserialize = {
+	daily?: number | null,
+	monthly?: number | null,
+};
+
+/**  Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped. */
+export type SpendCap_Serialize = {
+	daily: number | null,
+	monthly: number | null,
 };
 
 export type StoredMessage = StoredMessage_Serialize | StoredMessage_Deserialize;

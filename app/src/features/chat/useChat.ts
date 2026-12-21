@@ -21,6 +21,9 @@ export type Streaming = {
   usage: Usage | null;
 };
 
+/** "Switched to X" notes, shown after the message with id `after` (null: before any). */
+export type SwitchNote = { after: string | null; text: string };
+
 export type Ception = { kind: CeptionKind; hops: number };
 
 /** Tools running right now, by call id, with their live output. */
@@ -39,6 +42,7 @@ export function useChat(sessionId: string | null) {
   const [live, setLive] = useState<LiveTools>({});
   /** Bumps whenever the agent changed files, its todo list or its commands: the panel refreshes. */
   const [workspaceTick, setWorkspaceTick] = useState(0);
+  const [switches, setSwitches] = useState<SwitchNote[]>([]);
   const activeSession = useRef<string | null>(sessionId);
   /** The session the shown messages belong to: `sessionId`, or the one send() just created. */
   const [shownSession, setShownSession] = useState<string | null>(sessionId);
@@ -54,6 +58,7 @@ export function useChat(sessionId: string | null) {
     setCeption(null);
     setApprovals([]);
     setLive({});
+    setSwitches([]);
     if (!sessionId) {
       setMessages([]);
       return;
@@ -82,11 +87,13 @@ export function useChat(sessionId: string | null) {
           setShownSession(sid);
         }
         const target = sid;
+        let lastId: string | null = null;
         let firstDelta = 0;
         let outputTokens = 0;
         const channel = new Channel<SessionEvent>();
         channel.onmessage = (ev) => {
           if (activeSession.current !== target) return;
+          if ("message" in ev && typeof ev.message === "object") lastId = ev.message.id;
           switch (ev.type) {
             case "userSaved":
               setMessages((m) => [...m, ev.message]);
@@ -94,6 +101,12 @@ export function useChat(sessionId: string | null) {
             case "started":
               setStreaming({ model: ev.model, text: "", reasoning: "", usage: null });
               break;
+            case "modelSwitched": {
+              const text = `Switched to ${ev.to.modelId} (${ev.reason}).`;
+              const after = lastId;
+              setSwitches((s) => [...s, { after, text }]);
+              break;
+            }
             case "textDelta":
               if (!firstDelta) firstDelta = performance.now();
               setStreaming((s) => (s ? { ...s, text: s.text + ev.text } : s));
@@ -191,5 +204,5 @@ export function useChat(sessionId: string | null) {
     void commands.approvalRespond(id, a);
   }, []);
 
-  return { messages, streaming, busy, error, ception, approvals, live, workspaceTick, send, cancel, answer, shownSession };
+  return { messages, streaming, busy, error, ception, approvals, live, workspaceTick, switches, send, cancel, answer, shownSession };
 }

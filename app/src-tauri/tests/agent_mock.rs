@@ -4,7 +4,7 @@ mod support;
 
 use age::secrecy::SecretString;
 use lampcode_lib::agent::permissions::{ApprovalAnswer, ApprovalKind, Mode, PLAN_DENIED};
-use lampcode_lib::agent::{AgentInput, Approvals, SessionEvent, run_agent_turn};
+use lampcode_lib::agent::{AgentInput, Approvals, Route, SessionEvent, Step, run_agent_turn};
 use lampcode_lib::media::{
     MediaApi, MediaKind, MediaModelSpec, MediaPrice, MediaSet, MediaSpec, MediaStore, PriceUnit,
 };
@@ -89,7 +89,16 @@ async fn run(
     cancel: CancellationToken,
     answer: impl Fn(&ApprovalKind) -> Option<ApprovalAnswer> + Send + Sync,
 ) -> Vec<SessionEvent> {
-    let provider = adapters::build(endpoint(&h.server)).unwrap();
+    let route = Route::single(Step {
+        provider: adapters::build(endpoint(&h.server)).unwrap(),
+        provider_name: "Mock".into(),
+        model: ModelRef {
+            provider_id: "mock".into(),
+            model_id: "m-1".into(),
+        },
+        prices: None,
+        secret: None,
+    });
     let events = Mutex::new(Vec::new());
     let approvals = Arc::clone(&h.approvals);
     let cancel_on_ask = cancel.clone();
@@ -105,17 +114,10 @@ async fn run(
     let _ = run_agent_turn(
         AgentInput {
             db: &h.db,
-            provider: provider.as_ref(),
-            provider_name: "Mock".into(),
-            model: ModelRef {
-                provider_id: "mock".into(),
-                model_id: "m-1".into(),
-            },
+            route,
             session_id: &h.session,
             user_text: message.into(),
-            prices: None,
             cancel,
-            secret: None,
             project: h.project.path().to_path_buf(),
             deny_patterns: vec![],
             danger: DangerList::new(&[], &[]).unwrap(),

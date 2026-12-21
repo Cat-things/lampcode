@@ -2,6 +2,7 @@
 //! store the answer with usage and cost.
 
 use crate::agent::hop::CeptionKind;
+use crate::agent::route::{Reply, Route, Step};
 use crate::providers::{
     ChatEvent, ChatMessage, ChatRequest, Provider, ProviderError, RateLimitInfo, Role, ToolCall, Usage,
 };
@@ -39,6 +40,12 @@ pub enum SessionEvent {
     RateLimit {
         provider_id: String,
         info: RateLimitInfo,
+    },
+    /// A chain moved on to another model. `reason` says why, naming the provider.
+    ModelSwitched {
+        from: ModelRef,
+        to: ModelRef,
+        reason: String,
     },
     Finished {
         message: StoredMessage,
@@ -88,17 +95,10 @@ pub enum SessionEvent {
 
 pub struct TurnInput<'a> {
     pub db: &'a Db,
-    pub provider: &'a dyn Provider,
-    pub model: ModelRef,
+    pub route: Route,
     pub session_id: &'a str,
     pub user_text: String,
-    /// USD per 1M tokens (in, out) when known, for cost when the provider
-    /// doesn't report it.
-    pub prices: Option<(f64, f64)>,
     pub cancel: CancellationToken,
-    /// The provider key, so an error that echoes it back is scrubbed even when the key has no
-    /// recognisable shape (see `ProviderError::display_scrubbed`).
-    pub secret: Option<age::secrecy::SecretString>,
 }
 
 pub(crate) fn history(stored: &[StoredMessage]) -> Vec<ChatMessage> {
@@ -286,31 +286,27 @@ pub async fn run_turn(
 ) -> Result<StoredMessage, String> {
     let db = input.db;
     let err = |e: crate::storage::StorageError| crate::security::redact(&e.to_string()).into_owned();
-    save_user(db, input.session_id, &input.model, &input.user_text, emit).await?;
+    save_user(db, input.session_id, &input.route.selected, &input.user_text, emit).await?;
     let messages = history(&db.messages(input.session_id).await.map_err(err)?);
-    let req = ChatRequest {
-        model: input.model.model_id.clone(),
+    let request = |step: &Step| ChatRequest {
+        model: step.model.model_id.clone(),
         system: Some(SYSTEM_PROMPT.into()),
-        messages,
+        messages: messages.clone(),
         max_tokens: None,
         temperature: None,
         tools: vec![],
     };
-    let message_id = uuid::Uuid::new_v4().to_string();
-    emit(SessionEvent::Started {
-        message_id: message_id.clone(),
-        model: input.model.clone(),
-    });
-
-    let (p, outcome) = stream_reply(
-        input.provider,
-        req,
-        input.cancel.clone(),
-        &input.model.provider_id,
-        emit,
-    )
-    .await;
-    let cost = p.usage.as_ref().and_then(|u| turn_cost(u, input.prices));
+    let Reply {
+        step,
+        message_id,
+        partial: p,
+        outcome,
+    } = input
+        .route
+        .reply(db, input.session_id, &input.cancel, request, emit)
+        .await
+        .map_err(err)?;
+    let cost = p.usage.as_ref().and_then(|u| turn_cost(u, step.prices));
     let mut stored = StoredMessage {
         id: message_id,
         role: Role::Assistant,
@@ -318,7 +314,7 @@ pub async fn run_turn(
         reasoning: (!p.reasoning.is_empty()).then_some(p.reasoning),
         tool_calls: p.calls.into_values().collect(),
         tool_call_id: None,
-        model: Some(input.model.clone()),
+        model: Some(step.model.clone()),
         usage: p.usage,
         cost,
         error: None,
@@ -330,11 +326,11 @@ pub async fn run_turn(
             let saved = db.append_message(input.session_id, stored).await.map_err(err)?;
             if let Some(u) = &saved.usage {
                 db.record_spend(
-                    &input.model.provider_id,
-                    &input.model.model_id,
+                    &step.model.provider_id,
+                    &step.model.model_id,
                     Some(input.session_id),
                     u,
-                    saved.cost.unwrap_or(0.0),
+                    saved.cost,
                 )
                 .await
                 .map_err(err)?;
@@ -353,10 +349,7 @@ pub async fn run_turn(
             Err(ProviderError::Ception(c).display_redacted())
         }
         Err(e) => {
-            let msg = {
-                use age::secrecy::ExposeSecret;
-                e.display_scrubbed(input.secret.as_ref().map(|k| k.expose_secret()))
-            };
+            let msg = step.error_text(&e);
             stored.error = Some(msg.clone());
             // Keep what arrived so the transcript matches what the user saw.
             let saved = if stored.content.is_empty() && stored.reasoning.is_none() {

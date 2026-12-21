@@ -9,7 +9,9 @@ import { ProviderCeptionCard } from "./ProviderCeptionCard";
 import { ThinkingLine } from "./ThinkingLine";
 import { ToolBlock } from "./ToolBlock";
 import { useChat } from "./useChat";
+import { costText } from "./costText";
 import { errorText } from "../../lib/format";
+import { isChain } from "../models/chains";
 
 // CodeMirror and xterm load with the panel, not with the app.
 const Panel = lazy(() => import("../workspace/Panel").then((m) => ({ default: m.Panel })));
@@ -38,7 +40,7 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
   const { sessions, projects, providers, defaultModel, setView, reloadSessions } = useAppData();
   const session = sessions.find((s) => s.id === sessionId);
   const project = projects.find((p) => p.id === (session?.projectId ?? projectId));
-  const { messages, streaming, busy, error, ception, approvals, live, workspaceTick, send, cancel, answer, shownSession } = useChat(sessionId);
+  const { messages, streaming, busy, error, ception, approvals, live, workspaceTick, switches, send, cancel, answer, shownSession } = useChat(sessionId);
   const [panelOpen, setPanelOpen] = useState(() => stored(PANEL_OPEN, "1") === "1");
   const [panelW, setPanelW] = useState(() => Math.min(MAX_W, Math.max(MIN_W, Number(stored(PANEL_WIDTH, "440")) || 440)));
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
@@ -128,6 +130,15 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
       }
       return;
     }
+    if (text.trim() === "/cost") {
+      try {
+        const cost = await commands.costSummary(session?.id ?? null);
+        setNotice({ text: costText(cost, (id) => providers.find((p) => p.id === id)?.name ?? id), error: false });
+      } catch (e) {
+        setNotice({ text: errorText(e), error: true });
+      }
+      return;
+    }
     setNotice(null);
     if (!model) return;
     await send(text, model, async () => {
@@ -168,18 +179,23 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
             <div className="mt-[18vh] text-center">
               <p className="text-2xl font-semibold">What are we building?</p>
               <p className="mt-2 text-ink-muted">
-                {model ? `Chatting with ${model.modelId}.` : "Pick a model below to start. Free ones are marked FREE."}
+                {model ? `Chatting with ${isChain(model) ? `the chain ${model.modelId}` : model.modelId}.` : "Pick a model below to start. Free ones are marked FREE."}
               </p>
             </div>
           )}
-          {messages
-            .filter((m) => m.role !== "tool")
-            .map((m) => (
+          {messages.map((m) => (
               <Fragment key={m.id}>
-                <Message message={m} />
+                {m.role !== "tool" && <Message message={m} />}
                 {m.toolCalls.map((c) => (
                   <ToolBlock key={c.id} call={c} result={results.get(c.id)} live={live[c.id]} sessionId={shownSession} canSave={!!project} />
                 ))}
+                {switches
+                  .filter((s) => s.after === m.id)
+                  .map((s, i) => (
+                    <p key={i} role="status" className="text-xs text-ink-faint">
+                      {s.text}
+                    </p>
+                  ))}
               </Fragment>
             ))}
           {approvals.map((r) => (
@@ -195,7 +211,7 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
           {notice && (
             <p
               role={notice.error ? "alert" : "status"}
-              className={`rounded-md border px-3 py-2 ${notice.error ? "border-danger/40 text-danger" : "border-line-strong text-ink-muted"}`}
+              className={`rounded-md border px-3 py-2 whitespace-pre-line ${notice.error ? "border-danger/40 text-danger" : "border-line-strong text-ink-muted"}`}
             >
               {notice.text}
             </p>

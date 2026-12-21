@@ -21,7 +21,7 @@ These are the properties a report can hold us to:
 - **Redaction.** Errors and logs pass through one redaction function before they reach the screen or disk.
 - **Opt-in updates.** Update checks are off unless you agree on first launch, and update packages are signature-verified.
 - **Tool output is untrusted.** Output from commands, files and web pages is passed to models as data, and approval cards show the real command or diff that will run.
-- **Secret files need a per-file approval.** `.env*`, keys, `.ssh/`, `.aws/`, credential files, password vaults, browser profiles and your own deny-list patterns can't be read or changed by the agent without an approval card that names the file and the provider it would be sent to. This holds in every permission mode, Yolo included. Paths are resolved the way the filesystem resolves them (`..`, symlinks, letter case on Windows) before they are checked, and search skips these files.
+- **Secret files need a per-file approval.** `.env*`, keys, `.ssh/`, `.aws/`, credential files, password vaults, browser profiles and your own deny-list patterns can't be read or changed by the agent without an approval card that names the file and the provider it would be sent to. With a fallback chain, the card names every provider in it. This holds in every permission mode, Yolo included. Paths are resolved the way the filesystem resolves them (`..`, symlinks, letter case on Windows) before they are checked, and search skips these files.
 - **Plan mode changes nothing.** In Plan mode the agent is only offered read-only tools, and edits or commands are refused if a model asks for them anyway.
 
 A way around any of these is a security bug.

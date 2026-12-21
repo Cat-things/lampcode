@@ -14,6 +14,7 @@ import { ParamFields } from "./ParamFields";
 import { ProviderIcon } from "./ProviderIcon";
 import { ProviderWarning } from "./ProviderWarning";
 import { ProviderRail, isEuHosted } from "./Rail";
+import { SpendCaps } from "./SpendCaps";
 import { Wizard } from "./Wizard";
 
 const FREE_LABEL: Record<FreeTier, string> = {
@@ -320,6 +321,7 @@ function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; on
           </button>
         </div>
       )}
+      {p.freeTier !== "local" && <SpendCaps providerId={p.id} docsUrl={p.signupUrl ?? p.docsUrl} />}
       {p.protocol === "ollama" && <OllamaModels busy={busy} run={run} />}
       <div aria-live="polite" className="mt-3 min-h-5 text-ink-muted">
         {status}

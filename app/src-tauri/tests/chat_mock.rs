@@ -3,12 +3,14 @@
 mod support;
 
 use age::secrecy::SecretString;
-use lampcode_lib::agent::{SessionEvent, TurnInput, run_turn};
+use lampcode_lib::agent::{Route, SessionEvent, Step, TurnInput, run_turn};
 use lampcode_lib::providers::Role;
 use lampcode_lib::providers::adapters::{self, Endpoint};
 use lampcode_lib::providers::preset::parse_preset;
+use lampcode_lib::providers::ratelimit::RateLimitTracker;
 use lampcode_lib::security::net::{Allowlist, GuardedClient};
-use lampcode_lib::storage::{Db, ModelRef};
+use lampcode_lib::storage::{Db, ModelRef, SpendCap};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use support::mock_server::{MockServer, Reply};
 use tokio_util::sync::CancellationToken;
@@ -31,6 +33,27 @@ fn endpoint(server: &MockServer) -> Endpoint {
     }
 }
 
+fn model(provider: &str, id: &str) -> ModelRef {
+    ModelRef {
+        provider_id: provider.into(),
+        model_id: id.into(),
+    }
+}
+
+fn step(server: &MockServer, model: &ModelRef, prices: Option<(f64, f64)>, secret: Option<SecretString>) -> Step {
+    Step {
+        provider: adapters::build(endpoint(server)).unwrap(),
+        provider_name: model.provider_id.to_uppercase(),
+        model: model.clone(),
+        prices,
+        secret,
+    }
+}
+
+fn route(server: &MockServer, model: &ModelRef, prices: Option<(f64, f64)>, secret: Option<SecretString>) -> Route {
+    Route::single(step(server, model, prices, secret))
+}
+
 #[tokio::test]
 async fn plain_chat_against_mock_streams_and_persists() {
     let server = MockServer::start().await;
@@ -46,25 +69,18 @@ async fn plain_chat_against_mock_streams_and_persists() {
     ]));
 
     let db = Db::open_in_memory().await.unwrap();
-    let model = ModelRef {
-        provider_id: "mock".into(),
-        model_id: "m-1".into(),
-    };
+    let model = model("mock", "m-1");
     let session = db.create_session(None, None).await.unwrap();
-    let provider = adapters::build(endpoint(&server)).unwrap();
     let events = Mutex::new(Vec::new());
     let emit = |e: SessionEvent| events.lock().unwrap().push(e);
 
     let saved = run_turn(
         TurnInput {
             db: &db,
-            provider: provider.as_ref(),
-            model: model.clone(),
+            route: route(&server, &model, Some((2.0, 10.0)), None),
             session_id: &session.id,
             user_text: "say hello".into(),
-            prices: Some((2.0, 10.0)),
             cancel: CancellationToken::new(),
-            secret: None,
         },
         &emit,
     )
@@ -100,13 +116,10 @@ async fn plain_chat_against_mock_streams_and_persists() {
     run_turn(
         TurnInput {
             db: &db,
-            provider: provider.as_ref(),
-            model,
+            route: route(&server, &model, None, None),
             session_id: &session.id,
             user_text: "again".into(),
-            prices: None,
             cancel: CancellationToken::new(),
-            secret: None,
         },
         &emit,
     )
@@ -132,20 +145,13 @@ async fn failed_turn_keeps_partial_text_marked_as_error() {
     ]));
     let db = Db::open_in_memory().await.unwrap();
     let session = db.create_session(None, None).await.unwrap();
-    let provider = adapters::build(endpoint(&server)).unwrap();
     let err = run_turn(
         TurnInput {
             db: &db,
-            provider: provider.as_ref(),
-            model: ModelRef {
-                provider_id: "mock".into(),
-                model_id: "m".into(),
-            },
+            route: route(&server, &model("mock", "m"), None, None),
             session_id: &session.id,
             user_text: "go".into(),
-            prices: None,
             cancel: CancellationToken::new(),
-            secret: None,
         },
         &|_| {},
     )
@@ -168,21 +174,19 @@ async fn a_key_echoed_back_in_an_error_is_scrubbed_from_the_turn_error() {
     });
     let db = Db::open_in_memory().await.unwrap();
     let session = db.create_session(None, None).await.unwrap();
-    let provider = adapters::build(endpoint(&server)).unwrap();
     let events = Mutex::new(Vec::new());
     let err = run_turn(
         TurnInput {
             db: &db,
-            provider: provider.as_ref(),
-            model: ModelRef {
-                provider_id: "mock".into(),
-                model_id: "m".into(),
-            },
+            route: route(
+                &server,
+                &model("mock", "m"),
+                None,
+                Some(SecretString::from("test-key-not-real")),
+            ),
             session_id: &session.id,
             user_text: "go".into(),
-            prices: None,
             cancel: CancellationToken::new(),
-            secret: Some(SecretString::from("test-key-not-real")),
         },
         &|e| events.lock().unwrap().push(e),
     )
@@ -195,4 +199,163 @@ async fn a_key_echoed_back_in_an_error_is_scrubbed_from_the_turn_error() {
             assert!(!message.contains("test-key-not-real"), "{message}");
         }
     }
+}
+
+// ---- fallback chains ----
+
+fn answer(t: &str) -> Reply {
+    let chunk = serde_json::json!({"choices":[{"delta":{"content":t},"finish_reason":"stop"}]});
+    Reply::sse(&[
+        &chunk.to_string(),
+        r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}"#,
+        "[DONE]",
+    ])
+}
+
+fn limited(retry: &str) -> Reply {
+    Reply::Status {
+        status: 429,
+        headers: vec![("retry-after", retry.into())],
+        body: "slow down".into(),
+    }
+}
+
+struct ChainRun {
+    a: MockServer,
+    b: MockServer,
+    db: Db,
+    session: String,
+    limits: Arc<RateLimitTracker>,
+    caps: BTreeMap<String, SpendCap>,
+}
+
+impl ChainRun {
+    async fn new() -> Self {
+        let db = Db::open_in_memory().await.unwrap();
+        let session = db.create_session(None, None).await.unwrap().id;
+        Self {
+            a: MockServer::start().await,
+            b: MockServer::start().await,
+            db,
+            session,
+            limits: Arc::default(),
+            caps: BTreeMap::new(),
+        }
+    }
+    async fn send(&self, text: &str) -> (Result<String, String>, Vec<SessionEvent>) {
+        let route = Route::new(
+            model("chain", "free-coding"),
+            vec![
+                step(&self.a, &model("a", "m-a"), None, None),
+                step(&self.b, &model("b", "m-b"), Some((1.0, 1.0)), None),
+            ],
+            Arc::clone(&self.limits),
+            self.caps.clone(),
+        );
+        let events = Mutex::new(Vec::new());
+        let out = run_turn(
+            TurnInput {
+                db: &self.db,
+                route,
+                session_id: &self.session,
+                user_text: text.into(),
+                cancel: CancellationToken::new(),
+            },
+            &|e| events.lock().unwrap().push(e),
+        )
+        .await;
+        (out.map(|m| m.content), events.into_inner().unwrap())
+    }
+}
+
+fn switches(evs: &[SessionEvent]) -> Vec<(String, String)> {
+    evs.iter()
+        .filter_map(|e| match e {
+            SessionEvent::ModelSwitched { to, reason, .. } => Some((to.model_id.clone(), reason.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn chain_falls_through_429_then_succeeds() {
+    let c = ChainRun::new().await;
+    c.a.push(limited("30"));
+    c.b.push(answer("from b"));
+    let (out, evs) = c.send("hello").await;
+    assert_eq!(out.unwrap(), "from b");
+    assert_eq!(switches(&evs), [("m-b".to_string(), "A rate limited".to_string())]);
+    // The next model got the same conversation, under its own id.
+    let body = &c.b.seen()[0].body;
+    assert_eq!(body["model"], "m-b");
+    assert_eq!(body["messages"], c.a.seen()[0].body["messages"]);
+    // The answer and its cost belong to the model that gave it; the chat keeps the chain.
+    let stored = c.db.messages(&c.session).await.unwrap();
+    assert_eq!(stored.len(), 2);
+    assert_eq!(stored[1].model, Some(model("b", "m-b")));
+    assert_eq!(c.db.provider_spend().await.unwrap()[0].provider_id, "b");
+    let s = c.db.session(&c.session).await.unwrap().unwrap();
+    assert_eq!(s.model, Some(model("chain", "free-coding")));
+}
+
+#[tokio::test]
+async fn cooling_provider_is_skipped() {
+    let c = ChainRun::new().await;
+    c.a.push(limited("60"));
+    c.b.push(answer("one"));
+    c.b.push(answer("two"));
+    c.send("hello").await.0.unwrap();
+    let (out, evs) = c.send("again").await;
+    assert_eq!(out.unwrap(), "two");
+    assert_eq!(c.a.seen().len(), 1, "a resting model gets no request");
+    assert!(switches(&evs)[0].1.starts_with("A resting for"), "{evs:?}");
+}
+
+#[tokio::test]
+async fn cap_hit_skips_provider() {
+    let mut c = ChainRun::new().await;
+    let cap = |daily| SpendCap {
+        daily: Some(daily),
+        monthly: None,
+    };
+    let usage = lampcode_lib::providers::Usage::default();
+    c.db.record_spend("a", "m-a", None, &usage, Some(1.0)).await.unwrap();
+    c.caps.insert("a".into(), cap(1.0));
+    c.b.push(answer("from b"));
+    let (out, evs) = c.send("hello").await;
+    assert_eq!(out.unwrap(), "from b");
+    assert!(c.a.seen().is_empty());
+    assert_eq!(switches(&evs)[0].1, "A daily cap of $1.00 reached");
+
+    // Every step capped: a clear error, no request.
+    c.db.record_spend("b", "m-b", None, &usage, Some(1.0)).await.unwrap();
+    c.caps.insert("b".into(), cap(0.5));
+    let err = c.send("more").await.0.unwrap_err();
+    assert!(err.contains("No model in this chain can answer"), "{err}");
+    assert_eq!(c.b.seen().len(), 1);
+}
+
+#[tokio::test]
+async fn a_break_mid_answer_starts_over_on_the_next_model_and_a_bad_key_does_not() {
+    let c = ChainRun::new().await;
+    c.a.push(Reply::sse(&[
+        r#"{"choices":[{"delta":{"content":"half"}}]}"#,
+        r#"{"error":{"message":"boom","code":502}}"#,
+    ]));
+    c.b.push(answer("whole"));
+    assert_eq!(c.send("hello").await.0.unwrap(), "whole");
+    assert_eq!(c.db.messages(&c.session).await.unwrap()[1].content, "whole");
+
+    let c = ChainRun::new().await;
+    c.a.push(Reply::Status {
+        status: 401,
+        headers: vec![],
+        body: "bad key".into(),
+    });
+    let err = c.send("hello").await.0.unwrap_err();
+    assert!(err.contains("rejected the key"), "{err}");
+    assert!(
+        c.b.seen().is_empty(),
+        "a wrong key is the user's to fix, not hidden by the chain"
+    );
 }

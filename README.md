@@ -42,6 +42,8 @@ Open a project folder, pick a model and ask for something. The agent reads your 
 
 **Models.** 81 provider presets, each checked against that provider's own docs: frontier labs, open-model hosts, EU clouds, routers, and local servers such as Ollama and LM Studio. Anything OpenAI- or Anthropic-compatible can be added with the custom provider wizard. The model picker shows price, context size and remaining free quota, and filters to free models in one click. If you already use Claude Code, Codex, Gemini CLI, OpenCode, Kilo, Qwen Code, Crush, Devin or Aider, you can chat through them too.
 
+**Fallback chains.** Line up models from different providers. When one is rate limited, down or at the spend cap you set, the same turn carries on with the next. A chain of free models is built in, and `/cost` shows what you spent.
+
 **The agent.** It reads, writes and edits files (multi-edits apply atomically), searches with gitignore-aware glob and grep, and runs PowerShell or bash in a real PTY with timeouts, background processes and cancel. Every file it touches is snapshotted first, outside your `.git`, so `/undo` reverts a turn and the timeline restores to before any earlier one.
 
 **The workspace panel.** Ctrl+J opens a live terminal for the agent's commands, a diff of every change with per-file revert, a file browser with a quick editor, and the agent's todo list. Resize it or pop it out into its own window.
@@ -68,7 +70,7 @@ An approval can be allowed once, always allowed (scoped to a command prefix or a
 
 | | Where it goes |
 |---|---|
-| Your prompts and the code the agent reads | The provider you picked for that chat. Nowhere else. |
+| Your prompts and the code the agent reads | The provider you picked for that chat, or the providers in the chain you picked. Nowhere else. |
 | API keys | Nowhere. They live in the OS keychain, or an age-encrypted file when there is no keychain. The UI only sees `sk-…last4`. |
 | Secret files (`.env`, SSH keys, cloud credentials, password vaults, browser profiles) | Nowhere, unless you approve that one file for that one provider. This holds in every mode, Yolo included. |
 | Usage, analytics, crash reports | Nowhere. There is no telemetry, and every dependency is [audited](PLAN.md#dependency-audit) for phone-home code. |
@@ -84,7 +86,7 @@ Everything goes through one outbound client that can only reach hosts you config
 | 2 | Providers and plain chat | ✅ |
 | 3 | Agent core: tools, permission modes, approvals | ✅ |
 | 4 | Workspace panel and checkpoints | ✅ |
-| 5 | Pooling: rate limits, fallback chains, spend caps | ❌ |
+| 5 | Pooling: rate limits, fallback chains, spend caps | ✅ |
 | 6 | Context: project instructions, memory, compaction | ❌ |
 | 7 | Extensibility: MCP, skills, sub-agents, the Tool Maker, a secrets vault | ❌ |
 | 8 | Installers and releases | ❌ |

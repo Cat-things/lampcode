@@ -36,6 +36,8 @@ fn builder(base: &Path, include_ignored: bool) -> ignore::WalkBuilder {
         .parents(!include_ignored)
         .require_git(false)
         .follow_links(false)
+        // Results in the same order on every machine, whatever order the filesystem lists files.
+        .sort_by_file_path(|a, b| a.cmp(b))
         .filter_entry(|e| e.file_name() != ".git");
     b
 }

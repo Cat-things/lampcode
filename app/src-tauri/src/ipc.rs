@@ -3,7 +3,9 @@
 //! and must never be edited by hand.
 
 use crate::agent::permissions::{ApprovalAnswer, Mode};
-use crate::agent::{AgentInput, Approvals, SessionEvent, TurnInput, record_refused, run_agent_turn, run_turn};
+use crate::agent::{
+    AgentInput, Approvals, Route, SessionEvent, Step, TurnInput, record_refused, run_agent_turn, run_turn,
+};
 use crate::media::{MediaKind, MediaSet, MediaStore};
 use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
 use crate::providers::add_server::{self, AddServerInput, AddedServer};
@@ -13,9 +15,9 @@ use crate::providers::detect::DetectState;
 use crate::providers::health::{self, HealthResult};
 use crate::providers::hub::{Hub, KeyState, ProviderView};
 use crate::providers::packs::{self, ImportPreview};
-use crate::providers::preset::Preset;
+use crate::providers::preset::{FreeTier, Preset};
 use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, WizardSaveInput};
-use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
+use crate::providers::{ProviderError, RateLimitInfo, adapters};
 use crate::pty::Shells;
 use crate::security::danger::{self, DangerList, DangerRule};
 use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
@@ -23,12 +25,13 @@ use crate::security::net::BlockedAttempt;
 use crate::storage::db::set_remote_optin;
 use crate::storage::recap::Recap;
 use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage};
+use crate::storage::spend::{ProviderSpend, SessionCost};
 use crate::storage::{Db, ModelRef, Settings, SettingsEdit};
 use crate::tools::checkpoint::Checkpoints;
 use age::secrecy::SecretString;
 use serde::Serialize;
 use specta::Type;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Wry};
@@ -882,31 +885,123 @@ async fn agent_cli_revoke(db: State<'_, Db>, path: String) -> Result<(), String>
     .await
 }
 
+fn check_chain(hub: &Hub, chain: &Chain) -> Result<(), String> {
+    let bases = hub.base_urls();
+    let ctx = ChainContext {
+        lampcode_endpoints: vec![],
+        base_url_of: Box::new(move |id| bases.get(id).cloned()),
+    };
+    chain::check_savable(chain)?;
+    chain::validate_with(chain, &ctx).map_err(ui_err)
+}
+
 /// Check a fallback chain before it is saved: it must not route back into itself.
 #[tauri::command]
 #[specta::specta]
 fn chain_validate(hub: State<'_, Hub>, chain: Chain) -> Result<(), String> {
-    let ctx = ChainContext {
-        lampcode_endpoints: vec![],
-        base_url_of: Box::new({
-            let bases = hub.base_urls();
-            move |id| bases.get(id).cloned()
-        }),
+    check_chain(&hub, &chain)
+}
+
+/// The built-in free chain for the providers that are set up right now. No steps when none of
+/// them has a free model.
+fn free_default_chain(hub: &Hub, keys: &KeyStore, disabled: &[String]) -> Chain {
+    let ready = hub
+        .views(keys, disabled)
+        .into_iter()
+        .filter(|v| v.configured && !v.disabled)
+        .filter_map(|v| hub.preset(&v.id))
+        .map(|p| (p.free_tier == FreeTier::Local, hub.catalog.models(&p)))
+        .collect();
+    chain::free_default(ready)
+}
+
+/// The built-in chain first, then the user's.
+#[tauri::command]
+#[specta::specta]
+async fn chains_list(db: State<'_, Db>, hub: State<'_, Hub>, keys: State<'_, KeyStore>) -> Result<Vec<Chain>, String> {
+    let s = db.settings().await.map_err(ui_err)?;
+    let mut all = vec![free_default_chain(&hub, &keys, &s.disabled_providers)];
+    all.extend(s.chains);
+    Ok(all)
+}
+
+/// Save a chain. `replaces` is the name it had before, when an existing one was edited.
+#[tauri::command]
+#[specta::specta]
+async fn chain_save(
+    db: State<'_, Db>,
+    hub: State<'_, Hub>,
+    chain: Chain,
+    replaces: Option<String>,
+) -> Result<Settings, String> {
+    check_chain(&hub, &chain)?;
+    db.update_settings(|s| {
+        let at = s.chains.iter().position(|c| Some(&c.name) == replaces.as_ref());
+        if s.chains
+            .iter()
+            .enumerate()
+            .any(|(i, c)| c.name == chain.name && Some(i) != at)
+        {
+            return Err(format!("There is already a chain called {}.", chain.name));
+        }
+        match at {
+            Some(i) => s.chains[i] = chain,
+            None => s.chains.push(chain),
+        }
+        Ok(s.clone())
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn chain_delete(db: State<'_, Db>, name: String) -> Result<Settings, String> {
+    db.update_settings(|s| {
+        s.chains.retain(|c| c.name != name);
+        Ok(s.clone())
+    })
+    .await
+}
+
+/// `/cost` and the Providers page: what this chat and each provider cost so far.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CostSummary {
+    pub session: Option<SessionCost>,
+    pub providers: Vec<ProviderSpend>,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn cost_summary(db: State<'_, Db>, session_id: Option<String>) -> Result<CostSummary, String> {
+    let session = match session_id {
+        Some(id) => Some(db.session_cost(&id).await.map_err(ui_err)?),
+        None => None,
     };
-    chain::validate_with(&chain, &ctx).map_err(ui_err)
+    Ok(CostSummary {
+        session,
+        providers: db.provider_spend().await.map_err(ui_err)?,
+    })
 }
 
 // ---- chat ----
 
 /// The image and video models of every configured, enabled provider whose preset has a `media`
 /// block, for one agent turn. Catalog models count only when their output is images or video
-/// alone (chat models that can also draw are not served by the media endpoints).
-fn media_set(hub: &Hub, keys: &KeyStore, disabled: &[String], store: Arc<MediaStore>) -> Arc<MediaSet> {
+/// alone (chat models that can also draw are not served by the media endpoints). Providers at
+/// their spend cap (`capped`) are left out.
+fn media_set(
+    hub: &Hub,
+    keys: &KeyStore,
+    disabled: &[String],
+    capped: &BTreeMap<String, String>,
+    store: Arc<MediaStore>,
+) -> Arc<MediaSet> {
     let mut set = MediaSet::new(store, Default::default());
     for v in hub
         .views(keys, disabled)
         .into_iter()
-        .filter(|v| v.configured && !v.disabled)
+        .filter(|v| v.configured && !v.disabled && !capped.contains_key(&v.id))
     {
         let Some(preset) = hub.preset(&v.id) else { continue };
         let Some(spec) = preset.media.clone() else { continue };
@@ -1002,6 +1097,72 @@ async fn session_dir(db: &Db, session_id: &str) -> Option<std::path::PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
+/// One provider model, ready to call. Refuses models that don't write text.
+fn model_step(hub: &Hub, keys: &KeyStore, model: &ModelRef) -> Result<Step, String> {
+    let secret = provider_secret(keys, &model.provider_id);
+    let provider = hub
+        .provider(&model.provider_id, keys)
+        .map_err(|e| scrubbed_err(e, secret.as_ref()))?;
+    let preset = hub.preset(&model.provider_id);
+    let entry = preset
+        .as_ref()
+        .and_then(|p| hub.catalog.models(p).into_iter().find(|m| m.id == model.model_id));
+    if let Some(m) = entry.as_ref().filter(|m| !m.text_output()) {
+        return Err(format!(
+            "{} generates {}, not text, so it can not answer a chat.",
+            m.name,
+            m.output_modalities.as_deref().unwrap_or_default().join(" and ")
+        ));
+    }
+    Ok(Step {
+        provider,
+        provider_name: preset.map(|p| p.name).unwrap_or_else(|| model.provider_id.clone()),
+        model: model.clone(),
+        prices: entry.and_then(|m| m.price_in.zip(m.price_out)),
+        secret,
+    })
+}
+
+/// The steps of a chain that can be called now. Steps whose provider has no key or is turned off
+/// are left out; an error only when nothing is left.
+fn chain_steps(hub: &Hub, keys: &KeyStore, settings: &Settings, name: &str) -> Result<Vec<Step>, String> {
+    let chain = if name == chain::FREE_DEFAULT {
+        free_default_chain(hub, keys, &settings.disabled_providers)
+    } else {
+        settings
+            .chains
+            .iter()
+            .find(|c| c.name == name)
+            .cloned()
+            .ok_or_else(|| format!("The chain {name} no longer exists. Pick another model."))?
+    };
+    if chain.steps.is_empty() {
+        return Err(
+            "None of your providers has a free model. Add a key for one that does, or start a local server.".into(),
+        );
+    }
+    let mut steps = Vec::new();
+    let mut problems = Vec::new();
+    for m in &chain.steps {
+        if settings.disabled_providers.contains(&m.provider_id) {
+            problems.push(format!("{} is turned off", m.provider_id));
+            continue;
+        }
+        match model_step(hub, keys, m) {
+            Ok(s) => steps.push(s),
+            Err(e) => problems.push(e),
+        }
+    }
+    if steps.is_empty() {
+        problems.dedup();
+        return Err(format!(
+            "No step of the chain {name} can be used: {}.",
+            problems.join("; ")
+        ));
+    }
+    Ok(steps)
+}
+
 /// Run one chat turn. Progress streams through `on_event` (errors too); the
 /// command returns when the turn is over.
 #[tauri::command]
@@ -1025,8 +1186,9 @@ async fn chat_send(
     if text.trim().is_empty() {
         return Err("The message is empty.".into());
     }
-    let provider: Box<dyn Provider> = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
-        let settings = db.settings().await.map_err(ui_err)?;
+    let settings = db.settings().await.map_err(ui_err)?;
+    let is_agent = model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX);
+    let steps = if is_agent {
         let cwd = session_dir(&db, &session_id).await;
         match agent_cli::prepare(
             &model.provider_id,
@@ -1036,7 +1198,13 @@ async fn chat_send(
         )
         .await
         {
-            Ok(p) => Box::new(p),
+            Ok(p) => vec![Step {
+                provider: Box::new(p),
+                provider_name: model.provider_id.clone(),
+                model: model.clone(),
+                prices: None,
+                secret: None,
+            }],
             Err(ProviderError::Ception(c)) => {
                 // Keep what the user typed: the message is saved before the card is shown.
                 let _ = record_refused(&db, &session_id, &text, &|e| {
@@ -1051,38 +1219,25 @@ async fn chat_send(
             }
             Err(e) => return Err(provider_err(e)),
         }
+    } else if model.provider_id == chain::CHAIN_PROVIDER {
+        chain_steps(&hub, &keys, &settings, &model.model_id)?
     } else {
-        hub.provider(&model.provider_id, &keys)
-            .map_err(|e| scrubbed_err(e, provider_secret(&keys, &model.provider_id).as_ref()))?
+        vec![model_step(&hub, &keys, &model)?]
     };
-    let entry = hub
-        .preset(&model.provider_id)
-        .and_then(|p| hub.catalog.models(&p).into_iter().find(|m| m.id == model.model_id));
-    if let Some(m) = entry.as_ref().filter(|m| !m.text_output()) {
-        return Err(format!(
-            "{} generates {}, not text, so it can not answer a chat.",
-            m.name,
-            m.output_modalities.as_deref().unwrap_or_default().join(" and ")
-        ));
-    }
-    let prices = entry.and_then(|m| m.price_in.zip(m.price_out));
-    let secret = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
-        None
-    } else {
-        provider_secret(&keys, &model.provider_id)
-    };
+    let route = Route::new(
+        model.clone(),
+        steps,
+        Arc::clone(&hub.limits),
+        settings.spend_caps.clone(),
+    );
     // Unregistered when `_turn` drops, on every path out of here.
     let (_turn, cancel) = begin_turn(&turns, &db, &session_id, &model).await?;
-    let hub_ref: &Hub = &hub;
     let emit = |ev: SessionEvent| {
-        if let SessionEvent::RateLimit { provider_id, info } = &ev {
-            hub_ref.record_ratelimit(provider_id, info.clone());
-        }
         let _ = on_event.send(ev);
     };
     // Sessions in a project folder get the agent with tools; agent CLIs are agents themselves,
     // and chats without a folder stay plain chat.
-    let project = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
+    let project = if is_agent {
         None
     } else {
         session_dir(&db, &session_id).await
@@ -1090,22 +1245,14 @@ async fn chat_send(
     // Failures were already sent as an `Error` event.
     match project {
         Some(project) => {
-            let settings = db.settings().await.map_err(ui_err)?;
+            let capped = db.caps_hit(&settings.spend_caps).await.map_err(ui_err)?;
             let danger = DangerList::new(&settings.danger_disabled, &settings.danger_extra).map_err(ui_err)?;
-            let provider_name = hub
-                .preset(&model.provider_id)
-                .map(|p| p.name)
-                .unwrap_or_else(|| model.provider_id.clone());
             let input = AgentInput {
                 db: &db,
-                provider: provider.as_ref(),
-                provider_name,
-                model,
+                route,
                 session_id: &session_id,
                 user_text: text,
-                prices,
                 cancel,
-                secret,
                 project,
                 deny_patterns: settings.deny_patterns,
                 danger,
@@ -1117,6 +1264,7 @@ async fn chat_send(
                     &hub,
                     &keys,
                     &settings.disabled_providers,
+                    &capped,
                     Arc::clone(&*media),
                 )),
             };
@@ -1125,13 +1273,10 @@ async fn chat_send(
         None => {
             let input = TurnInput {
                 db: &db,
-                provider: provider.as_ref(),
-                model,
+                route,
                 session_id: &session_id,
                 user_text: text,
-                prices,
                 cancel,
-                secret,
             };
             let _ = run_turn(input, &emit).await;
         }
@@ -1376,6 +1521,10 @@ pub fn builder() -> Builder<Wry> {
         agent_cli_confirm,
         agent_cli_revoke,
         chain_validate,
+        chains_list,
+        chain_save,
+        chain_delete,
+        cost_summary,
         projects_list,
         project_pick::<Wry>,
         project_remove,

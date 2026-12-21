@@ -157,6 +157,9 @@ pub enum ProviderError {
     BadRequest(String),
     #[error("timed out")]
     Timeout,
+    /// The provider could not be reached, or the connection broke mid-answer.
+    #[error("{0}")]
+    Connection(String),
     #[error("blocked: {0} is not on the outbound allowlist")]
     Blocked(String),
     #[error("cancelled")]
@@ -171,6 +174,18 @@ pub enum ProviderError {
 }
 
 impl ProviderError {
+    /// Another provider could still answer: rate limits, server errors, timeouts and broken
+    /// connections. A rejected key, a bad request or a refusal by LampCode itself is reported.
+    pub fn can_fall_back(&self) -> bool {
+        matches!(
+            self,
+            ProviderError::RateLimited { .. }
+                | ProviderError::Server { .. }
+                | ProviderError::Timeout
+                | ProviderError::Connection(_)
+        )
+    }
+
     /// Text safe to show in the UI or a log: always redacted and bounded.
     pub fn display_redacted(&self) -> String {
         let s = self.to_string();
@@ -210,7 +225,7 @@ impl ProviderError {
             ProviderError::Timeout
         } else {
             // reqwest errors include the URL; strip the query in case a key is there.
-            ProviderError::Other(redact(&e.without_url().to_string()).into_owned())
+            ProviderError::Connection(redact(&e.without_url().to_string()).into_owned())
         }
     }
 }

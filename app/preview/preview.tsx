@@ -78,6 +78,13 @@ mockIPC((cmd, args) => {
       return models[a.providerId as string] ?? [];
     case "ratelimits":
       return { groq: { requestsLimit: 1000, requestsRemaining: 640, tokensLimit: null, tokensRemaining: null, resetSecs: 30 } };
+    case "chains_list":
+      return [
+        { name: "free-default", steps: Object.values(models).flat().filter((m) => m.free).slice(0, 4).map((m) => ({ providerId: m.providerId, modelId: m.id })) },
+        ...settings.chains,
+      ];
+    case "cost_summary":
+      return { session: null, providers: [] };
     case "projects_list":
       return [{ id: "p1", path: "D:/code/shop-frontend", name: "shop-frontend" }];
     case "sessions_list":

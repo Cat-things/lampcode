@@ -314,8 +314,20 @@ User decision (2026-12-19): backends are OpenRouter, OpenAI, Google Gemini, fal,
 ### Task 5.1: Rate limits, chains, spend
 **Files:** `providers/{ratelimit,chain}.rs`, `storage/spend.rs`, `features/models/ChainEditor.tsx`.
 **Produces:** `RateLimitTracker::observe(provider, headers)`, `cooling_until(provider)`; `Chain { name, steps: Vec<ModelRef> }`; `ChainRunner` continues the same turn on next step on 429/5xx/timeout/cap; emits `SessionEvent::ModelSwitched { from, to, reason }`; `Spend::record`, caps daily/monthly per provider.
-- [ ] Tests: `chain_falls_through_429_then_succeeds` (mock 429 → success on next), `cooling_provider_is_skipped`, `cap_hit_skips_provider`, retry-after + x-ratelimit-* parsing variants.
-- [ ] Built-in `free-default` chain from verified free models. Inline "switched to X (Y rate-limited)" note. `/cost`, headroom bars now live. Cap warning text + links to provider-side limits. **Milestone 5 done.**
+- [x] Tests: `chain_falls_through_429_then_succeeds` (mock 429 → success on next), `cooling_provider_is_skipped`, `cap_hit_skips_provider`, retry-after + x-ratelimit-* parsing variants.
+- [x] Built-in `free-default` chain from verified free models. Inline "switched to X (Y rate-limited)" note. `/cost`, headroom bars now live. Cap warning text + links to provider-side limits. **Milestone 5 done.**
+
+### Milestone 5 notes (2026-12-21)
+- The runtime is `agent/route.rs` (`Route`), shared by plain chat and the agent loop, instead of a `ChainRunner` in `providers/chain.rs`. A single model is a route with one step.
+- A chain is picked like a model: `ModelRef { provider_id: "chain", model_id: <name> }`. The chat stores the chain; each message stores the model that answered.
+- Falls back on 429, any other non-auth, non-400/404/422 status, timeouts and broken connections (new `ProviderError::Connection`). A rejected key or a bad request stops the turn, so the chain doesn't hide something the user has to fix. An answer cut off mid-stream is dropped and the next model starts over.
+- Cooldowns are per model, not per provider: many free pools limit each model on its own. Without a reset time: 60 s after a 429, 30 s after other failures. A single picked model is always tried.
+- `free-default` is computed from the providers that are set up: tool-capable models with a listed price of zero, one per provider first, local models last, 8 at most. Free tiers of priced models (Groq) are left out because a paid account would be billed; they can go in a chain of your own.
+- Agent CLIs can't be chain steps: they run their own tools under their own permissions.
+- Approval cards for secret files name every provider in the chain, since the conversation can reach all of them.
+- Caps count known prices only, in the user's local day and month. They also remove a provider's image and video models. Turns with an unknown price are now stored with `cost_known = 0`.
+- "Switched to" notes are live only; after reopening a chat, the footer of each message still names its model.
+- Fixed along the way: `grep` returned files in filesystem order, which differs between machines.
 
 ## Milestone 6: Context
 
