@@ -23,6 +23,16 @@ export function toolSummary(name: string, rawArgs: string): string {
     case "shell_output":
     case "shell_kill":
       return s("id");
+    case "skill":
+      return s("name");
+    case "ask_user":
+      return s("question");
+    case "task":
+      return s("prompt");
+    case "web_fetch":
+      return s("url");
+    case "web_search":
+      return s("query");
     case "generate_image":
     case "generate_video":
       return `${s("model")}: ${s("prompt")}`;

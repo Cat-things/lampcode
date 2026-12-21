@@ -78,7 +78,7 @@ An approval can be allowed once, always allowed (scoped to a command prefix or a
 | Usage, analytics, crash reports | Nowhere. There is no telemetry, and every dependency is [audited](PLAN.md#dependency-audit) for phone-home code. |
 | Update checks | GitHub Releases, and only if you opt in. Packages are signature-verified. |
 
-Everything goes through one outbound client that can only reach hosts you configured, and Settings shows the allowlist and every blocked request as it happens. File contents and command output reach the model as untrusted data, and approval cards show the real command, never the model's description of it. You can export or delete everything, keys included, from Settings. The full threat model is in [SECURITY.md](SECURITY.md).
+Everything goes through one outbound client that can only reach hosts you configured and web pages you let the agent open, and Settings shows the allowlist and every blocked request as it happens. File contents and command output reach the model as untrusted data, and approval cards show the real command, never the model's description of it. You can export or delete everything, keys included, from Settings. The full threat model is in [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 

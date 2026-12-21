@@ -115,6 +115,12 @@ mockIPC((cmd, args) => {
           tools: [],
         },
       ];
+    case "web_search_keys":
+      return ["brave"];
+    case "agent_clis_ready":
+      return [{ id: "claude", name: "Claude Code" }];
+    case "skills_list":
+      return { dir: "C:/Users/you/AppData/Roaming/LampCode/skills", skills: [{ name: "release", description: "Steps for shipping a new version of the shop.", dir: "x", project: false }] };
     case "cost_summary":
       return { session: null, providers: [] };
     case "projects_list":

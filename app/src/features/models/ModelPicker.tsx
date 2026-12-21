@@ -4,6 +4,7 @@ import {
   type Chain,
   type ModelEntry_Serialize as ModelEntry,
   type ModelRef,
+  type ReadyCli,
   type RateLimitInfo_Serialize as RateLimitInfo,
 } from "../../ipc/bindings";
 import { formatContext, formatPrice } from "../../lib/format";
@@ -125,6 +126,7 @@ export function PickerPanel({
   const ready = providers.filter(usable);
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [chains, setChains] = useState<Chain[]>([]);
+  const [clis, setClis] = useState<ReadyCli[]>([]);
   const [limits, setLimits] = useState<Record<string, RateLimitInfo>>({});
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("cheapest");
@@ -145,6 +147,14 @@ export function PickerPanel({
     window.addEventListener("mousedown", onDown);
     return () => window.removeEventListener("mousedown", onDown);
   }, [onClose]);
+
+  useEffect(() => {
+    let alive = true;
+    commands.agentClisReady().then((c) => alive && setClis(c), () => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -210,7 +220,7 @@ export function PickerPanel({
       role="dialog"
       aria-label="Choose a model"
       onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="absolute bottom-10 left-0 z-30 flex h-[28rem] w-[min(46rem,calc(100vw-6rem))] overflow-hidden rounded-xl border border-line-strong bg-surface-2 shadow-2xl"
+      className="absolute bottom-10 left-0 z-30 flex h-[28rem] w-[max(20rem,min(46rem,calc(100vw-26rem)))] overflow-hidden rounded-xl border border-line-strong bg-surface-2 shadow-2xl"
     >
       <div className="w-14 shrink-0 overflow-y-auto border-r border-line py-2">
         <ProviderRail
@@ -221,7 +231,7 @@ export function PickerPanel({
         />
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 border-b border-line p-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line p-2">
           <input
             ref={search}
             type="search"
@@ -236,7 +246,7 @@ export function PickerPanel({
                 panel.current?.querySelector<HTMLElement>("[role=option]")?.focus();
               }
             }}
-            className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-night px-2"
+            className="h-8 min-w-0 flex-1 basis-40 rounded-md border border-line-strong bg-night px-2"
           />
           <label className="sr-only" htmlFor="model-sort">
             Sort
@@ -300,6 +310,23 @@ export function PickerPanel({
             <button type="button" onClick={onEditChains} className="h-7 rounded-md px-2 text-xs text-ink-muted hover:bg-surface-3 hover:text-ink">
               Edit chains
             </button>
+          </div>
+        )}
+        {clis.length > 0 && !mediaOnly && (
+          <div role="group" aria-label="Agent CLIs" className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2">
+            <span className="text-xs text-ink-faint">Run the chat through</span>
+            {clis.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={value?.providerId === `agent:${c.id}`}
+                title={`${c.name} runs in the project folder with its own tools, login and permissions.`}
+                onClick={() => onPick({ providerId: `agent:${c.id}`, modelId: c.id })}
+                className="h-7 rounded-md border border-line-strong px-2 text-xs hover:bg-surface-3 aria-pressed:border-beam aria-pressed:text-beam"
+              >
+                {c.name}
+              </button>
+            ))}
           </div>
         )}
         {mediaOnly && (

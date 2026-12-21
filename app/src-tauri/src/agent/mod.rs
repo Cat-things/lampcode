@@ -8,6 +8,7 @@ pub mod instructions;
 pub mod permissions;
 pub mod prompt;
 pub mod route;
+pub mod skills;
 pub mod steer;
 pub mod turn;
 

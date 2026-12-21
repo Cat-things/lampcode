@@ -46,7 +46,7 @@ pub fn home_dir() -> Option<PathBuf> {
 
 /// The start of a file, cut at a character boundary. `None` when it is missing, not a regular
 /// file, not text, or blank.
-fn read_capped(path: &Path, cap: usize) -> Option<(String, bool)> {
+pub(super) fn read_capped(path: &Path, cap: usize) -> Option<(String, bool)> {
     if cap == 0 || !std::fs::metadata(path).ok()?.is_file() {
         return None;
     }

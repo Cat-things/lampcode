@@ -16,6 +16,7 @@ afterEach(() => {
 function setup(
   providers = [provider("groq"), provider("openai", { configured: false, key: "missing" })],
   extraModels: Record<string, ReturnType<typeof model>[]> = {},
+  clis: { id: string; name: string }[] = [],
 ) {
   const models = {
     groq: [model("groq", "llama-free", { free: true, priceIn: 0, priceOut: 0 }), model("groq", "big-paid", { priceIn: 5, priceOut: 15 })],
@@ -25,6 +26,7 @@ function setup(
   const listCalls: string[] = [];
   const saved = mockSettings({}, (cmd, args) => {
     if (cmd === "providers_list") return { providers, warnings: [], ageLocked: false };
+    if (cmd === "agent_clis_ready") return clis;
     if (cmd === "models_list") {
       listCalls.push(args.providerId as string);
       return models[args.providerId as string] ?? [];
@@ -57,6 +59,19 @@ describe("ModelPicker", () => {
     // Cheapest first by default.
     const names = within(list).getAllByRole("option").map((o) => o.textContent ?? "");
     expect(names[0]).toContain("llama-free");
+  });
+
+  it("offers confirmed agent CLIs for the whole chat, and nothing when there are none", async () => {
+    const { onChange } = setup(undefined, {}, [{ id: "claude", name: "Claude Code" }]);
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a model" }));
+    const group = await screen.findByRole("group", { name: "Agent CLIs" });
+    await userEvent.click(within(group).getByRole("button", { name: "Claude Code" }));
+    expect(onChange).toHaveBeenCalledWith({ providerId: "agent:claude", modelId: "claude" });
+    cleanup();
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Choose a model" }));
+    await screen.findByText("llama-free");
+    expect(screen.queryByRole("group", { name: "Agent CLIs" })).toBeNull();
   });
 
   it("free only hides paid models", async () => {

@@ -22,6 +22,8 @@ export const DEFAULT_SETTINGS: Settings_Serialize = {
   chains: [],
   spendCaps: {},
   mcpServers: [],
+  webFetch: false,
+  webSearch: null,
 };
 
 type Handler = (cmd: string, args: Record<string, unknown>) => unknown;
@@ -77,7 +79,8 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
     if (cmd === "cost_summary") return { session: null, providers: [] };
     if (cmd === "context_info") return { used: 0, limit: null, keptFrom: null, summary: null };
     if (cmd === "custom_commands" || cmd === "tools_list") return [];
-    if (cmd === "mcp_list") return [];
+    if (cmd === "mcp_list" || cmd === "web_search_keys" || cmd === "agent_clis_ready") return [];
+    if (cmd === "skills_list") return { dir: "/home/u/.lampcode/skills", skills: [] };
     if (cmd === "chat_steer") return false;
     if (cmd === "models_list") return [];
     if (cmd === "catalog_info") return "2026-11-20";

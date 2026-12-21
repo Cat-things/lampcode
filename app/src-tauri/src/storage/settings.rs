@@ -193,6 +193,10 @@ pub struct Settings {
     pub spend_caps: BTreeMap<String, SpendCap>,
     /// MCP servers the user added. Their secrets are in the key store.
     pub mcp_servers: Vec<crate::mcp::McpServer>,
+    /// The agent may read web pages (each new host still asks).
+    pub web_fetch: bool,
+    /// The search service the agent may use; `None` means no web search.
+    pub web_search: Option<crate::web::search::SearchEngine>,
 }
 
 /// Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped.

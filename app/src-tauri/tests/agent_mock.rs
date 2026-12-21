@@ -60,6 +60,8 @@ struct Harness {
     _store: tempfile::TempDir,
     media: Option<Arc<MediaSet>>,
     mcp: Option<(Arc<lampcode_lib::mcp::Manager>, Vec<lampcode_lib::mcp::Launch>)>,
+    web: Option<lampcode_lib::web::WebAccess>,
+    global_dir: Option<std::path::PathBuf>,
     context: Option<u32>,
     steer: Arc<Steering>,
 }
@@ -83,6 +85,8 @@ async fn harness(mode: Mode) -> Harness {
         _store: store,
         media: None,
         mcp: None,
+        web: None,
+        global_dir: None,
         context: None,
         steer: Arc::default(),
     }
@@ -127,7 +131,7 @@ async fn run(
             user_text: message.into(),
             attachments: vec![],
             files: None,
-            global_dir: None,
+            global_dir: h.global_dir.clone(),
             steer: Arc::clone(&h.steer),
             cancel,
             project: h.project.path().to_path_buf(),
@@ -139,6 +143,7 @@ async fn run(
             checkpoints: Arc::clone(&h.checkpoints),
             media: h.media.clone(),
             mcp: h.mcp.clone(),
+            web: h.web.clone(),
         },
         &emit,
     )
@@ -775,4 +780,268 @@ async fn plan_mode_offers_no_mcp_tools() {
     h.server.push(text("A plan."));
     run(&h, "go", CancellationToken::new(), |_| None).await;
     assert!(!h.server.seen()[0].raw_body.contains("mcp__docs"));
+}
+
+/// What the model was sent as the result of the last tool call, in request `i`.
+fn last_message(h: &Harness, i: usize) -> String {
+    let body = &h.server.seen()[i].body;
+    let m = body["messages"].as_array().unwrap().last().unwrap().clone();
+    m["content"].as_str().unwrap_or_default().to_string()
+}
+
+fn tool_names(h: &Harness, i: usize) -> Vec<String> {
+    h.server.seen()[i].body["tools"]
+        .as_array()
+        .map(|t| {
+            t.iter()
+                .map(|t| t["function"]["name"].as_str().unwrap().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn system_text(h: &Harness, i: usize) -> String {
+    h.server.seen()[i].body["messages"][0].to_string()
+}
+
+#[tokio::test]
+async fn a_skill_is_listed_and_loaded_on_demand() {
+    let mut h = harness(Mode::Plan).await;
+    let global = tempfile::tempdir().unwrap();
+    let write = |root: &Path, name: &str, text: &str| {
+        std::fs::create_dir_all(root.join(name)).unwrap();
+        std::fs::write(root.join(name).join("SKILL.md"), text).unwrap();
+    };
+    write(
+        &h.project.path().join(".lampcode/skills"),
+        "deploy",
+        "---\nname: deploy\ndescription: How to ship\n---\nSTEP-ONE build",
+    );
+    write(
+        &global.path().join("skills"),
+        "review",
+        "---\ndescription: How to review\n---\nlook",
+    );
+    h.global_dir = Some(global.path().to_path_buf());
+    h.server.push(tool_call("skill", serde_json::json!({"name": "deploy"})));
+    h.server.push(text("ok"));
+    run(&h, "ship it", CancellationToken::new(), |_| panic!("asks nothing")).await;
+    let system = system_text(&h, 0);
+    assert!(system.contains("- deploy: How to ship") && system.contains("- review: How to review"));
+    assert!(!system.contains("STEP-ONE"), "only names and descriptions up front");
+    let got = last_message(&h, 1);
+    assert!(got.starts_with("<skill>") && got.contains("STEP-ONE build"), "{got}");
+
+    // No skills, no tool.
+    let h = harness(Mode::Ask).await;
+    h.server.push(text("ok"));
+    run(&h, "hi", CancellationToken::new(), |_| None).await;
+    assert!(!tool_names(&h, 0).contains(&"skill".to_string()));
+}
+
+#[tokio::test]
+async fn a_question_waits_for_the_user_even_in_yolo_and_plan() {
+    for (mode, answer, want) in [
+        (
+            Mode::Yolo,
+            ApprovalAnswer::Reply {
+                text: " Blue \n".into(),
+            },
+            "The user answered: Blue",
+        ),
+        (Mode::Plan, ApprovalAnswer::Deny, "The user skipped the question."),
+        (Mode::Ask, ApprovalAnswer::AllowOnce, "The user skipped the question."),
+    ] {
+        let h = harness(mode).await;
+        h.server.push(tool_call(
+            "ask_user",
+            serde_json::json!({"question": "Which colour?", "options": ["Blue", " ", "Red"]}),
+        ));
+        h.server.push(text("ok"));
+        run(&h, "paint", CancellationToken::new(), |k| {
+            let ApprovalKind::Question { question, options } = k else {
+                panic!("{k:?}")
+            };
+            assert_eq!(question, "Which colour?");
+            assert_eq!(options, &["Blue", "Red"]);
+            Some(answer.clone())
+        })
+        .await;
+        let got = last_message(&h, 1);
+        assert!(got.starts_with(want), "{mode:?}: {got}");
+    }
+}
+
+#[tokio::test]
+async fn a_reply_to_an_approval_card_approves_nothing() {
+    let h = harness(Mode::Ask).await;
+    h.server
+        .push(tool_call("shell", serde_json::json!({"command": "echo hi > made.txt"})));
+    h.server.push(text("ok"));
+    run(&h, "go", CancellationToken::new(), |_| {
+        Some(ApprovalAnswer::Reply { text: "yes".into() })
+    })
+    .await;
+    assert!(!h.project.path().join("made.txt").exists());
+    assert!(last_message(&h, 1).contains("denied"));
+}
+
+#[tokio::test]
+async fn a_helper_reads_in_its_own_context_and_returns_only_its_report() {
+    let h = harness(Mode::Auto).await;
+    std::fs::write(h.project.path().join("notes.txt"), "the port is 4711").unwrap();
+    std::fs::write(h.project.path().join(".env"), "SECRET=1").unwrap();
+    h.server
+        .push(tool_call("task", serde_json::json!({"prompt": "Find the port"})));
+    // The helper: tries to write, reads a file, reads a secret file, reports.
+    h.server.push(tool_call(
+        "write_file",
+        serde_json::json!({"path": "x.txt", "content": "x"}),
+    ));
+    h.server
+        .push(tool_call("read_file", serde_json::json!({"path": "notes.txt"})));
+    h.server
+        .push(tool_call("read_file", serde_json::json!({"path": ".env"})));
+    h.server.push(text("It is 4711 (notes.txt:1)."));
+    h.server.push(text("done"));
+    let events = run(&h, "what port?", CancellationToken::new(), |k| {
+        assert!(matches!(k, ApprovalKind::Secret { .. }), "{k:?}");
+        Some(ApprovalAnswer::Deny)
+    })
+    .await;
+
+    let helper = tool_names(&h, 1);
+    for no in ["write_file", "shell", "task", "ask_user", "todo_write"] {
+        assert!(!helper.contains(&no.to_string()), "{no} offered to the helper");
+    }
+    assert!(helper.contains(&"grep".to_string()));
+    let first = h.server.seen()[1].body["messages"].to_string();
+    assert!(
+        first.contains("Find the port") && !first.contains("what port?"),
+        "fresh context"
+    );
+    assert!(last_message(&h, 2).contains("no tool named"));
+    assert!(!h.project.path().join("x.txt").exists());
+    assert!(last_message(&h, 3).contains("the port is 4711"));
+    assert!(last_message(&h, 4).contains("denied"));
+
+    // The main agent sees the report, as untrusted data, and nothing else of the helper's work.
+    let main = h.server.seen()[5].body["messages"].to_string();
+    assert!(main.contains("It is 4711 (notes.txt:1).") && !main.contains("the port is 4711"));
+    assert!(last_message(&h, 5).starts_with("<untrusted_tool_output tool=\"task\""));
+    assert_eq!(h.db.messages(&h.session).await.unwrap().len(), 4);
+    let texts: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            SessionEvent::TextDelta { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["done"], "the helper's text is not streamed into the chat");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SessionEvent::ToolOutput { text, .. } if text.contains("notes.txt")))
+    );
+}
+
+#[tokio::test]
+async fn a_helper_that_never_stops_is_made_to_report() {
+    let mut h = harness(Mode::Auto).await;
+    // A small window: the first read already fills the helper's share.
+    h.context = Some(12_000);
+    std::fs::write(h.project.path().join("big.txt"), "some words\n".repeat(9_000)).unwrap();
+    h.server
+        .push(tool_call("task", serde_json::json!({"prompt": "Read it all"})));
+    h.server
+        .push(tool_call("read_file", serde_json::json!({"path": "big.txt"})));
+    h.server.push(text("Partial report"));
+    h.server.push(text("done"));
+    run(&h, "go", CancellationToken::new(), |_| None).await;
+    assert!(
+        last_message(&h, 2).contains("Write your report now"),
+        "{}",
+        last_message(&h, 2)
+    );
+    let sent = h.server.seen()[2].body.to_string().len();
+    assert!(sent < 12_000 * 4, "the read was cut to fit the window: {sent}");
+    assert!(last_message(&h, 3).contains("Partial report"));
+}
+
+#[tokio::test]
+async fn a_failing_helper_does_not_end_the_turn() {
+    let h = harness(Mode::Auto).await;
+    h.server.push(tool_call("task", serde_json::json!({"prompt": "x"})));
+    h.server.push(Reply::Status {
+        status: 400,
+        headers: vec![],
+        body: r#"{"error":{"message":"bad"}}"#.into(),
+    });
+    h.server.push(text("went on"));
+    let events = run(&h, "go", CancellationToken::new(), |_| None).await;
+    assert!(last_message(&h, 2).contains("The helper stopped"));
+    assert!(matches!(events.last(), Some(SessionEvent::Finished { .. })));
+}
+
+fn web_access() -> lampcode_lib::web::WebAccess {
+    lampcode_lib::web::WebAccess {
+        client: GuardedClient::new(Allowlist::new()),
+        fetch: true,
+        search: None,
+    }
+}
+
+#[tokio::test]
+async fn web_tools_are_off_by_default_and_a_page_is_read_after_approval() {
+    let mut h = harness(Mode::Auto).await;
+    h.server.push(text("ok"));
+    run(&h, "hi", CancellationToken::new(), |_| None).await;
+    let names = tool_names(&h, 0);
+    assert!(!names.iter().any(|n| n.starts_with("web_")), "{names:?}");
+
+    h.web = Some(web_access());
+    let site = MockServer::start().await;
+    let page = |status, headers: Vec<(&'static str, String)>, body: &str| Reply::Status {
+        status,
+        headers,
+        body: body.into(),
+    };
+    site.push(page(302, vec![("location", "/moved".into())], ""));
+    site.push(page(
+        200,
+        vec![("content-type", "text/html".into())],
+        "<title>Doc</title><p>Hello <b>there</b></p>",
+    ));
+    site.push(page(302, vec![("location", "https://elsewhere.example/x".into())], ""));
+    let url = site.base("/doc");
+    for _ in 0..2 {
+        h.server.push(tool_call("web_fetch", serde_json::json!({"url": url})));
+        h.server.push(text("ok"));
+        run(&h, "read it", CancellationToken::new(), |k| {
+            assert!(
+                matches!(k, ApprovalKind::Web { host, .. } if host == "127.0.0.1"),
+                "{k:?}"
+            );
+            Some(ApprovalAnswer::AllowOnce)
+        })
+        .await;
+    }
+    let got = last_message(&h, 2);
+    assert!(
+        got.contains("Title: Doc") && got.contains("Hello there") && got.contains("/moved"),
+        "{got}"
+    );
+    assert!(got.starts_with("<untrusted_tool_output"));
+    let moved = last_message(&h, 4);
+    assert!(
+        moved.contains("redirects to another host: https://elsewhere.example/x"),
+        "{moved}"
+    );
+    assert_eq!(site.seen().len(), 3);
+
+    // Denied: nothing is requested.
+    h.server.push(tool_call("web_fetch", serde_json::json!({"url": url})));
+    h.server.push(text("ok"));
+    run(&h, "again", CancellationToken::new(), |_| Some(ApprovalAnswer::Deny)).await;
+    assert_eq!(site.seen().len(), 3);
 }

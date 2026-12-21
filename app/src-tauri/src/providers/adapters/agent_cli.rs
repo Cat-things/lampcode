@@ -550,6 +550,16 @@ pub fn is_confirmed(confirmed: &BTreeMap<String, Confirmation>, path: &str, vers
         .is_some_and(|c| c.version == version && c.sha256 == id.sha256 && c.size == id.size)
 }
 
+/// CLIs whose binary on PATH has a confirmation. Runs and hashes nothing, so it says "worth
+/// offering", not "allowed to run": [`prepare`] checks that when a chat starts.
+pub fn ready(confirmed: &BTreeMap<String, Confirmation>, dirs: &[PathBuf]) -> Vec<&'static CliSpec> {
+    SPECS
+        .iter()
+        .filter(|s| !s.is_unsupported())
+        .filter(|s| find_on_path(s.binary, dirs).is_some_and(|p| confirmed.contains_key(&p.display().to_string())))
+        .collect()
+}
+
 /// Forget a confirmation. The CLI must be confirmed again before it can run.
 pub fn revoke(confirmed: &mut BTreeMap<String, Confirmation>, path: &str) -> bool {
     confirmed.remove(path).is_some()

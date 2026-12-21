@@ -368,10 +368,18 @@ Notes (2026-12-21):
 - Local servers run in the user's home folder and are shared by all chats. A turn waits up to 10 seconds for its servers, then goes on without the slow ones and says so.
 
 ### Task 7.2: Skills, sub-agents, web tools, external CLI sessions
-- [ ] Skills from `.lampcode/skills/` + global, names/descriptions in prompt, full file loaded on demand.
-- [ ] `task` sub-agent: fresh context, restricted tools, returns summary. `ask_user` card.
-- [ ] `web_fetch` / `web_search` (pluggable, off by default, allowlist-aware).
-- [ ] Route a whole session through an external CLI backend (from 2.9). **Milestone 7 done.**
+- [x] Skills from `.lampcode/skills/` + global, names/descriptions in prompt, full file loaded on demand.
+- [x] `task` sub-agent: fresh context, restricted tools, returns summary. `ask_user` card.
+- [x] `web_fetch` / `web_search` (pluggable, off by default, allowlist-aware).
+- [x] Route a whole session through an external CLI backend (from 2.9). **Milestone 7 done.**
+
+Notes (2026-12-21):
+- Skills use Claude Code's `SKILL.md` format. A loaded skill is an instruction at the level of `AGENTS.md`, not untrusted data; a project skill that links to a file outside the project is ignored.
+- `ask_user` waits in every mode, Yolo included. Its answer approves nothing.
+- `task`: up to 20 model calls with read-only tools, no nested helpers, not saved to the chat. Its calls pass the same permission checks, its cost counts for the chat, and its report reaches the main agent as untrusted data.
+- `web_fetch`: each new host asks in every mode but Yolo, and never joins the allowlist. Local addresses ask each time; a public name that resolves to a private address is refused at connect time. A redirect to another host needs its own approval. No JavaScript, no PDF. HTML is converted in-house (`web/html.rs`), no new dependency.
+- `web_search`: Brave, Tavily or the user's SearXNG. Turning it on is the approval, so queries don't ask. Request and reply shapes come from the official clients (Brave's MCP server 2.2.0, `@tavily/core` 1.1.0) and SearXNG's source; no run against the real services yet.
+- A confirmed CLI is a choice in the model picker and answers the whole chat with its own tools and permissions.
 
 ## Milestone 7.5: Tool Maker
 

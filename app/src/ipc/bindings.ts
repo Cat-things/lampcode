@@ -161,6 +161,17 @@ export const commands = {
 	mcpConnect: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_connect", { id }, options),
 	/**  Set what one tool may do without asking. */
 	mcpToolPolicy: (id: string, tool: string, policy: McpPolicy, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_tool_policy", { id, tool, policy }, options),
+	/**  Search services with a stored key (`brave`, `tavily`). */
+	webSearchKeys: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("web_search_keys", undefined, options),
+	/**  Store the key of a search service, or remove it with `None`. It is never handed back. */
+	webSearchKeySet: (service: string, key: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("web_search_key_set", { service, key }, options),
+	/**  The user's own skills. Those of a project are read when a chat in it runs. */
+	skillsList: (options?: InvokeOptions) => __TAURI_INVOKE<SkillsView_Serialize>("skills_list", undefined, options),
+	/**
+	 *  Agent CLIs the user confirmed that are still installed at that place. Runs nothing; a changed
+	 *  file is caught when a chat starts it.
+	 */
+	agentClisReady: (options?: InvokeOptions) => __TAURI_INVOKE<ReadyCli[]>("agent_clis_ready", undefined, options),
 	attachPick: (options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_pick", undefined, options),
 	/**  Attach the files that were just dropped on the window. */
 	attachDropped: (options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_dropped", undefined, options),
@@ -303,7 +314,9 @@ export type AllowRule =
 /**  Generations with one media model, at its usual price. */
 { kind: "generate"; provider: string; model: string } | 
 /**  One tool of one MCP server. */
-{ kind: "mcp"; server: string; tool: string };
+{ kind: "mcp"; server: string; tool: string } | 
+/**  Pages of one web host. */
+{ kind: "web"; host: string };
 
 export type AllowedHost = {
 	host: string,
@@ -316,7 +329,9 @@ export type AppInfo = {
 	dataDir: string,
 };
 
-export type ApprovalAnswer = { kind: "allowOnce" } | { kind: "alwaysAllow" } | { kind: "deny" } | { kind: "denyWithFeedback"; feedback: string };
+export type ApprovalAnswer = { kind: "allowOnce" } | { kind: "alwaysAllow" } | { kind: "deny" } | { kind: "denyWithFeedback"; feedback: string } | 
+/**  The answer to a question. Approves nothing. */
+{ kind: "reply"; text: string };
 
 export type ApprovalKind = ApprovalKind_Serialize | ApprovalKind_Deserialize;
 
@@ -332,7 +347,11 @@ estimate?: number | null; saveAs?: string | null } |
 /**  A tool of an MCP server. */
 { kind: "mcp"; server: string; tool: string; arguments: string; 
 /**  Where the arguments go, when the server is not on this computer. */
-host?: string | null };
+host?: string | null } | 
+/**  Reading a web page. */
+{ kind: "web"; url: string; host: string } | 
+/**  The agent asks the user something. Answered with `Reply`, or `Deny` to skip it. */
+{ kind: "question"; question: string; options: string[] };
 
 export type ApprovalKind_Serialize = { kind: "command"; command: string; cwd: string } | { kind: "edit"; path: string; diff: FileDiff | null } | 
 /**  Reading files outside the project. */
@@ -346,7 +365,11 @@ estimate: number | null; saveAs: string | null } |
 /**  A tool of an MCP server. */
 { kind: "mcp"; server: string; tool: string; arguments: string; 
 /**  Where the arguments go, when the server is not on this computer. */
-host: string | null };
+host: string | null } | 
+/**  Reading a web page. */
+{ kind: "web"; url: string; host: string } | 
+/**  The agent asks the user something. Answered with `Reply`, or `Deny` to skip it. */
+{ kind: "question"; question: string; options: string[] };
 
 /**  What the approval card shows. Filled in by the loop with the call id and provider name. */
 export type ApprovalReq = ApprovalReq_Serialize | ApprovalReq_Deserialize;
@@ -1149,6 +1172,11 @@ export type RateLimitInfo_Serialize = {
 	resetSecs: number | null,
 };
 
+export type ReadyCli = {
+	id: string,
+	name: string,
+};
+
 export type Recap = Recap_Serialize | Recap_Deserialize;
 
 export type RecapModel = {
@@ -1244,6 +1272,10 @@ export type RestoreReport = {
 export type Role = "user" | "assistant" | 
 /**  Result of a tool call, answering `tool_call_id`. */
 "tool";
+
+export type SearchEngine = { kind: "brave" } | { kind: "tavily" } | 
+/**  The user's own server. */
+{ kind: "searxng"; url: string };
 
 export type SearchHit = {
 	sessionId: string,
@@ -1437,6 +1469,10 @@ export type Settings_Deserialize = {
 	spendCaps?: { [key in string]: SpendCap_Deserialize },
 	/**  MCP servers the user added. Their secrets are in the key store. */
 	mcpServers?: McpServer_Deserialize[],
+	/**  The agent may read web pages (each new host still asks). */
+	webFetch?: boolean,
+	/**  The search service the agent may use; `None` means no web search. */
+	webSearch?: SearchEngine | null,
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -1489,6 +1525,10 @@ export type Settings_Serialize = {
 	spendCaps: { [key in string]: SpendCap_Serialize },
 	/**  MCP servers the user added. Their secrets are in the key store. */
 	mcpServers: McpServer_Serialize[],
+	/**  The agent may read web pages (each new host still asks). */
+	webFetch: boolean,
+	/**  The search service the agent may use; `None` means no web search. */
+	webSearch: SearchEngine | null,
 };
 
 export type ShellChunk = {
@@ -1522,6 +1562,29 @@ export type ShellInfo_Serialize = {
 	/**  None while running or when killed. */
 	exitCode: number | null,
 	killed: boolean,
+};
+
+export type Skill = {
+	name: string,
+	description: string,
+	/**  The skill's folder. */
+	dir: string,
+	/**  Comes from the project folder, not from the user's own skills. */
+	project: boolean,
+};
+
+export type SkillsView = SkillsView_Serialize | SkillsView_Deserialize;
+
+export type SkillsView_Deserialize = {
+	/**  The folder for the user's own skills, whether it exists yet or not. */
+	dir?: string | null,
+	skills: Skill[],
+};
+
+export type SkillsView_Serialize = {
+	/**  The folder for the user's own skills, whether it exists yet or not. */
+	dir: string | null,
+	skills: Skill[],
 };
 
 /**  Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped. */

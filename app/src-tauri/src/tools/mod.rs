@@ -3,11 +3,13 @@
 
 pub mod checkpoint;
 pub mod fs;
+pub mod helpers;
 pub mod mcp;
 pub mod media;
 pub mod search;
 pub mod shell;
 pub mod todo;
+pub mod web;
 
 use crate::providers::ToolSpec;
 use crate::pty::Shells;
@@ -36,6 +38,13 @@ pub enum Effect {
     Generate(Box<media::GenerateEffect>),
     /// Calls a tool of an MCP server.
     Mcp(Box<mcp::McpEffect>),
+    /// Reads a web page.
+    Web(web::WebEffect),
+    /// Asks the user something; the answer is the result.
+    Question {
+        question: String,
+        options: Vec<String>,
+    },
     /// Talks to the session only (background shell output, process list).
     None,
 }
@@ -138,6 +147,8 @@ pub fn builtin() -> Vec<Arc<dyn Tool>> {
         Arc::new(shell::ShellOutput),
         Arc::new(shell::ShellKill),
         Arc::new(todo::TodoWrite),
+        Arc::new(helpers::AskUser),
+        Arc::new(helpers::Task),
     ]
 }
 

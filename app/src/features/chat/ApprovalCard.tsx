@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AllowRule, ApprovalAnswer, ApprovalReq_Serialize as ApprovalReq } from "../../ipc/bindings";
 import { DiffCard } from "./DiffCard";
+import { QuestionCard } from "./QuestionCard";
 
 function alwaysLabel(rule: AllowRule): string {
   switch (rule.kind) {
@@ -12,6 +13,8 @@ function alwaysLabel(rule: AllowRule): string {
       return `Always allow ${rule.model} in this chat`;
     case "mcp":
       return `Always allow ${rule.tool} in this chat`;
+    case "web":
+      return `Always allow ${rule.host} in this chat`;
   }
 }
 
@@ -52,6 +55,14 @@ function Title({ req }: { req: ApprovalReq }) {
           Use <span className="font-mono">{k.tool}</span> from {k.server}?
         </>
       );
+    case "web":
+      return (
+        <>
+          Open a page on <span className="font-mono">{k.host}</span>?
+        </>
+      );
+    case "question":
+      return <>{k.question}</>;
   }
 }
 
@@ -63,6 +74,13 @@ function costText(k: Extract<ApprovalReq["kind"], { kind: "generate" }>): string
 
 /** Approval card: the real command or diff, the folder, and the four answers. */
 export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: ApprovalAnswer) => void }) {
+  if (req.kind.kind === "question") {
+    return <QuestionCard id={req.id} question={req.kind.question} options={req.kind.options} onAnswer={onAnswer} />;
+  }
+  return <PermissionCard req={req} onAnswer={onAnswer} />;
+}
+
+function PermissionCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: ApprovalAnswer) => void }) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const k = req.kind;
   const secret = k.kind === "secret";
@@ -78,7 +96,7 @@ export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a
       </h3>
       {req.danger && (
         <p className="mt-1 text-sm text-danger">
-          {k.kind !== "mcp" && <span className="font-semibold">Danger list: </span>}
+          {k.kind !== "mcp" && k.kind !== "web" && <span className="font-semibold">Danger list: </span>}
           {req.danger}
         </p>
       )}
@@ -143,6 +161,11 @@ export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a
             )}
           </p>
         </>
+      )}
+      {k.kind === "web" && (
+        <pre className="mt-2 max-h-40 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] break-all whitespace-pre-wrap">
+          {k.url}
+        </pre>
       )}
       <p className="mt-1 text-xs text-ink-faint">
         Requested by <span className="font-mono">{req.tool}</span>

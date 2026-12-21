@@ -7,6 +7,7 @@ pub mod pty;
 pub mod security;
 pub mod storage;
 pub mod tools;
+pub mod web;
 
 use providers::catalog::Catalog;
 use providers::hub::Hub;
@@ -62,7 +63,7 @@ pub fn run() {
             let hub = Hub::new(registry, catalog, Allowlist::new());
             hub.register_env_vars(&keys);
             let settings = startup_settings(tauri::async_runtime::block_on(db.settings()), &hub);
-            ipc::allow_mcp(&hub, &settings);
+            ipc::allow_extensions(&hub, &settings);
             hub.set_params(settings.provider_params);
             hub.set_enabled_keyless(settings.remote_optin);
             hub.set_variants(settings.provider_variant);

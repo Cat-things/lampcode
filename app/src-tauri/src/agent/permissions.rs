@@ -40,6 +40,8 @@ pub enum AllowRule {
     Generate { provider: String, model: String },
     /// One tool of one MCP server.
     Mcp { server: String, tool: String },
+    /// Pages of one web host.
+    Web { host: String },
 }
 
 pub struct Rules<'a> {
@@ -89,6 +91,16 @@ pub enum ApprovalKind {
         /// Where the arguments go, when the server is not on this computer.
         host: Option<String>,
     },
+    /// Reading a web page.
+    Web {
+        url: String,
+        host: String,
+    },
+    /// The agent asks the user something. Answered with `Reply`, or `Deny` to skip it.
+    Question {
+        question: String,
+        options: Vec<String>,
+    },
 }
 
 /// What the approval card shows. Filled in by the loop with the call id and provider name.
@@ -120,7 +132,13 @@ pub enum ApprovalAnswer {
     AllowOnce,
     AlwaysAllow,
     Deny,
-    DenyWithFeedback { feedback: String },
+    DenyWithFeedback {
+        feedback: String,
+    },
+    /// The answer to a question. Approves nothing.
+    Reply {
+        text: String,
+    },
 }
 
 /// Shell syntax that chains, pipes, redirects or substitutes: a command with any of it never
@@ -143,7 +161,7 @@ pub fn command_allowed(cmd: &str, allow: &[AllowRule]) -> bool {
                     .strip_prefix(prefix.as_str())
                     .is_some_and(|rest| rest.starts_with(' '))
         }
-        AllowRule::File { .. } | AllowRule::Generate { .. } | AllowRule::Mcp { .. } => false,
+        _ => false,
     })
 }
 
@@ -273,11 +291,44 @@ fn decide_mcp(mode: Mode, m: &crate::tools::mcp::McpEffect, rules: &Rules) -> De
     )
 }
 
+/// A page address can carry data out, so each new host asks in every mode but Yolo. Addresses on
+/// this computer or the local network ask each time: a page there can be a control panel.
+fn decide_web(mode: Mode, w: &crate::tools::web::WebEffect, rules: &Rules) -> Decision {
+    let remembered = || {
+        rules
+            .allow
+            .iter()
+            .any(|r| matches!(r, AllowRule::Web { host } if *host == w.host))
+    };
+    if mode == Mode::Yolo || (!w.local && remembered()) {
+        return Decision::Run;
+    }
+    let kind = ApprovalKind::Web {
+        url: w.url.clone(),
+        host: w.host.clone(),
+    };
+    if w.local {
+        let why = "This address is on your computer or local network";
+        return ask(kind, Some(why.into()), None);
+    }
+    ask(kind, None, Some(AllowRule::Web { host: w.host.clone() }))
+}
+
 pub fn decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision {
     match effect {
         Effect::None => Decision::Run,
         Effect::Generate(g) => decide_generate(mode, g, rules),
         Effect::Mcp(m) => decide_mcp(mode, m, rules),
+        Effect::Web(w) => decide_web(mode, w, rules),
+        // A question is not a permission: it waits for the user in every mode.
+        Effect::Question { question, options } => ask(
+            ApprovalKind::Question {
+                question: question.clone(),
+                options: options.clone(),
+            },
+            None,
+            None,
+        ),
         Effect::Read(paths) => {
             if let Some(p) = paths.iter().find(|p| p.secret.is_some()) {
                 return ask(
@@ -610,6 +661,46 @@ mod tests {
         assert_eq!(short(&decide(Mode::Yolo, &secret, &rules)), D::Deny);
         let fine = generate(vec![path("assets/x.png", true, false)]);
         assert_eq!(short(&decide(Mode::Ask, &fine, &rules)), D::Ask);
+    }
+
+    #[test]
+    fn web_pages_ask_per_host_and_questions_always_wait() {
+        let danger = DangerList::defaults();
+        let allow = [
+            AllowRule::Web {
+                host: "docs.example".into(),
+            },
+            AllowRule::Web {
+                host: "localhost".into(),
+            },
+        ];
+        let page = |host: &str, local| {
+            Effect::Web(crate::tools::web::WebEffect {
+                url: format!("https://{host}/"),
+                host: host.into(),
+                local,
+            })
+        };
+        let question = Effect::Question {
+            question: "Which?".into(),
+            options: vec![],
+        };
+        for mode in [Mode::Ask, Mode::AcceptEdits, Mode::Plan, Mode::Auto, Mode::Yolo] {
+            let run = |e: &Effect| short(&decide(mode, e, &Rules { danger, allow: &allow }));
+            let yolo = mode == Mode::Yolo;
+            assert_eq!(run(&page("docs.example", false)), D::Run, "{mode:?}");
+            assert_eq!(
+                run(&page("evil.docs.example", false)),
+                if yolo { D::Run } else { D::Ask },
+                "{mode:?}"
+            );
+            assert_eq!(
+                run(&page("localhost", true)),
+                if yolo { D::Run } else { D::AskDanger },
+                "{mode:?}"
+            );
+            assert_eq!(run(&question), D::Ask, "{mode:?}");
+        }
     }
 
     #[test]

@@ -43,6 +43,7 @@ use tokio_util::sync::CancellationToken;
 
 mod context;
 mod mcp;
+mod web;
 mod workspace;
 
 pub use context::Drafts;
@@ -207,14 +208,19 @@ fn apply_to_hub(hub: &Hub, keys: &KeyStore, settings: &Settings) {
     hub.set_enabled_keyless(settings.remote_optin.clone());
     hub.set_variants(settings.provider_variant.clone());
     hub.refresh_allowlist(keys, &settings.disabled_providers);
-    allow_mcp(hub, settings);
+    allow_extensions(hub, settings);
 }
 
-/// Put the hosts of the active MCP servers on the allowlist, and only those.
-pub fn allow_mcp(hub: &Hub, settings: &Settings) {
+/// Put the hosts of the active MCP servers and the chosen search service on the allowlist, and
+/// only those.
+pub fn allow_extensions(hub: &Hub, settings: &Settings) {
     hub.client()
         .allowlist()
         .replace_source(crate::mcp::ALLOW_SOURCE, crate::mcp::hosts(&settings.mcp_servers));
+    let search = settings.web_search.as_ref().and_then(|e| e.host());
+    hub.client()
+        .allowlist()
+        .replace_source(crate::web::ALLOW_SOURCE, search);
 }
 
 // ---- keys ----
@@ -1315,6 +1321,7 @@ async fn chat_send(
             for (server, message) in missing {
                 emit(SessionEvent::McpFailed { server, message });
             }
+            let web = web::access(&settings, &hub, &keys);
             let danger = DangerList::new(&settings.danger_disabled, &settings.danger_extra).map_err(ui_err)?;
             let input = AgentInput {
                 db: &db,
@@ -1341,6 +1348,7 @@ async fn chat_send(
                     Arc::clone(&*media),
                 )),
                 mcp: Some((Arc::clone(&*app.state::<Arc<McpManager>>()), launches)),
+                web,
             };
             let _ = run_agent_turn(input, &emit).await;
         }
@@ -1534,6 +1542,7 @@ async fn delete_everything(
     ids.extend(crate::mcp::secret_ids(
         &db.settings().await.map(|s| s.mcp_servers).unwrap_or_default(),
     ));
+    ids.extend(crate::web::search::KEY_IDS.iter().map(|k| k.to_string()));
     let key_result = keys.wipe(&ids);
     db.wipe_all().await.map_err(ui_err)?;
     cps.destroy().map_err(ui_err)?;
@@ -1542,7 +1551,7 @@ async fn delete_everything(
     hub.set_enabled_keyless(Default::default());
     hub.set_variants(Default::default());
     hub.refresh_allowlist(&keys, &[]);
-    allow_mcp(&hub, &Settings::default());
+    allow_extensions(&hub, &Settings::default());
     key_result.map_err(|e| ui_err(format!("The data was deleted, but some keys could not be removed: {e}")))
 }
 
@@ -1617,6 +1626,10 @@ pub fn builder() -> Builder<Wry> {
         mcp::mcp_set_enabled,
         mcp::mcp_connect,
         mcp::mcp_tool_policy,
+        web::web_search_keys,
+        web::web_search_key_set,
+        web::skills_list,
+        web::agent_clis_ready,
         context::attach_pick::<Wry>,
         context::attach_dropped,
         context::attach_image,

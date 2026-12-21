@@ -4,7 +4,7 @@
 use crate::agent::compact::{self, ContextInfo};
 use crate::agent::hop::CeptionKind;
 use crate::agent::instructions;
-use crate::agent::prompt::wrap_untrusted;
+use crate::agent::prompt::{wrap_result, wrap_untrusted};
 use crate::agent::route::{Reply, Route, Step};
 use crate::media::MediaStore;
 use crate::providers::{
@@ -140,7 +140,7 @@ pub(crate) fn history(stored: &[StoredMessage], session_id: &str, files: Option<
         .filter(|m| !(m.role == Role::Assistant && m.content.is_empty() && m.tool_calls.is_empty()))
         .map(|m| {
             let mut content = match (&m.role, &m.tool) {
-                (Role::Tool, Some(t)) => wrap_untrusted(&t.name, t.is_error, &m.content),
+                (Role::Tool, Some(t)) => wrap_result(&t.name, t.is_error, &m.content),
                 (Role::Tool, None) => wrap_untrusted("tool", false, &m.content),
                 _ => m.content.clone(),
             };

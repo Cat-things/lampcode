@@ -10,17 +10,18 @@ use super::permissions::{self, ApprovalAnswer, ApprovalKind, Decision, Mode, Rul
 use super::route::{Reply, Route, Step};
 use super::steer::Steering;
 use super::turn::{SessionEvent, save_user, turn_cost};
-use super::{compact, instructions, prompt};
+use super::{compact, instructions, prompt, skills};
 use crate::media::MediaStore;
-use crate::providers::{ChatRequest, ProviderError, Role, ToolCall, ToolSpec};
+use crate::providers::{ChatMessage, ChatRequest, ProviderError, Role, ToolCall, ToolSpec};
 use crate::pty::Shells;
 use crate::security::danger::DangerList;
 use crate::security::guard::Guard;
 use crate::storage::Db;
 use crate::storage::sessions::{Attachment, StoredMessage, ToolMeta};
 use crate::tools::checkpoint::{Checkpoints, path_key};
+use crate::tools::helpers::{LoadSkill, TASK, TASK_TOOLS, TaskArgs};
 use crate::tools::{self, Effect, Tool, ToolCtx, ToolOutput};
-use futures_util::future::join_all;
+use futures_util::future::{BoxFuture, join_all};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -30,6 +31,10 @@ use tokio_util::sync::CancellationToken;
 
 /// Model calls per user message before the loop stops and hands back to the user.
 pub const MAX_STEPS: usize = 50;
+/// Model calls a helper agent gets, the final report included.
+const TASK_STEPS: usize = 20;
+/// Tokens a helper's context may reach when the model's window is unknown.
+const TASK_TOKENS: u32 = 60_000;
 
 /// Approval cards waiting for an answer, by approval id.
 #[derive(Default)]
@@ -80,6 +85,8 @@ pub struct AgentInput<'a> {
     pub media: Option<Arc<crate::media::MediaSet>>,
     /// The connections to MCP servers, and the servers this turn may use.
     pub mcp: Option<(Arc<crate::mcp::Manager>, Vec<crate::mcp::Launch>)>,
+    /// The web tools the user turned on.
+    pub web: Option<crate::web::WebAccess>,
 }
 
 /// The user message a turn answers: its checkpoint is keyed and labelled by it.
@@ -159,8 +166,16 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
         }
         all_tools.extend(tools::mcp::tools(&servers, input.files.clone()));
     }
+    if let Some(web) = &input.web {
+        all_tools.extend(tools::web::tools(web));
+    }
     let session_id = input.session_id.to_string();
-    let project_notes = instructions::section(&instructions::load(&guard, input.global_dir.as_deref()));
+    let mut project_notes = instructions::section(&instructions::load(&guard, input.global_dir.as_deref()));
+    let found = skills::load(Some(&guard), input.global_dir.as_deref());
+    if !found.is_empty() {
+        project_notes.push_str(&skills::section(&found));
+        all_tools.push(Arc::new(LoadSkill(found)));
+    }
     let mut compact_failed = false;
 
     for _ in 0..MAX_STEPS {
@@ -290,7 +305,14 @@ async fn agent_turn(input: &AgentInput<'_>, emit: Emit<'_>) -> Result<(), String
             on_output: Arc::new(|_| {}),
             session_id: session_id.clone(),
         };
-        let results = run_calls(input, &session_id, &turn, &all_tools, &calls, &ctx, emit).await?;
+        let run = Runner {
+            input,
+            turn: &turn,
+            all: &all_tools,
+            ctx: &ctx,
+            emit,
+        };
+        let results = run.run_calls(&calls).await?;
         for (call, out) in calls.iter().zip(&results) {
             if call.name == "todo_write" && !out.is_error {
                 let args = serde_json::from_str(&call.arguments).unwrap_or_default();
@@ -353,220 +375,362 @@ enum Prepared {
 
 const CANCELLED: &str = "Cancelled by the user before this ran.";
 
-/// Decide and run every call of one step. Returns one output per call, in order.
-async fn run_calls(
-    input: &AgentInput<'_>,
-    session_id: &str,
-    turn: &Turn,
-    all: &[Arc<dyn Tool>],
-    calls: &[ToolCall],
-    ctx: &ToolCtx,
-    emit: Emit<'_>,
-) -> Result<Vec<ToolOutput>, String> {
-    let mut out: Vec<Option<ToolOutput>> = vec![None; calls.len()];
-    // Read-only calls that need no approval, waiting to run together.
-    let mut batch: Vec<(usize, Arc<dyn Tool>, Value)> = Vec::new();
+/// Runs the calls of one step, for the main agent or a helper.
+struct Runner<'a> {
+    input: &'a AgentInput<'a>,
+    turn: &'a Turn,
+    all: &'a [Arc<dyn Tool>],
+    ctx: &'a ToolCtx,
+    emit: Emit<'a>,
+}
 
-    for (i, call) in calls.iter().enumerate() {
-        if input.cancel.is_cancelled() {
-            out[i] = Some(ToolOutput::err(CANCELLED));
-            continue;
-        }
-        match prepare(input, session_id, all, call, ctx, emit).await? {
-            Prepared::Done(o) => out[i] = Some(o),
-            Prepared::Run { tool, args, .. } if tool.read_only() => batch.push((i, tool, args)),
-            Prepared::Run { tool, args, edits } => {
-                flush(&mut batch, &mut out, calls, ctx, emit).await;
-                out[i] = Some(run_edit(input, session_id, turn, &tool, args, &edits, &calls[i], ctx, emit).await);
+impl Runner<'_> {
+    /// Decide and run every call of one step. Returns one output per call, in order.
+    async fn run_calls(&self, calls: &[ToolCall]) -> Result<Vec<ToolOutput>, String> {
+        let mut out: Vec<Option<ToolOutput>> = vec![None; calls.len()];
+        // Read-only calls that need no approval, waiting to run together.
+        let mut batch: Vec<(usize, Arc<dyn Tool>, Value)> = Vec::new();
+
+        for (i, call) in calls.iter().enumerate() {
+            if self.input.cancel.is_cancelled() {
+                out[i] = Some(ToolOutput::err(CANCELLED));
+                continue;
             }
-        }
-    }
-    flush(&mut batch, &mut out, calls, ctx, emit).await;
-    Ok(out
-        .into_iter()
-        .map(|o| o.unwrap_or_else(|| ToolOutput::err(CANCELLED)))
-        .collect())
-}
-
-/// Run a call that may change files: snapshot them first (no snapshot, no change), then record
-/// what the call left behind and tell the UI.
-#[allow(clippy::too_many_arguments)]
-async fn run_edit(
-    input: &AgentInput<'_>,
-    session_id: &str,
-    turn: &Turn,
-    tool: &Arc<dyn Tool>,
-    args: Value,
-    edits: &[PathBuf],
-    call: &ToolCall,
-    ctx: &ToolCtx,
-    emit: Emit<'_>,
-) -> ToolOutput {
-    if edits.is_empty() || ctx.cancel.is_cancelled() {
-        return run_one(tool, args, call, ctx, emit).await;
-    }
-    let root = ctx.guard.root();
-    let checkpoint = match input
-        .checkpoints
-        .snapshot(session_id, &turn.id, &turn.label, root, edits)
-        .await
-    {
-        Ok(id) => id,
-        Err(e) => return ToolOutput::err(format!("Could not save a checkpoint, so nothing was changed: {e}")),
-    };
-    let out = run_one(tool, args, call, ctx, emit).await;
-    // Recorded even when the call failed: it may have changed some files before failing. A
-    // failure here only weakens the "changed since" note on a later restore; the snapshot that
-    // makes undo work is already saved, so the call's result stands.
-    let _ = input.checkpoints.record_after(&checkpoint, root, edits).await;
-    // A generate call lists every name its output could get; only the written ones changed.
-    let generated = call.name.starts_with("generate_");
-    let changed: Vec<String> = edits
-        .iter()
-        .filter(|p| !generated || p.exists())
-        .map(|p| path_key(root, p))
-        .collect();
-    if !changed.is_empty() {
-        emit(SessionEvent::FilesChanged { paths: changed });
-    }
-    out
-}
-
-async fn flush(
-    batch: &mut Vec<(usize, Arc<dyn Tool>, Value)>,
-    out: &mut [Option<ToolOutput>],
-    calls: &[ToolCall],
-    ctx: &ToolCtx,
-    emit: Emit<'_>,
-) {
-    let jobs = std::mem::take(batch);
-    let results = join_all(
-        jobs.iter()
-            .map(|(i, tool, args)| run_one(tool, args.clone(), &calls[*i], ctx, emit)),
-    )
-    .await;
-    for ((i, _, _), r) in jobs.iter().zip(results) {
-        out[*i] = Some(r);
-    }
-}
-
-async fn run_one(tool: &Arc<dyn Tool>, args: Value, call: &ToolCall, ctx: &ToolCtx, emit: Emit<'_>) -> ToolOutput {
-    if ctx.cancel.is_cancelled() {
-        return ToolOutput::err(CANCELLED);
-    }
-    emit(SessionEvent::ToolStarted {
-        call_id: call.id.clone(),
-        name: call.name.clone(),
-    });
-    // Live output for this call only. `emit` is borrowed, so forward through a channel.
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-    let mut call_ctx = ctx.clone();
-    call_ctx.on_output = Arc::new(move |t| {
-        let _ = tx.send(t);
-    });
-    let call_id = call.id.clone();
-    let run = tool.run(args, &call_ctx);
-    tokio::pin!(run);
-    loop {
-        tokio::select! {
-            out = &mut run => {
-                while let Ok(text) = rx.try_recv() {
-                    emit(SessionEvent::ToolOutput { call_id: call_id.clone(), text });
+            match self.prepare(call).await? {
+                Prepared::Done(o) => out[i] = Some(o),
+                Prepared::Run { tool, args, .. } if tool.read_only() => batch.push((i, tool, args)),
+                Prepared::Run { tool, args, edits } => {
+                    self.flush(&mut batch, &mut out, calls).await;
+                    out[i] = Some(self.run_edit(&tool, args, &edits, &calls[i]).await);
                 }
-                return out;
             }
-            Some(text) = rx.recv() => emit(SessionEvent::ToolOutput { call_id: call_id.clone(), text }),
         }
+        self.flush(&mut batch, &mut out, calls).await;
+        Ok(out
+            .into_iter()
+            .map(|o| o.unwrap_or_else(|| ToolOutput::err(CANCELLED)))
+            .collect())
     }
-}
 
-async fn prepare(
-    input: &AgentInput<'_>,
-    session_id: &str,
-    all: &[Arc<dyn Tool>],
-    call: &ToolCall,
-    ctx: &ToolCtx,
-    emit: Emit<'_>,
-) -> Result<Prepared, String> {
-    let Some(tool) = all.iter().find(|t| t.spec().name == call.name).cloned() else {
-        return Ok(Prepared::Done(ToolOutput::err(format!(
-            "There is no tool named `{}`.",
-            call.name
-        ))));
-    };
-    let args: Value = if call.arguments.trim().is_empty() {
-        Value::Object(Default::default())
-    } else {
-        match serde_json::from_str(&call.arguments) {
-            Ok(v) => v,
-            Err(e) => {
-                return Ok(Prepared::Done(ToolOutput::err(format!(
-                    "The arguments are not valid JSON: {e}"
-                ))));
-            }
+    /// Run a call that may change files: snapshot them first (no snapshot, no change), then record
+    /// what the call left behind and tell the UI.
+    async fn run_edit(&self, tool: &Arc<dyn Tool>, args: Value, edits: &[PathBuf], call: &ToolCall) -> ToolOutput {
+        let Self {
+            input, turn, ctx, emit, ..
+        } = self;
+        if edits.is_empty() || ctx.cancel.is_cancelled() {
+            return self.run_one(tool, args, call).await;
         }
-    };
-    let effect = match tool.effect(&args, ctx) {
-        Ok(e) => e,
-        Err(e) => return Ok(Prepared::Done(ToolOutput::err(e))),
-    };
-    let db = input.db;
-    let session = db.session(session_id).await.map_err(store_err)?;
-    let mode = session.map(|s| s.mode).unwrap_or_default();
-    let allow = db.allow_rules(session_id).await.map_err(store_err)?;
-    let edits: Vec<PathBuf> = match &effect {
-        Effect::Edit(checks) => checks.iter().map(|c| c.path.clone()).collect(),
-        Effect::Generate(g) => g.save.iter().map(|c| c.path.clone()).collect(),
-        _ => Vec::new(),
-    };
-    let decision = permissions::decide(
-        mode,
-        &effect,
-        &Rules {
-            danger: &input.danger,
-            allow: &allow,
-        },
-    );
-    let mut req = match decision {
-        Decision::Run => return Ok(Prepared::Run { tool, args, edits }),
-        Decision::Deny(why) => return Ok(Prepared::Done(ToolOutput::err(why))),
-        Decision::Ask(req) => *req,
-    };
-    req.id = uuid::Uuid::new_v4().to_string();
-    req.call_id = call.id.clone();
-    req.tool = call.name.clone();
-    req.provider = input.route.provider_names();
-    // The card shows the real change. An edit that can't apply is reported without asking.
-    let preview = match tool.preview(&args, ctx).await {
-        Ok(d) => d,
-        Err(e) => return Ok(Prepared::Done(ToolOutput::err(e))),
-    };
-    if let ApprovalKind::Edit { diff, .. } = &mut req.kind {
-        *diff = preview;
+        let root = ctx.guard.root();
+        let checkpoint = match input
+            .checkpoints
+            .snapshot(input.session_id, &turn.id, &turn.label, root, edits)
+            .await
+        {
+            Ok(id) => id,
+            Err(e) => return ToolOutput::err(format!("Could not save a checkpoint, so nothing was changed: {e}")),
+        };
+        let out = self.run_one(tool, args, call).await;
+        // Recorded even when the call failed: it may have changed some files before failing. A
+        // failure here only weakens the "changed since" note on a later restore; the snapshot that
+        // makes undo work is already saved, so the call's result stands.
+        let _ = input.checkpoints.record_after(&checkpoint, root, edits).await;
+        // A generate call lists every name its output could get; only the written ones changed.
+        let generated = call.name.starts_with("generate_");
+        let changed: Vec<String> = edits
+            .iter()
+            .filter(|p| !generated || p.exists())
+            .map(|p| path_key(root, p))
+            .collect();
+        if !changed.is_empty() {
+            emit(SessionEvent::FilesChanged { paths: changed });
+        }
+        out
     }
-    let rx = input.approvals.register(&req.id);
-    let id = req.id.clone();
-    let always = req.always.clone();
-    emit(SessionEvent::ApprovalRequested { request: req });
-    let answer = tokio::select! {
-        a = rx => a.ok(),
-        _ = input.cancel.cancelled() => None,
-    };
-    input.approvals.drop_pending(&id);
-    emit(SessionEvent::ApprovalResolved { id });
-    Ok(match answer {
-        None => Prepared::Done(ToolOutput::err(CANCELLED)),
-        Some(ApprovalAnswer::AllowOnce) => Prepared::Run { tool, args, edits },
-        Some(ApprovalAnswer::AlwaysAllow) => {
-            if let Some(rule) = always {
-                db.add_allow_rule(session_id, rule).await.map_err(store_err)?;
-            }
-            Prepared::Run { tool, args, edits }
+
+    async fn flush(
+        &self,
+        batch: &mut Vec<(usize, Arc<dyn Tool>, Value)>,
+        out: &mut [Option<ToolOutput>],
+        calls: &[ToolCall],
+    ) {
+        let jobs = std::mem::take(batch);
+        let results = join_all(
+            jobs.iter()
+                .map(|(i, tool, args)| self.run_one(tool, args.clone(), &calls[*i])),
+        )
+        .await;
+        for ((i, _, _), r) in jobs.iter().zip(results) {
+            out[*i] = Some(r);
         }
-        Some(ApprovalAnswer::Deny) => Prepared::Done(ToolOutput::err("The user denied this.")),
-        Some(ApprovalAnswer::DenyWithFeedback { feedback }) => Prepared::Done(ToolOutput::err(format!(
-            "The user denied this and said: {}",
-            feedback.trim()
-        ))),
-    })
+    }
+
+    async fn run_one(&self, tool: &Arc<dyn Tool>, args: Value, call: &ToolCall) -> ToolOutput {
+        let Self { ctx, emit, .. } = self;
+        if ctx.cancel.is_cancelled() {
+            return ToolOutput::err(CANCELLED);
+        }
+        emit(SessionEvent::ToolStarted {
+            call_id: call.id.clone(),
+            name: call.name.clone(),
+        });
+        if call.name == TASK {
+            return self.task(args, call).await;
+        }
+        // Live output for this call only. `emit` is borrowed, so forward through a channel.
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let mut call_ctx = ToolCtx::clone(ctx);
+        call_ctx.on_output = Arc::new(move |t| {
+            let _ = tx.send(t);
+        });
+        let call_id = call.id.clone();
+        let run = tool.run(args, &call_ctx);
+        tokio::pin!(run);
+        loop {
+            tokio::select! {
+                out = &mut run => {
+                    while let Ok(text) = rx.try_recv() {
+                        emit(SessionEvent::ToolOutput { call_id: call_id.clone(), text });
+                    }
+                    return out;
+                }
+                Some(text) = rx.recv() => emit(SessionEvent::ToolOutput { call_id: call_id.clone(), text }),
+            }
+        }
+    }
+
+    async fn prepare(&self, call: &ToolCall) -> Result<Prepared, String> {
+        let Self {
+            input, all, ctx, emit, ..
+        } = self;
+        let session_id = input.session_id;
+        let Some(tool) = all.iter().find(|t| t.spec().name == call.name).cloned() else {
+            return Ok(Prepared::Done(ToolOutput::err(format!(
+                "There is no tool named `{}`.",
+                call.name
+            ))));
+        };
+        let args: Value = if call.arguments.trim().is_empty() {
+            Value::Object(Default::default())
+        } else {
+            match serde_json::from_str(&call.arguments) {
+                Ok(v) => v,
+                Err(e) => {
+                    return Ok(Prepared::Done(ToolOutput::err(format!(
+                        "The arguments are not valid JSON: {e}"
+                    ))));
+                }
+            }
+        };
+        let effect = match tool.effect(&args, ctx) {
+            Ok(e) => e,
+            Err(e) => return Ok(Prepared::Done(ToolOutput::err(e))),
+        };
+        let db = input.db;
+        let session = db.session(session_id).await.map_err(store_err)?;
+        let mode = session.map(|s| s.mode).unwrap_or_default();
+        let allow = db.allow_rules(session_id).await.map_err(store_err)?;
+        let edits: Vec<PathBuf> = match &effect {
+            Effect::Edit(checks) => checks.iter().map(|c| c.path.clone()).collect(),
+            Effect::Generate(g) => g.save.iter().map(|c| c.path.clone()).collect(),
+            _ => Vec::new(),
+        };
+        let decision = permissions::decide(
+            mode,
+            &effect,
+            &Rules {
+                danger: &input.danger,
+                allow: &allow,
+            },
+        );
+        let mut req = match decision {
+            Decision::Run => return Ok(Prepared::Run { tool, args, edits }),
+            Decision::Deny(why) => return Ok(Prepared::Done(ToolOutput::err(why))),
+            Decision::Ask(req) => *req,
+        };
+        req.id = uuid::Uuid::new_v4().to_string();
+        req.call_id = call.id.clone();
+        req.tool = call.name.clone();
+        req.provider = input.route.provider_names();
+        // The card shows the real change. An edit that can't apply is reported without asking.
+        let preview = match tool.preview(&args, ctx).await {
+            Ok(d) => d,
+            Err(e) => return Ok(Prepared::Done(ToolOutput::err(e))),
+        };
+        if let ApprovalKind::Edit { diff, .. } = &mut req.kind {
+            *diff = preview;
+        }
+        let rx = input.approvals.register(&req.id);
+        let id = req.id.clone();
+        let question = matches!(req.kind, ApprovalKind::Question { .. });
+        let always = req.always.clone();
+        emit(SessionEvent::ApprovalRequested { request: req });
+        let answer = tokio::select! {
+            a = rx => a.ok(),
+            _ = input.cancel.cancelled() => None,
+        };
+        input.approvals.drop_pending(&id);
+        emit(SessionEvent::ApprovalResolved { id });
+        Ok(match answer {
+            None => Prepared::Done(ToolOutput::err(CANCELLED)),
+            Some(ApprovalAnswer::Reply { text }) if question && !text.trim().is_empty() => {
+                Prepared::Done(ToolOutput::ok(format!("The user answered: {}", text.trim())))
+            }
+            Some(_) if question => Prepared::Done(ToolOutput::ok(
+                "The user skipped the question. Go on with your best judgement and say what you assumed.",
+            )),
+            // An answer to a question approves nothing.
+            Some(ApprovalAnswer::Reply { .. }) => Prepared::Done(ToolOutput::err("The user denied this.")),
+            Some(ApprovalAnswer::AllowOnce) => Prepared::Run { tool, args, edits },
+            Some(ApprovalAnswer::AlwaysAllow) => {
+                if let Some(rule) = always {
+                    db.add_allow_rule(session_id, rule).await.map_err(store_err)?;
+                }
+                Prepared::Run { tool, args, edits }
+            }
+            Some(ApprovalAnswer::Deny) => Prepared::Done(ToolOutput::err("The user denied this.")),
+            Some(ApprovalAnswer::DenyWithFeedback { feedback }) => Prepared::Done(ToolOutput::err(format!(
+                "The user denied this and said: {}",
+                feedback.trim()
+            ))),
+        })
+    }
+
+    /// The `task` tool. Boxed, because a helper runs its own calls through this type again.
+    fn task<'b>(&'b self, args: Value, call: &'b ToolCall) -> BoxFuture<'b, ToolOutput> {
+        Box::pin(async move {
+            match tools::parse::<TaskArgs>(&args) {
+                Ok(a) => self.help(a.prompt, call).await.unwrap_or_else(ToolOutput::err),
+                Err(e) => ToolOutput::err(e),
+            }
+        })
+    }
+
+    /// A helper agent: its own short conversation, kept in memory only, with tools that look.
+    /// Its calls go through the same permission checks as the main agent's.
+    async fn help(&self, question: String, call: &ToolCall) -> Result<ToolOutput, String> {
+        let input = self.input;
+        let tools: Vec<Arc<dyn Tool>> = self
+            .all
+            .iter()
+            .filter(|t| TASK_TOOLS.contains(&t.spec().name.as_str()))
+            .cloned()
+            .collect();
+        let offered: Vec<ToolSpec> = tools.iter().map(|t| t.spec()).collect();
+        let system = prompt::task_prompt(self.ctx.guard.root());
+        let overhead = compact::overhead(&system, &offered);
+        // The chat sees approvals and model switches, plus one line per tool as live output.
+        let quiet = |ev: SessionEvent| match ev {
+            SessionEvent::ApprovalRequested { .. }
+            | SessionEvent::ApprovalResolved { .. }
+            | SessionEvent::RateLimit { .. }
+            | SessionEvent::ModelSwitched { .. } => (self.emit)(ev),
+            _ => {}
+        };
+        let mut messages = vec![ChatMessage::user(question)];
+        let mut last_text = String::new();
+        for step_no in 1..=TASK_STEPS {
+            let size = |m: &ChatMessage| {
+                let calls: u32 = m.tool_calls.iter().map(|c| compact::tokens(&c.arguments)).sum();
+                compact::tokens(&m.content) + calls + 4
+            };
+            let used = overhead + messages.iter().map(size).sum::<u32>();
+            let room = input.route.limit().map_or(TASK_TOKENS, |l| l / 5 * 3);
+            let last = step_no == TASK_STEPS || used > room;
+            if last && step_no > 1 {
+                messages.push(ChatMessage::user(
+                    "Stop here: there is no room for more searching. Write your report now from what you have, without \
+calling any tool.",
+                ));
+            }
+            let request = |step: &Step| ChatRequest {
+                model: step.model.model_id.clone(),
+                system: Some(system.clone()),
+                messages: messages.clone(),
+                max_tokens: None,
+                temperature: None,
+                tools: offered.clone(),
+            };
+            let Reply {
+                step,
+                partial: p,
+                outcome,
+                ..
+            } = input
+                .route
+                .reply(input.db, input.session_id, used, &input.cancel, request, &quiet)
+                .await
+                .map_err(store_err)?;
+            if let Some(u) = &p.usage {
+                let (m, cost) = (&step.model, turn_cost(u, step.prices));
+                input
+                    .db
+                    .record_spend(&m.provider_id, &m.model_id, Some(input.session_id), u, cost)
+                    .await
+                    .map_err(store_err)?;
+            }
+            if let Err(e) = outcome {
+                return Err(format!("The helper stopped: {}", step.error_text(&e)));
+            }
+            let mut calls: Vec<ToolCall> = p.calls.into_values().collect();
+            for (i, c) in calls.iter_mut().enumerate() {
+                if c.id.is_empty() {
+                    c.id = format!("task_{step_no}_{i}");
+                }
+            }
+            if !p.text.trim().is_empty() {
+                last_text = p.text.trim().to_string();
+            }
+            if calls.is_empty() || last {
+                if last_text.is_empty() {
+                    return Err("The helper finished without a report.".into());
+                }
+                return Ok(ToolOutput::ok(tools::truncate_middle(
+                    &last_text,
+                    tools::MAX_OUTPUT_CHARS,
+                )));
+            }
+            for c in &calls {
+                let what: String = c.arguments.chars().take(120).collect();
+                (self.emit)(SessionEvent::ToolOutput {
+                    call_id: call.id.clone(),
+                    text: format!("{} {what}\n", c.name),
+                });
+            }
+            let run = Runner {
+                input,
+                turn: self.turn,
+                all: &tools,
+                ctx: self.ctx,
+                emit: &quiet,
+            };
+            let results = run.run_calls(&calls).await?;
+            if input.cancel.is_cancelled() {
+                return Err(CANCELLED.into());
+            }
+            messages.push(ChatMessage {
+                role: Role::Assistant,
+                content: p.text,
+                reasoning: (!p.reasoning.is_empty()).then_some(p.reasoning),
+                tool_calls: calls.clone(),
+                tool_call_id: None,
+                images: vec![],
+            });
+            // Results share the space that is left, so the report still fits after them.
+            let free = (room / 3 * 4).saturating_sub(used) as usize * 4;
+            let each = (free / calls.len()).max(1_000);
+            for (c, out) in calls.iter().zip(results) {
+                let content = tools::truncate_middle(&out.content, each);
+                messages.push(ChatMessage {
+                    role: Role::Tool,
+                    content: prompt::wrap_result(&c.name, out.is_error, &content),
+                    reasoning: None,
+                    tool_calls: vec![],
+                    tool_call_id: Some(c.id.clone()),
+                    images: vec![],
+                });
+            }
+        }
+        Err("The helper ran out of steps.".into())
+    }
 }

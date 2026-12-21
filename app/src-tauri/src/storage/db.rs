@@ -268,6 +268,9 @@ impl Db {
                 // Rules the agent compiles on every turn must compile now, not fail a chat later.
                 crate::security::danger::DangerList::new(&next.danger_disabled, &next.danger_extra)?;
                 crate::security::guard::validate_patterns(&next.deny_patterns)?;
+                if let Some(engine) = &next.web_search {
+                    engine.validate()?;
+                }
                 *s = next;
                 Ok(s.clone())
             },
