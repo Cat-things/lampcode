@@ -15,6 +15,7 @@ import { enqueue, hold, takeNext, useQueue } from "./queue";
 import { INIT_PROMPT, allCommands, expandCustom, makeToolPrompt, parseSlash } from "./slash";
 import { useChat } from "./useChat";
 import { costText } from "./costText";
+import { ErrorBoundary } from "../../lib/ErrorBoundary";
 import { errorText } from "../../lib/format";
 import { chainRef, isChain } from "../models/chains";
 import { SHORTCUTS } from "../palette/CommandPalette";
@@ -520,9 +521,11 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
           className="w-1 shrink-0 cursor-col-resize bg-line hover:bg-beam/60 focus-visible:bg-beam"
         />
         <div className="min-h-0 shrink-0" style={{ width: panelW }}>
+          <ErrorBoundary what="The workspace">
           <Suspense fallback={<div className="h-full bg-surface-1" />}>
             <Panel sessionId={session?.id ?? null} tick={workspaceTick} busy={busy} onClose={() => togglePanel(false)} />
           </Suspense>
+          </ErrorBoundary>
         </div>
       </>
     )}

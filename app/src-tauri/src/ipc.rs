@@ -15,7 +15,7 @@ use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
 use crate::providers::chain::{self, Chain, ChainContext};
 use crate::providers::detect::DetectState;
 use crate::providers::health::{self, HealthResult};
-use crate::providers::hub::{Hub, KeyState, ProviderView};
+use crate::providers::hub::{Hub, ProviderView};
 use crate::providers::packs::{self, ImportPreview};
 use crate::providers::preset::{FreeTier, Preset};
 use crate::providers::quirks::ImageSupport;
@@ -23,7 +23,7 @@ use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, 
 use crate::providers::{ProviderError, RateLimitInfo, adapters};
 use crate::pty::Shells;
 use crate::security::danger::{self, DangerList, DangerRule};
-use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
+use crate::security::keys::{self, KeyFile, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
 use crate::security::vault::{UsedSecrets, VaultAccess};
 use crate::storage::db::set_remote_optin;
@@ -46,6 +46,7 @@ use tokio_util::sync::CancellationToken;
 mod context;
 mod mcp;
 mod tools;
+mod update;
 mod vault;
 mod web;
 mod workspace;
@@ -283,7 +284,11 @@ async fn age_unlock(
     keys.age().unlock(SecretString::from(passphrase));
     if keys.age().exists() {
         // Fail fast on a wrong passphrase instead of on the next key lookup.
-        keys.age().get("__probe__").map_err(ui_err)?;
+        if let Err(e) = keys.age().get("__probe__") {
+            // A wrong passphrase must not count as entered.
+            keys.age().lock();
+            return Err(ui_err(e));
+        }
     }
     refresh_allowlist(&hub, &keys, &db).await?;
     Ok(())
@@ -398,7 +403,7 @@ pub struct ProvidersState {
     pub providers: Vec<ProviderView>,
     /// Problems with user provider packs.
     pub warnings: Vec<String>,
-    pub age_locked: bool,
+    pub key_file: KeyFile,
 }
 
 #[tauri::command]
@@ -417,11 +422,10 @@ async fn providers_list(
         .await
         .map_err(ui_err)?;
     let providers = hub.views(&keys, &disabled);
-    let age_locked = providers.iter().any(|p| matches!(p.key, KeyState::Locked));
     Ok(ProvidersState {
         providers,
         warnings: hub.warnings(),
-        age_locked,
+        key_file: keys.key_file(),
     })
 }
 
@@ -1657,6 +1661,8 @@ pub fn builder() -> Builder<Wry> {
         tools::custom_tool_export,
         tools::custom_tool_import,
         tools::custom_tools_export_mcp,
+        update::update_check,
+        update::update_install,
         vault::vault_list,
         vault::vault_save,
         vault::vault_delete,

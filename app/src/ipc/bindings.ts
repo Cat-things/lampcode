@@ -185,6 +185,10 @@ export const commands = {
 	customToolImport: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<ToolRef | null>("custom_tool_import", { root }, options),
 	/**  Write an MCP server with these tools into a new folder, and return its path. */
 	customToolsExportMcp: (tools: ToolRef[], options?: InvokeOptions) => __TAURI_INVOKE<string | null>("custom_tools_export_mcp", { tools }, options),
+	/**  The newer version, or nothing when this is the latest or update checks are off. */
+	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateInfo | null>("update_check", undefined, options),
+	/**  Download, verify and install, then start the new version. */
+	updateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("update_install", undefined, options),
 	/**  Names, scopes and hints. Never values. */
 	vaultList: (options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry[]>("vault_list", undefined, options),
 	/**  Add an entry (`value` needed) or change one (`None` keeps the value). */
@@ -818,6 +822,15 @@ export type ImportPreview = {
 	rejected: string[],
 };
 
+/**  What the encrypted key file needs from the user before keys can be read or saved. */
+export type KeyFile = 
+/**  Nothing: there is a keychain, or the passphrase was entered. */
+"ready" | 
+/**  The file exists and its passphrase wasn't entered yet. */
+"locked" | 
+/**  There is no keychain and no file yet, so the user has to choose a passphrase. */
+"new";
+
 export type KeyPreview = {
 	source: KeySource,
 	masked: string,
@@ -1284,14 +1297,14 @@ export type ProvidersState_Deserialize = {
 	providers: ProviderView_Deserialize[],
 	/**  Problems with user provider packs. */
 	warnings: string[],
-	ageLocked: boolean,
+	keyFile: KeyFile,
 };
 
 export type ProvidersState_Serialize = {
 	providers: ProviderView_Serialize[],
 	/**  Problems with user provider packs. */
 	warnings: string[],
-	ageLocked: boolean,
+	keyFile: KeyFile,
 };
 
 export type RateLimitInfo = RateLimitInfo_Serialize | RateLimitInfo_Deserialize;
@@ -1932,6 +1945,14 @@ export type ToolVersion = {
 
 /**  Answer to the one-time first-launch question about update checks. */
 export type UpdateCheck = "notAsked" | "enabled" | "disabled";
+
+export type UpdateInfo = {
+	version: string,
+	/**  The release page. */
+	url: string,
+	/**  This copy can replace itself. Packages from a package manager and the portable zip can't. */
+	canInstall: boolean,
+};
 
 export type Usage = Usage_Serialize | Usage_Deserialize;
 

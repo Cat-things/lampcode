@@ -308,7 +308,7 @@ fn scrubbed_env_allow(
 ) -> Vec<(String, String)> {
     let scrub: Vec<String> = scrub.iter().map(|s| s.to_ascii_uppercase()).collect();
     let allow: Vec<String> = allow.iter().map(|s| s.to_ascii_uppercase()).collect();
-    parent
+    let env = parent
         .into_iter()
         .filter(|(k, _)| {
             let up = k.to_ascii_uppercase();
@@ -322,6 +322,32 @@ fn scrubbed_env_allow(
                 Some(prefix) => up.starts_with(prefix),
                 None => *s == up,
             })
+        })
+        .collect();
+    without_appimage(env)
+}
+
+/// An AppImage starts with library and data paths that point into its own mount. Other programs
+/// would load LampCode's libraries through them, so children get the values without those entries.
+fn without_appimage(env: Vec<(String, String)>) -> Vec<(String, String)> {
+    let Some(mount) = env.iter().find(|(k, _)| k == "APPDIR").map(|(_, v)| v.clone()) else {
+        return env;
+    };
+    // Not a mount: leave everything as it is rather than match every path.
+    if !Path::new(&mount).is_absolute() || Path::new(&mount).parent().is_none() {
+        return env;
+    }
+    env.into_iter()
+        .filter(|(k, _)| !matches!(k.as_str(), "APPDIR" | "APPIMAGE" | "ARGV0" | "OWD"))
+        .filter_map(|(k, v)| {
+            if !v.split(':').any(|p| Path::new(p).starts_with(&mount)) {
+                return Some((k, v));
+            }
+            let kept: Vec<&str> = v
+                .split(':')
+                .filter(|p| !p.is_empty() && !Path::new(p).starts_with(&mount))
+                .collect();
+            (!kept.is_empty()).then(|| (k, kept.join(":")))
         })
         .collect()
 }
@@ -1160,6 +1186,36 @@ impl Provider for AgentCli {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn children_do_not_get_the_appimage_paths() {
+        let env = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        let got = scrubbed_env(
+            env(&[
+                ("APPDIR", "/tmp/.mount_LampAb"),
+                ("APPIMAGE", "/home/u/LampCode.AppImage"),
+                ("LD_LIBRARY_PATH", "/tmp/.mount_LampAb/usr/lib:"),
+                ("PATH", "/tmp/.mount_LampAb/usr/bin:/usr/bin:/bin"),
+                ("XDG_DATA_DIRS", "/tmp/.mount_LampAb/usr/share:/usr/share"),
+                ("GTK_PATH", "/tmp/.mount_LampAb/usr/lib/gtk-3.0"),
+                ("NOTE", "/tmp/.mount_LampAbc:x"),
+                ("EMPTY", ""),
+            ]),
+            &HashSet::new(),
+        );
+        let want = [
+            ("PATH", "/usr/bin:/bin"),
+            ("XDG_DATA_DIRS", "/usr/share"),
+            ("NOTE", "/tmp/.mount_LampAbc:x"),
+            ("EMPTY", ""),
+        ];
+        assert_eq!(got, env(&want));
+        // Installed from a package: nothing changes.
+        let plain = env(&[("LD_LIBRARY_PATH", "/opt/lib:"), ("ARGV0", "x")]);
+        assert_eq!(scrubbed_env(plain.clone(), &HashSet::new()), plain);
+    }
     use crate::providers::ChatMessage;
 
     #[test]

@@ -59,7 +59,7 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
     if (cmd === "settings_reset_notice") return false;
     if (cmd === "app_info") return { name: "LampCode", version: "0.1.0", dataDir: "/tmp/lc" };
     if (cmd === "keychain_self_test") return { ok: true, message: "ok" };
-    if (cmd === "providers_list") return { providers: [], warnings: [], ageLocked: false };
+    if (cmd === "providers_list") return { providers: [], warnings: [], keyFile: "ready" };
     if (cmd === "sessions_list" || cmd === "projects_list" || cmd === "sessions_search") return [];
     if (cmd === "detect_list" || cmd === "detect_rescan") return { scanning: false, servers: [] };
     if (cmd === "ratelimits") return {};
@@ -81,6 +81,7 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
     if (cmd === "custom_commands" || cmd === "tools_list") return [];
     if (cmd === "mcp_list" || cmd === "vault_list" || cmd === "vault_log" || cmd === "web_search_keys" || cmd === "agent_clis_ready") return [];
     if (cmd === "custom_tools") return { tools: [], projects: [], sandbox: { on: true, note: "Scripts run in a sandbox." } };
+    if (cmd === "update_check") return null;
     if (cmd === "custom_tools_waiting") return 0;
     if (cmd === "skills_list") return { dir: "/home/u/.lampcode/skills", skills: [] };
     if (cmd === "chat_steer") return false;

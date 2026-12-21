@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Theme } from "../../ipc/bindings";
+import { CheckNow } from "../onboarding/UpdateNotice";
 import { useSettings } from "../../settings/SettingsProvider";
 import { openRecap, recapYearFor } from "../recap/recap";
 import { About } from "./About";
@@ -78,6 +79,7 @@ export function SettingsPage() {
             />
           </button>
         </div>
+        {updatesOn && <CheckNow />}
       </Section>
       <Section title="Year in review">
         <div className="flex items-center justify-between gap-4">

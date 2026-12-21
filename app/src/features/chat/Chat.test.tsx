@@ -41,7 +41,7 @@ function setup(script: (emit: (e: SessionEvent) => void) => void) {
   const sent: { text: string; sessionId: string }[] = [];
   const created: unknown[] = [];
   mockSettings({ lastModel: { providerId: "groq", modelId: "llama" } }, (cmd, args) => {
-    if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], ageLocked: false };
+    if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], keyFile: "ready" };
     if (cmd === "session_create") {
       created.push(args);
       return { id: "s1", projectId: null, title: "", updatedAt: 1, model: args.model };
@@ -156,7 +156,7 @@ function project(extra: (cmd: string, args: Record<string, unknown>) => unknown 
     calls.push({ cmd, args });
     const custom = extra(cmd, args);
     if (custom !== undefined) return custom;
-    if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], ageLocked: false };
+    if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], keyFile: "ready" };
     if (cmd === "projects_list") return [{ id: "p1", path: "/code/app", name: "app" }];
     if (cmd === "sessions_list") return [{ id: "s1", projectId: "p1", title: "T", updatedAt: 1, model, mode: "ask" }];
     if (cmd === "session_messages") return [msg("user", "old"), msg("assistant", "older answer")];

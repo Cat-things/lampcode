@@ -7,6 +7,7 @@ pub mod pty;
 pub mod security;
 pub mod storage;
 pub mod tools;
+pub mod update;
 pub mod web;
 
 use providers::catalog::Catalog;
@@ -37,8 +38,21 @@ fn startup_settings(read: Result<storage::Settings, storage::StorageError>, hub:
     }
 }
 
+/// Warnings go to stderr, through `redact()`. `RUST_LOG` changes the level. Nothing is written to
+/// a file.
+fn log_to_stderr() {
+    use tracing_subscriber::EnvFilter;
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(false)
+        .with_writer(security::redact::RedactingMakeWriter(std::io::stderr))
+        .try_init();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    log_to_stderr();
     let builder = ipc::builder();
     // Read LAMPCODE_HOP once at startup: a LampCode started by an agent backend knows its depth.
     agent::hop::process();

@@ -65,7 +65,7 @@ describe("App shell", () => {
 
   it("provider rail context menu disables a provider", async () => {
     const saved = mockSettings({}, (cmd) => {
-      if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], ageLocked: false };
+      if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], keyFile: "ready" };
       return undefined;
     });
     render(<App />);
@@ -79,7 +79,7 @@ describe("App shell", () => {
 
   it("Alt+Down moves a provider in the rail and saves the order", async () => {
     const saved = mockSettings({}, (cmd) => {
-      if (cmd === "providers_list") return { providers: [provider("alpha"), provider("beta")], warnings: [], ageLocked: false };
+      if (cmd === "providers_list") return { providers: [provider("alpha"), provider("beta")], warnings: [], keyFile: "ready" };
       return undefined;
     });
     render(<App />);

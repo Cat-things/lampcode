@@ -70,7 +70,7 @@ function setup(turn: (emit: (e: SessionEvent) => void) => void, onAnswer: (answe
   let emit: (e: SessionEvent) => void = () => {};
   let done: () => void = () => {};
   mockSettings({ lastModel: model }, (cmd, args) => {
-    if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], ageLocked: false };
+    if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], keyFile: "ready" };
     if (cmd === "projects_list") return [{ id: "p1", path: "/code/app", name: "app" }];
     if (cmd === "sessions_list") return [];
     if (cmd === "session_create") return { id: "s1", projectId: "p1", title: "", updatedAt: 1, model: args.model, mode: "ask" };
@@ -220,7 +220,7 @@ describe("Generated media", () => {
     const answers: unknown[] = [];
     let emit: (e: SessionEvent) => void = () => {};
     mockSettings({ lastModel: model }, (cmd, args) => {
-      if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], ageLocked: false };
+      if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], keyFile: "ready" };
       if (cmd === "projects_list") return [{ id: "p1", path: "/code/app", name: "app" }];
       if (cmd === "sessions_list") return [];
       if (cmd === "session_create") return { id: "s1", projectId: "p1", title: "", updatedAt: 1, model: args.model, mode: "ask" };

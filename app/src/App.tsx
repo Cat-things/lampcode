@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Chat } from "./features/chat/Chat";
 import { UpdatePrompt } from "./features/onboarding/UpdatePrompt";
+import { UpdateNotice } from "./features/onboarding/UpdateNotice";
 import { RecapLauncher } from "./features/recap/RecapLauncher";
 import { CommandPalette } from "./features/palette/CommandPalette";
 import { ExtensionsPage } from "./features/extensions/ExtensionsPage";
@@ -11,6 +12,7 @@ import { SettingsPage } from "./features/settings/SettingsPage";
 import { ToolsPage } from "./features/tools/ToolsPage";
 import { VaultPage } from "./features/vault/VaultPage";
 import { IconChat, IconGear, IconKey, IconPlug, IconPuzzle, IconStack, IconTool } from "./lib/icons";
+import { ErrorBoundary } from "./lib/ErrorBoundary";
 import { SettingsProvider, useSettings } from "./settings/SettingsProvider";
 import { AppDataProvider, useAppData, type View } from "./state/AppData";
 
@@ -70,7 +72,10 @@ function Shell() {
         ))}
       </nav>
       {view.kind === "chat" && <Sidebar />}
-      <main className="min-w-0 flex-1 overflow-hidden">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <UpdateNotice />
+        <div className="min-h-0 flex-1 overflow-hidden">
+        <ErrorBoundary key={view.kind} what="This page">
         {view.kind === "chat" && <Chat sessionId={view.sessionId} projectId={view.projectId} />}
         {view.kind === "sessions" && <SessionsPage />}
         {view.kind === "providers" && <ProvidersPage initial={view.providerId} />}
@@ -94,6 +99,8 @@ function Shell() {
             <SettingsPage />
           </div>
         )}
+        </ErrorBoundary>
+        </div>
       </main>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </div>

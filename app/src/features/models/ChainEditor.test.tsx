@@ -18,7 +18,7 @@ const lists: Record<string, ReturnType<typeof model>[]> = { groq: [model("groq",
 
 function setup() {
   const saved = mockSettings({}, (cmd, args) => {
-    if (cmd === "providers_list") return { providers: [provider("groq"), provider("ollama")], warnings: [], ageLocked: false };
+    if (cmd === "providers_list") return { providers: [provider("groq"), provider("ollama")], warnings: [], keyFile: "ready" };
     if (cmd === "models_list" || cmd === "models_refresh") return lists[args.providerId as string] ?? [];
     return undefined;
   });

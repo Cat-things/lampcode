@@ -59,6 +59,7 @@ jsonschema = { version = "0.67.0", default-features = false }
 zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 tempfile = "3.27"
+minisign-verify = "0.3.2"
 
 
 # Keep debug builds small: line tables still give usable backtraces,
@@ -68,6 +69,16 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# The encrypted key file is slow on purpose. Unoptimized it takes many seconds per read.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

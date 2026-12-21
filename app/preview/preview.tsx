@@ -73,7 +73,7 @@ mockIPC((cmd, args) => {
       settings = applyRemoteOptin(settings, a.providerId as string, (a.host as string | null) ?? null);
       return settings;
     case "providers_list":
-      return { providers, warnings: [], ageLocked: false };
+      return { providers, warnings: [], keyFile: "ready" };
     case "models_list":
     case "models_refresh":
       return models[a.providerId as string] ?? [];

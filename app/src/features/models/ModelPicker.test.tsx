@@ -25,7 +25,7 @@ function setup(
   } as Record<string, ReturnType<typeof model>[]>;
   const listCalls: string[] = [];
   const saved = mockSettings({}, (cmd, args) => {
-    if (cmd === "providers_list") return { providers, warnings: [], ageLocked: false };
+    if (cmd === "providers_list") return { providers, warnings: [], keyFile: "ready" };
     if (cmd === "agent_clis_ready") return clis;
     if (cmd === "models_list") {
       listCalls.push(args.providerId as string);
