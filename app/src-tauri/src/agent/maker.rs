@@ -31,8 +31,8 @@ impl Runner<'_> {
         self.ctx.guard.root().display().to_string()
     }
 
-    /// Show a card and wait. `Err` holds the result for the model when the answer isn't yes.
-    async fn confirm(&self, call: &ToolCall, kind: ApprovalKind) -> Result<(), ToolOutput> {
+    /// Show a card and wait. `Err` tells the model why when the answer isn't yes.
+    async fn confirm(&self, call: &ToolCall, kind: ApprovalKind) -> Result<(), String> {
         let req = ApprovalReq {
             id: String::new(),
             call_id: String::new(),
@@ -43,13 +43,12 @@ impl Runner<'_> {
             provider: String::new(),
         };
         match self.ask(req, call).await {
-            None => Err(ToolOutput::err(CANCELLED)),
+            None => Err(CANCELLED.into()),
             Some(ApprovalAnswer::AllowOnce) => Ok(()),
-            Some(ApprovalAnswer::DenyWithFeedback { feedback }) => Err(ToolOutput::err(format!(
-                "The user denied this and said: {}",
-                feedback.trim()
-            ))),
-            Some(_) => Err(ToolOutput::err("The user denied this.")),
+            Some(ApprovalAnswer::DenyWithFeedback { feedback }) => {
+                Err(format!("The user denied this and said: {}", feedback.trim()))
+            }
+            Some(_) => Err("The user denied this.".into()),
         }
     }
 
@@ -65,21 +64,16 @@ impl Runner<'_> {
                 maker::DELETE => self.delete_custom(m, &args, call).await,
                 _ => self.make(m, &args, call).await,
             };
-            r.unwrap_or_else(|e| e)
+            r.unwrap_or_else(ToolOutput::err)
         })
     }
 
-    async fn make(&self, m: &Arc<Maker>, args: &Value, call: &ToolCall) -> Result<ToolOutput, ToolOutput> {
+    async fn make(&self, m: &Arc<Maker>, args: &Value, call: &ToolCall) -> Result<ToolOutput, String> {
         let global = self.input.global_dir.as_deref();
-        let draft = maker::draft(&m.store, &call.name, args, &self.root(), global)
-            .await
-            .map_err(ToolOutput::err)?;
+        let draft = maker::draft(&m.store, &call.name, args, &self.root(), global).await?;
         for s in &draft.def.steps {
             if s.tool == draft.at.name || !self.all.iter().any(|t| t.spec().name == s.tool) {
-                return Err(ToolOutput::err(format!(
-                    "The macro uses {}, which isn't a tool it can call.",
-                    s.tool
-                )));
+                return Err(format!("The macro uses {}, which isn't a tool it can call.", s.tool));
             }
         }
         let sandbox = m.sandbox().await;
@@ -99,16 +93,13 @@ impl Runner<'_> {
         let passed = results.iter().all(|r| r.ok);
         // A tool that waits for a secret can't pass yet. The user decides, seeing the results.
         if !passed && !missing {
-            return Err(ToolOutput::err(format!(
+            return Err(format!(
                 "The tests failed, so the tool was not added. Fix it and try again.\n{}",
                 report(&results)
-            )));
+            ));
         }
         self.confirm(call, ApprovalKind::ToolSave { sheet, results }).await?;
-        m.store
-            .save(&draft.at, global, &draft.def)
-            .await
-            .map_err(ToolOutput::err)?;
+        m.store.save(&draft.at, global, &draft.def).await?;
         let next = if missing {
             " It needs variables that aren't set yet: tell the user to connect them to vault entries on the Tools page."
         } else {
@@ -134,10 +125,8 @@ impl Runner<'_> {
         vault.take(entries)
     }
 
-    async fn run_tests(&self, m: &Arc<Maker>, d: &Draft, call: &ToolCall) -> Result<Vec<TestResult>, ToolOutput> {
-        self.try_out(m, &d.def, &d.env, &d.def.tests, call)
-            .await
-            .map_err(ToolOutput::err)
+    async fn run_tests(&self, m: &Arc<Maker>, d: &Draft, call: &ToolCall) -> Result<Vec<TestResult>, String> {
+        self.try_out(m, &d.def, &d.env, &d.def.tests, call).await
     }
 
     /// Run a tool that isn't approved, after the user agreed to that.
@@ -191,33 +180,33 @@ impl Runner<'_> {
         Ok(out)
     }
 
-    async fn find_custom(&self, m: &Arc<Maker>, name: &str) -> Result<CustomTool, ToolOutput> {
+    async fn find_custom(&self, m: &Arc<Maker>, name: &str) -> Result<CustomTool, String> {
         let mut found = Vec::new();
         for scope in [self.root(), String::new()] {
             let list = m.store.list(&scope, self.input.global_dir.as_deref()).await;
-            found.extend(list.map_err(ToolOutput::err)?.into_iter().filter(|t| t.at.name == name));
+            found.extend(list?.into_iter().filter(|t| t.at.name == name));
         }
         // The one a call would reach, if there is one.
         found.sort_by_key(|t| !t.callable());
-        let none = || ToolOutput::err(format!("There is no custom tool named {name}."));
+        let none = || format!("There is no custom tool named {name}.");
         found.into_iter().next().ok_or_else(none)
     }
 
-    async fn test_custom(&self, m: &Arc<Maker>, args: &Value, call: &ToolCall) -> Result<ToolOutput, ToolOutput> {
-        let a: NameArgs = parse(args).map_err(ToolOutput::err)?;
+    async fn test_custom(&self, m: &Arc<Maker>, args: &Value, call: &ToolCall) -> Result<ToolOutput, String> {
+        let a: NameArgs = parse(args)?;
         let tool = self.find_custom(m, &a.name).await?;
         let Some(def) = &tool.def else {
-            return Err(ToolOutput::err("This tool's files are broken."));
+            return Err("This tool's files are broken.".into());
         };
         let tests = match a.input {
             Some(input) => {
-                def.manifest.check_args(&input).map_err(ToolOutput::err)?;
+                def.manifest.check_args(&input)?;
                 vec![ToolTest {
                     input,
                     expect: String::new(),
                 }]
             }
-            None if def.tests.is_empty() => return Err(ToolOutput::err("This tool has no tests. Give an input.")),
+            None if def.tests.is_empty() => return Err("This tool has no tests. Give an input.".into()),
             None => def.tests.clone(),
         };
         let mapped = tool.record.as_ref().map(|r| r.env.clone()).unwrap_or_default();
@@ -226,10 +215,7 @@ impl Runner<'_> {
         let sheet = maker::sheet(def, !tool.at.root.is_empty(), version, None, env, m.sandbox().await);
         self.confirm(call, ApprovalKind::ToolTest { sheet: Box::new(sheet) })
             .await?;
-        let results = self
-            .try_out(m, def, &mapped, &tests, call)
-            .await
-            .map_err(ToolOutput::err)?;
+        let results = self.try_out(m, def, &mapped, &tests, call).await?;
         let text = report(&results);
         Ok(if results.iter().all(|r| r.ok) {
             ToolOutput::ok(text)
@@ -238,26 +224,23 @@ impl Runner<'_> {
         })
     }
 
-    async fn delete_custom(&self, m: &Arc<Maker>, args: &Value, call: &ToolCall) -> Result<ToolOutput, ToolOutput> {
-        let a: NameArgs = parse(args).map_err(ToolOutput::err)?;
+    async fn delete_custom(&self, m: &Arc<Maker>, args: &Value, call: &ToolCall) -> Result<ToolOutput, String> {
+        let a: NameArgs = parse(args)?;
         let tool = self.find_custom(m, &a.name).await?;
         let kind = ApprovalKind::ToolDelete {
             name: a.name.clone(),
             project: !tool.at.root.is_empty(),
         };
         self.confirm(call, kind).await?;
-        m.store
-            .delete(&tool.at, self.input.global_dir.as_deref())
-            .await
-            .map_err(ToolOutput::err)?;
+        m.store.delete(&tool.at, self.input.global_dir.as_deref()).await?;
         Ok(ToolOutput::ok(format!("{} was deleted.", a.name)))
     }
 
-    async fn list_custom(&self, m: &Arc<Maker>) -> Result<ToolOutput, ToolOutput> {
+    async fn list_custom(&self, m: &Arc<Maker>) -> Result<ToolOutput, String> {
         let mut out = Vec::new();
         for scope in [self.root(), String::new()] {
             let list = m.store.list(&scope, self.input.global_dir.as_deref()).await;
-            for t in list.map_err(ToolOutput::err)? {
+            for t in list? {
                 let status = match &t.state {
                     ToolState::Approved if t.callable() => "ready".to_string(),
                     ToolState::Approved => "turned off by the user".into(),
