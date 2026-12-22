@@ -135,6 +135,23 @@ fn interpreter(runtime: Runtime, dirs: &[PathBuf]) -> Result<(PathBuf, Vec<&'sta
     Ok((path, args))
 }
 
+/// PowerShell reads and writes pipes in the code page of its console, and has no option for that.
+/// So `cmd` switches the hidden console to UTF-8 first. Both programs are named by their full
+/// path, because `cmd` would look in the project first. `None` when a path can't be quoted.
+#[cfg(windows)]
+fn in_utf8_console(program: &Path, flags: &[&str], script: &Path) -> Option<(PathBuf, String)> {
+    let system = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32");
+    let (chcp, program, script) = (system.join("chcp.com"), program.to_str()?, script.to_str()?);
+    let chcp = chcp.to_str()?;
+    // `cmd` replaces %NAME% even in quotes. A path can't hold a quote.
+    if [chcp, program, script].iter().any(|p| p.contains('%')) {
+        return None;
+    }
+    let flags = flags.join(" ");
+    let line = format!("/d /s /c \"\"{chcp}\" 65001 >nul & \"{program}\" {flags} \"{script}\"\"");
+    Some((system.join("cmd.exe"), line))
+}
+
 /// What of the interpreter to show inside the sandbox when it is installed in a home folder:
 /// its own install folder (`~/.nvm/versions/node/v22`), or just the file when that would show
 /// more than the program.
@@ -252,8 +269,27 @@ pub async fn run(sandbox: &Sandbox, s: Script<'_>, args: &Value) -> Result<Finis
             cmd
         }
         None => {
-            let mut cmd = base_command(&program, env);
-            cmd.args(flags).arg(s.dir.join(&m.entry)).current_dir(s.project);
+            let script = s.dir.join(&m.entry);
+            #[cfg(windows)]
+            let utf8 = (m.runtime == Runtime::Powershell)
+                .then(|| in_utf8_console(&program, &flags, &script))
+                .flatten();
+            #[cfg(not(windows))]
+            let utf8: Option<(PathBuf, String)> = None;
+            let mut cmd = match utf8 {
+                #[cfg(windows)]
+                Some((cmd_exe, line)) => {
+                    let mut cmd = base_command(&cmd_exe, env);
+                    cmd.raw_arg(line);
+                    cmd
+                }
+                _ => {
+                    let mut cmd = base_command(&program, env);
+                    cmd.args(flags).arg(script);
+                    cmd
+                }
+            };
+            cmd.current_dir(s.project);
             cmd
         }
     };
@@ -569,12 +605,19 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn powershell_reads_and_writes_utf8() {
-        let code = "$a = [Console]::In.ReadToEnd() | ConvertFrom-Json\nWrite-Output $a.x.ToUpper()";
-        let d = def(Runtime::Powershell, code, Permissions::default());
-        let r = go(&Sandbox::none("test"), &d, &dirs(&d), json!({"x": "héllo"}), &[])
-            .await
-            .unwrap();
-        assert_eq!(r.stdout, "HÉLLO", "{r:?}");
+        for read in ["[Console]::In.ReadToEnd()", "$input"] {
+            let code = format!("$a = {read} | ConvertFrom-Json\nWrite-Output $a.x.ToUpper()\nexit $a.code");
+            let d = def(Runtime::Powershell, &code, Permissions::default());
+            let ds = dirs(&d);
+            // `cmd` would run this instead of the system's program.
+            std::fs::write(ds.project.join("chcp.bat"), "@echo planted").unwrap();
+            for code in [0, 3] {
+                let args = json!({"x": "héllo & %PATH% \"", "code": code});
+                let r = go(&Sandbox::none("test"), &d, &ds, args, &[]).await.unwrap();
+                assert_eq!((r.stdout.as_str(), r.ok), ("HÉLLO & %PATH% \"", code == 0), "{r:?}");
+                assert!(code == 0 || r.error.contains("exit code 3"), "{r:?}");
+            }
+        }
     }
 
     #[test]

@@ -142,6 +142,46 @@ mod tests {
         assert!(mcp_server(&[&m]).unwrap_err().contains("macro"));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn an_exported_powershell_tool_reads_and_writes_utf8() {
+        use crate::providers::adapters::agent_cli::{find_on_path, path_dirs};
+        let Some(node) = find_on_path("node", &path_dirs()) else {
+            eprintln!("skipped: no Node.js");
+            return;
+        };
+        let code = "$a = [Console]::In.ReadToEnd() | ConvertFrom-Json\nWrite-Output $a.x.ToUpper()";
+        let slow = "Start-Sleep 20";
+        let mut late = Definition::parse("late", files("late", Runtime::Powershell, slow)).unwrap();
+        late.manifest.timeout_secs = 1;
+        late.files
+            .insert("tool.json".into(), serde_json::to_vec(&late.manifest).unwrap());
+        let d = Definition::parse("greet", files("greet", Runtime::Powershell, code)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("server");
+        super::super::pin::write(&root, &mcp_server(&[&d, &late]).unwrap()).unwrap();
+        let mut child = std::process::Command::new(node)
+            .arg(root.join("server.mjs"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        let mut input = child.stdin.take().unwrap();
+        for (id, name) in [(1, "greet"), (2, "late")] {
+            let params = json!({"name": name, "arguments": {"x": "héllo"}});
+            let m = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params});
+            writeln!(input, "{m}").unwrap();
+        }
+        drop(input);
+        let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+        assert!(
+            out.contains("HÉLLO") && out.contains("Stopped after 1 seconds"),
+            "{out}"
+        );
+        assert!(started.elapsed().as_secs() < 15, "the script was left running");
+    }
+
     /// The exported server, asked the way an MCP client asks it.
     #[tokio::test]
     async fn the_exported_server_speaks_mcp() {

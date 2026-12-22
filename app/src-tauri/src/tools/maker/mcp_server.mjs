@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An MCP server (stdio) for tools exported from LampCode. Node.js only, no packages.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -30,16 +30,30 @@ function environment(tool) {
   return Object.fromEntries(Object.entries(process.env).filter(([k]) => wanted.includes(k.toUpperCase()) || k.startsWith("LC_")));
 }
 
+// PowerShell reads and writes pipes in the code page of its console, so on Windows `cmd` switches
+// that to UTF-8 first. Full paths, because `cmd` looks in the current folder before anywhere else.
+function start(tool, script) {
+  const [program, ...flags] = RUNTIMES[tool.runtime];
+  const options = { env: environment(tool), windowsHide: true };
+  const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+  if (!WINDOWS || tool.runtime !== "powershell" || `${system}${script}`.includes("%")) return spawn(program, [...flags, script], options);
+  const powershell = join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
+  const line = `""${join(system, "chcp.com")}" 65001 >nul & "${powershell}" ${flags.join(" ")} "${script}""`;
+  return spawn(join(system, "cmd.exe"), ["/d", "/s", "/c", line], { ...options, windowsVerbatimArguments: true });
+}
+
 function call(name, args) {
   const tool = tools.get(name);
-  const [program, ...flags] = RUNTIMES[tool.runtime];
+  const [program] = RUNTIMES[tool.runtime];
   return new Promise((resolve) => {
-    const child = spawn(program, [...flags, join(TOOLS, name, tool.entry)], { env: environment(tool), windowsHide: true });
+    const child = start(tool, join(TOOLS, name, tool.entry));
     let out = "";
     let err = "";
     let problem = null;
     const stop = (why) => {
       problem ??= why;
+      // With `cmd` in between, killing the child alone would leave the script running.
+      if (WINDOWS && child.pid) spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
       child.kill("SIGKILL");
     };
     const timer = setTimeout(() => stop(`Stopped after ${tool.timeout_secs ?? 60} seconds.`), (tool.timeout_secs ?? 60) * 1000);
