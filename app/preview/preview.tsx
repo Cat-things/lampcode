@@ -9,7 +9,7 @@ import "../src/styles.css";
 import type { SettingsEdit_Deserialize as SettingsEdit, Settings_Serialize as Settings } from "../src/ipc/bindings";
 import { applyEdit, applyPatch, applyRemoteOptin } from "../src/settings/edits";
 import { DEFAULT_SETTINGS } from "../src/test/ipc";
-import { model, provider } from "../src/test/fixtures";
+import { customTool, model, provider, sheet } from "../src/test/fixtures";
 
 const providers = [
   provider("groq", { name: "Groq" }),
@@ -38,7 +38,7 @@ const sessions = [
   { id: "s3", projectId: null, title: "Rust lifetimes refresher", updatedAt: now - 86_400_000, model: null },
 ];
 const messages = [
-  { id: "m1", role: "user", content: "Why does my React router render twice in dev?", reasoning: null, toolCalls: [], toolCallId: null, model: null, usage: null, cost: null, error: null, createdAt: now },
+  { id: "m1", role: "user", content: "Why does my React router render twice in dev?", reasoning: null, toolCalls: [], toolCallId: null, model: null, usage: null, cost: null, error: null, attachments: [], createdAt: now },
   {
     id: "m2",
     role: "assistant",
@@ -51,6 +51,7 @@ const messages = [
     usage: { input: 1840, output: 212, cached: 0, cost: null },
     cost: 0,
     error: null,
+    attachments: [],
     createdAt: now,
   },
 ];
@@ -72,12 +73,101 @@ mockIPC((cmd, args) => {
       settings = applyRemoteOptin(settings, a.providerId as string, (a.host as string | null) ?? null);
       return settings;
     case "providers_list":
-      return { providers, warnings: [], ageLocked: false };
+      return { providers, warnings: [], keyFile: "ready" };
     case "models_list":
     case "models_refresh":
       return models[a.providerId as string] ?? [];
+    case "shells_list":
+    case "checkpoints_list":
+    case "changes_list":
+    case "project_files":
+    case "session_todos":
+      return [];
+    case "tools_list":
+      return [
+        { name: "read_file", description: "Read a text file. Long files come in parts.", readOnly: true },
+        { name: "shell", description: "Run a command in the project folder. It asks first.", readOnly: false },
+      ];
+    case "custom_tools_waiting":
+      return 1;
+    case "custom_tools":
+      return {
+        tools: [
+          customTool({ calls: 12, version: 2, lastError: "main.py: KeyError: 'path'" }),
+          customTool({ at: { root: "", name: "release_notes" }, runtime: "macro", description: "Collect the commits since the last tag.", access: ["Runs these tools in order: shell, read_file"] }),
+          customTool({
+            at: { root: "D:/code/shop-frontend", name: "deploy_preview" }, project: "shop-frontend", runtime: "node", version: null, enabled: false, danger: true,
+            state: { kind: "untrusted" }, description: "Upload the build to the preview server.", missing: ["DEPLOY_TOKEN"],
+            access: ["Can read the project folder, secret files included", "Can use the network. It says it needs deploy.example.com", "Gets these variables: DEPLOY_TOKEN"],
+          }),
+          customTool({ at: { root: "D:/code/shop-frontend", name: "old_tool" }, project: "shop-frontend", runtime: null, version: null, enabled: false, description: "", access: [], state: { kind: "broken", problem: "tool.json is missing \"runtime\"." } }),
+        ],
+        projects: [{ root: "D:/code/shop-frontend", name: "shop-frontend" }],
+        sandbox: { on: false, note: "There is no sandbox on Windows, so an approved script can do anything your user account can." },
+      };
+    case "custom_tool_detail": {
+      const at = a.at as { root: string; name: string };
+      const own = at.root === "";
+      return {
+        hash: "h",
+        sheet: sheet({ name: at.name, project: !own, version: 2, env: own ? [] : [{ name: "DEPLOY_TOKEN", vault: null, found: false }] }),
+        versions: own ? [{ version: 2, approvedAt: now - 6e5, current: true }, { version: 1, approvedAt: now - 9e7, current: false }] : [],
+      };
+    }
+    case "custom_tool_test":
+      return [{ input: '{"path":"src"}', expect: "3", ok: true, output: "3" }];
+    case "context_info":
+      return { used: 71_000, limit: 131072, keptFrom: "m2", summary: "Goal: find out why the router renders twice.\nFacts: React 19, StrictMode in main.tsx." };
+    case "custom_commands":
+      return [{ name: "review", description: "Review the current diff", body: "Review $ARGUMENTS", project: true }];
+    case "attach_pick":
+      return { added: [{ id: "d1", name: "server.log", image: false, truncated: true }], problems: [".env looks like it holds secrets (it matches `.env*`), so it can't be attached."] };
     case "ratelimits":
       return { groq: { requestsLimit: 1000, requestsRemaining: 640, tokensLimit: null, tokensRemaining: null, resetSecs: 30 } };
+    case "chains_list":
+      return [
+        { name: "free-default", steps: Object.values(models).flat().filter((m) => m.free).slice(0, 4).map((m) => ({ providerId: m.providerId, modelId: m.id })) },
+        ...settings.chains,
+      ];
+    case "mcp_list":
+      return [
+        {
+          id: "notes", name: "Notes", enabled: true, secrets: ["NOTES_TOKEN"], remoteHost: null, needsConsent: false,
+          transport: { kind: "stdio", command: "npx", args: ["-y", "@example/notes-server", "/home/you/notes"], env: {} },
+          status: { kind: "connected" },
+          tools: [
+            { name: "search_notes", description: "Search every note by title and text.", readOnly: true, destructive: false, policy: "ask", changed: true },
+            { name: "delete_note", description: "Delete a note for good.", readOnly: false, destructive: true, policy: "mode", changed: false },
+          ],
+        },
+        {
+          id: "docs", name: "Docs", enabled: true, secrets: [], remoteHost: "mcp.example.com", needsConsent: false,
+          transport: { kind: "http", url: "https://mcp.example.com/mcp" },
+          status: { kind: "failed", message: "the server refused access (401 Unauthorized). Add its token as a secret header, for example Authorization." },
+          tools: [],
+        },
+      ];
+    case "web_search_keys":
+      return ["brave"];
+    case "vault_list":
+      return [
+        { name: "GITHUB_TOKEN", scope: { commands: ["gh"], hosts: ["api.github.com"] }, hint: "ghp_…9Q" },
+        { name: "NPM_TOKEN", scope: { commands: ["npm publish"], hosts: [] }, hint: "npm_…x2" },
+      ];
+    case "vault_reveal":
+      return "ghp_preview0000000000000000000000009Q";
+    case "vault_log":
+      return [
+        { entry: "GITHUB_TOKEN", action: "command", detail: "gh pr create --fill", chat: "Fix the checkout total", allowed: true, at: Date.now() - 6e5 },
+        { entry: "GITHUB_TOKEN", action: "request", detail: "DELETE https://api.github.com/repos/you/shop", chat: "Fix the checkout total", allowed: false, at: Date.now() - 36e5 },
+        { entry: "NPM_TOKEN", action: "reveal", detail: "Shown on the Vault page", chat: null, allowed: true, at: Date.now() - 9e7 },
+      ];
+    case "agent_clis_ready":
+      return [{ id: "claude", name: "Claude Code" }];
+    case "skills_list":
+      return { dir: "C:/Users/you/AppData/Roaming/LampCode/skills", skills: [{ name: "release", description: "Steps for shipping a new version of the shop.", dir: "x", project: false }] };
+    case "cost_summary":
+      return { session: null, providers: [] };
     case "projects_list":
       return [{ id: "p1", path: "D:/code/shop-frontend", name: "shop-frontend" }];
     case "sessions_list":

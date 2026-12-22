@@ -23,10 +23,27 @@ export function toolSummary(name: string, rawArgs: string): string {
     case "shell_output":
     case "shell_kill":
       return s("id");
+    case "skill":
+    case "create_tool":
+    case "edit_tool":
+    case "test_tool":
+    case "delete_tool":
+      return s("name");
+    case "ask_user":
+      return s("question");
+    case "task":
+      return s("prompt");
+    case "web_fetch":
+      return s("url");
+    case "http_request":
+      return `${(s("method") || "GET").toUpperCase()} ${s("url")}`;
+    case "web_search":
+      return s("query");
     case "generate_image":
     case "generate_video":
       return `${s("model")}: ${s("prompt")}`;
     default:
+      if (name.startsWith("mcp__")) return Object.keys(a).length ? JSON.stringify(a).slice(0, 80) : "";
       return s("path");
   }
 }

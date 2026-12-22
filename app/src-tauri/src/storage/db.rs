@@ -107,6 +107,10 @@ impl Db {
             "DELETE FROM settings",
             "DELETE FROM spend",
             "DELETE FROM allowlist_log",
+            "DELETE FROM vault_entries",
+            "DELETE FROM vault_log",
+            "DELETE FROM custom_tools",
+            "DELETE FROM custom_tool_versions",
         ] {
             sqlx::query(q).execute(&mut *tx).await.map_err(db_err)?;
         }
@@ -268,6 +272,9 @@ impl Db {
                 // Rules the agent compiles on every turn must compile now, not fail a chat later.
                 crate::security::danger::DangerList::new(&next.danger_disabled, &next.danger_extra)?;
                 crate::security::guard::validate_patterns(&next.deny_patterns)?;
+                if let Some(engine) = &next.web_search {
+                    engine.validate()?;
+                }
                 *s = next;
                 Ok(s.clone())
             },
@@ -350,12 +357,16 @@ mod tests {
                 "allowlist_log",
                 "checkpoint_files",
                 "checkpoints",
+                "custom_tool_versions",
+                "custom_tools",
                 "messages",
                 "messages_fts",
                 "projects",
                 "sessions",
                 "settings",
-                "spend"
+                "spend",
+                "vault_entries",
+                "vault_log"
             ]
         );
     }

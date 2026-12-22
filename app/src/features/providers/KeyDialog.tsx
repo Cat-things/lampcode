@@ -45,7 +45,7 @@ export function KeyDialog({ provider, onClose, onSaved }: { provider: ProviderVi
           API key for {provider.name}
         </h2>
         <p className="mt-1 text-ink-muted">
-          Stored in your OS keychain. LampCode never shows it again, only a short preview.
+          Stored in your OS keychain, or an encrypted file without one. LampCode never shows it again, only a short preview.
           {provider.keyEnv && (
             <>
               {" "}

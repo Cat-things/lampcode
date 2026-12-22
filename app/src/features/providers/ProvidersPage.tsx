@@ -14,6 +14,7 @@ import { ParamFields } from "./ParamFields";
 import { ProviderIcon } from "./ProviderIcon";
 import { ProviderWarning } from "./ProviderWarning";
 import { ProviderRail, isEuHosted } from "./Rail";
+import { SpendCaps } from "./SpendCaps";
 import { Wizard } from "./Wizard";
 
 const FREE_LABEL: Record<FreeTier, string> = {
@@ -40,7 +41,7 @@ function useReloadProviders() {
 }
 
 export function ProvidersPage({ initial }: { initial?: string }) {
-  const { providers, providerWarnings, ageLocked } = useAppData();
+  const { providers, providerWarnings, keyFile } = useAppData();
   const reloadProviders = useReloadProviders();
   const { settings } = useSettings();
   const ordered = orderProviders(providers, settings.providerOrder);
@@ -119,7 +120,7 @@ export function ProvidersPage({ initial }: { initial?: string }) {
             Agent CLIs
           </button>
         </div>
-        {ageLocked && <AgeUnlock />}
+        {keyFile !== "ready" && <KeyFileForm isNew={keyFile === "new"} />}
         {providerWarnings.length > 0 && (
           <div role="status" className="mt-4 rounded-lg border border-line-strong bg-surface-1 p-3 text-ink-muted">
             <p className="font-medium text-ink">Some provider packs were skipped</p>
@@ -320,6 +321,7 @@ function ProviderDetail({ provider: p, onRemoved }: { provider: ProviderView; on
           </button>
         </div>
       )}
+      {p.freeTier !== "local" && <SpendCaps providerId={p.id} docsUrl={p.signupUrl ?? p.docsUrl} />}
       {p.protocol === "ollama" && <OllamaModels busy={busy} run={run} />}
       <div aria-live="polite" className="mt-3 min-h-5 text-ink-muted">
         {status}
@@ -376,10 +378,13 @@ function OllamaModels({ busy, run }: { busy: boolean; run: (label: string, fn: (
   );
 }
 
-function AgeUnlock() {
+/** Without a system keychain, keys go into an encrypted file. Asks for its passphrase, or for a new one. */
+function KeyFileForm({ isNew }: { isNew: boolean }) {
   const reloadProviders = useReloadProviders();
   const [pass, setPass] = useState("");
+  const [again, setAgain] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const field = "h-8 min-w-0 flex-1 basis-48 rounded-md border border-line-strong bg-night px-2";
   return (
     <form
       aria-labelledby="age-title"
@@ -387,9 +392,11 @@ function AgeUnlock() {
       onSubmit={async (e) => {
         e.preventDefault();
         setError(null);
+        if (isNew && pass !== again) return setError("The two passphrases are different.");
         try {
           await commands.ageUnlock(pass);
           setPass("");
+          setAgain("");
           await reloadProviders();
         } catch (err) {
           setError(errorText(err));
@@ -397,22 +404,36 @@ function AgeUnlock() {
       }}
     >
       <h2 id="age-title" className="font-semibold">
-        Unlock your keys
+        {isNew ? "Choose a passphrase for your keys" : "Unlock your keys"}
       </h2>
       <p className="mt-1 text-ink-muted">
-        No OS keychain is available, so keys are kept in an encrypted file. Enter its passphrase. It stays in memory until
-        you quit.
+        {isNew
+          ? "This system has no keychain, so LampCode keeps keys in an encrypted file. You enter the passphrase once each time you start LampCode. It can't be recovered: if you forget it, you have to add your keys again."
+          : "No OS keychain is available, so keys are kept in an encrypted file. Enter its passphrase. It stays in memory until you quit."}
       </p>
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         <input
           type="password"
           aria-label="Passphrase"
+          placeholder={isNew ? "Passphrase" : undefined}
+          autoComplete="off"
           value={pass}
           onChange={(e) => setPass(e.target.value)}
-          className="h-8 flex-1 rounded-md border border-line-strong bg-night px-2"
+          className={field}
         />
-        <button type="submit" disabled={!pass} className="h-8 rounded-md bg-beam px-3 font-medium text-beam-ink disabled:opacity-50">
-          Unlock
+        {isNew && (
+          <input
+            type="password"
+            aria-label="Passphrase again"
+            placeholder="Passphrase again"
+            autoComplete="off"
+            value={again}
+            onChange={(e) => setAgain(e.target.value)}
+            className={field}
+          />
+        )}
+        <button type="submit" disabled={!pass || (isNew && !again)} className="h-8 rounded-md bg-beam px-3 font-medium text-beam-ink disabled:opacity-50">
+          {isNew ? "Set passphrase" : "Unlock"}
         </button>
       </div>
       {error && (

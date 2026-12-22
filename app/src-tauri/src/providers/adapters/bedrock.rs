@@ -201,14 +201,17 @@ pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
     let mut messages: Vec<Value> = Vec::new();
     for m in &req.messages {
         match m.role {
-            Role::User => push_user(
-                &mut messages,
-                if m.content.is_empty() {
-                    vec![]
-                } else {
-                    vec![text_block(&m.content)]
-                },
-            ),
+            Role::User => {
+                let mut blocks = Vec::new();
+                if !m.content.is_empty() {
+                    blocks.push(text_block(&m.content));
+                }
+                blocks.extend(m.images.iter().map(|i| {
+                    let format = i.mime.trim_start_matches("image/");
+                    json!({ "image": { "format": format, "source": { "bytes": i.data } } })
+                }));
+                push_user(&mut messages, blocks);
+            }
             Role::Assistant => {
                 let mut blocks = Vec::new();
                 if !m.content.is_empty() {
@@ -350,10 +353,14 @@ impl StreamState for BedrockStream {
             }
             // The last event of a stream: usage, after the stop reason.
             "metadata" => {
+                let cached = n("/usage/cacheReadInputTokens").unwrap_or(0);
                 out.push(ChatEvent::Usage(Usage {
-                    input: n("/usage/inputTokens").unwrap_or(0),
+                    // `inputTokens` leaves out what the cache held; `Usage::input` is the whole prompt.
+                    input: n("/usage/inputTokens").unwrap_or(0)
+                        + cached
+                        + n("/usage/cacheWriteInputTokens").unwrap_or(0),
                     output: n("/usage/outputTokens").unwrap_or(0),
-                    cached: n("/usage/cacheReadInputTokens").unwrap_or(0),
+                    cached,
                     cost: None,
                 }));
                 out.push(self.done());

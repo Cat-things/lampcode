@@ -17,7 +17,7 @@ afterEach(() => {
 
 function setup(providers: ReturnType<typeof provider>[]) {
   mockSettings({}, (cmd) => {
-    if (cmd === "providers_list") return { providers, warnings: [], ageLocked: false };
+    if (cmd === "providers_list") return { providers, warnings: [], keyFile: "ready" };
     return undefined;
   });
   render(
@@ -81,7 +81,7 @@ describe("ProvidersPage keyless remote consent", () => {
         return {
           providers: [provider("freehost", { key: "notNeeded", configured: false, keylessRemote: true })],
           warnings: [],
-          ageLocked: false,
+          keyFile: "ready",
         };
       }
       return undefined;
@@ -114,7 +114,7 @@ describe("ProvidersPage keyless remote consent", () => {
         return {
           providers: [provider("freehost", { key: "notNeeded", configured: false, keylessRemote: true })],
           warnings: [],
-          ageLocked: false,
+          keyFile: "ready",
         };
       }
       if (cmd === "detect_list") return { scanning: false, servers: [] };
@@ -152,7 +152,7 @@ describe("ProvidersPage endpoint variants", () => {
   it("offers the main endpoint and variants with region labels, and saves the choice", async () => {
     const saved = mockSettings({}, (cmd) => {
       if (cmd === "providers_list") {
-        return { providers: [provider("multi", { variants })], warnings: [], ageLocked: false };
+        return { providers: [provider("multi", { variants })], warnings: [], keyFile: "ready" };
       }
       return undefined;
     });
@@ -211,7 +211,7 @@ describe("ProvidersPage local servers", () => {
     mockSettings({}, (cmd) => {
       if (cmd === "providers_list") {
         const list = [provider("groq"), ...(added ? [provider("server-10-0-0-5", { name: "Self-hosted 10.0.0.5" })] : [])];
-        return { providers: list, warnings: [], ageLocked: false };
+        return { providers: list, warnings: [], keyFile: "ready" };
       }
       if (cmd === "server_add") {
         added = true;
@@ -236,7 +236,7 @@ describe("ProvidersPage local servers", () => {
   it("shows detected servers and opens the picked provider", async () => {
     mockSettings({}, (cmd) => {
       if (cmd === "providers_list") {
-        return { providers: [provider("groq"), provider("lmstudio", { name: "LM Studio" })], warnings: [], ageLocked: false };
+        return { providers: [provider("groq"), provider("lmstudio", { name: "LM Studio" })], warnings: [], keyFile: "ready" };
       }
       if (cmd === "detect_list") {
         return {
@@ -262,7 +262,7 @@ describe("ProvidersPage local servers", () => {
 describe("ProvidersPage custom providers, packs and health", () => {
   function page(providers: ReturnType<typeof provider>[], extra?: (cmd: string, args: Record<string, unknown>) => unknown) {
     mockSettings({}, (cmd, args) => {
-      if (cmd === "providers_list") return { providers, warnings: [], ageLocked: false };
+      if (cmd === "providers_list") return { providers, warnings: [], keyFile: "ready" };
       return extra?.(cmd, args);
     });
     render(
@@ -323,5 +323,36 @@ describe("ProvidersPage custom providers, packs and health", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Remove provider" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
     await vi.waitFor(() => expect(removed).toBe(true));
+  });
+});
+
+describe("ProvidersPage key file", () => {
+  it("lets a system without a keychain choose a passphrase", async () => {
+    let keyFile = "new";
+    const unlocked: unknown[] = [];
+    mockSettings({}, (cmd, args) => {
+      if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], keyFile };
+      if (cmd === "age_unlock") {
+        unlocked.push(args.passphrase);
+        keyFile = "ready";
+        return null;
+      }
+      return undefined;
+    });
+    render(
+      <SettingsProvider>
+        <AppDataProvider lastModel={null}>
+          <ProvidersPage />
+        </AppDataProvider>
+      </SettingsProvider>,
+    );
+    await userEvent.type(await screen.findByLabelText("Passphrase"), "secret");
+    await userEvent.type(screen.getByLabelText("Passphrase again"), "secrex");
+    await userEvent.click(screen.getByRole("button", { name: "Set passphrase" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("different");
+    await userEvent.type(screen.getByLabelText("Passphrase again"), "{Backspace}t");
+    await userEvent.click(screen.getByRole("button", { name: "Set passphrase" }));
+    await waitFor(() => expect(screen.queryByLabelText("Passphrase")).toBeNull());
+    expect(unlocked).toEqual(["secret"]);
   });
 });

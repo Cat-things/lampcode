@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
+    "e2e": "node e2e/smoke.ts",
     "gen:ipc": "cargo test --manifest-path src-tauri/Cargo.toml --lib ipc::tests::export_bindings -- --ignored"
   },
   "dependencies": {

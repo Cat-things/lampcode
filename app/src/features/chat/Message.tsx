@@ -1,6 +1,7 @@
 import type { ModelRef, StoredMessage_Serialize as StoredMessage, Usage_Serialize as Usage } from "../../ipc/bindings";
 import { formatCost, formatTokens } from "../../lib/format";
 import { Markdown } from "./Markdown";
+import { AttachedImage } from "./MediaView";
 
 export function TurnFooter({ model, usage, cost }: { model: ModelRef | null; usage: Usage | null; cost?: number | null }) {
   if (!model && !usage) return null;
@@ -29,13 +30,26 @@ function Reasoning({ text, live }: { text: string; live?: boolean }) {
   );
 }
 
-export function Message({ message: m }: { message: StoredMessage }) {
+export function Message({ message: m, sessionId }: { message: StoredMessage; sessionId: string | null }) {
   // A step that only called tools: its tool blocks say everything.
   if (m.role === "assistant" && !m.content && !m.reasoning && !m.error && m.toolCalls.length > 0) return null;
   if (m.role === "user") {
     return (
       <article aria-label="You" className="ml-auto max-w-[85%] rounded-2xl bg-surface-3 px-4 py-2.5 whitespace-pre-wrap">
         {m.content}
+        {m.attachments.length > 0 && (
+          <ul aria-label="Attachments" className={`flex flex-wrap items-end gap-2 ${m.content ? "mt-2" : ""}`}>
+            {m.attachments.map((a, i) => (
+              <li key={i} className="max-w-full">
+                {a.kind === "image" && sessionId ? (
+                  <AttachedImage sessionId={sessionId} file={a.file} name={a.name} />
+                ) : (
+                  <span className="rounded-md border border-line-strong px-2 py-0.5 text-xs text-ink-muted">{a.name}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </article>
     );
   }

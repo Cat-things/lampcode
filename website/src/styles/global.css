@@ -145,7 +145,6 @@ code, kbd, pre, .t-code { font-family: var(--font-mono); font-size: 14.5px; line
 .chip[data-tint="eu"] { color: var(--tint-eu); background: color-mix(in srgb, var(--tint-eu) 12%, transparent); }
 .chip[data-tint="local"] { color: var(--tint-local); background: color-mix(in srgb, var(--tint-local) 12%, transparent); }
 .chip[data-tint="router"] { color: var(--tint-router); background: color-mix(in srgb, var(--tint-router) 12%, transparent); }
-.chip[data-tint="soon"] { color: var(--ink-faint); border: 1px dashed var(--line-strong); background: transparent; }
 
 kbd { display: inline-block; font-size: 12.5px; line-height: 1.2; padding: 2px 6px; border-radius: var(--r-xs); background: var(--surface-3); border: 1px solid var(--line-strong); border-bottom-width: 2px; color: var(--ink); }
 

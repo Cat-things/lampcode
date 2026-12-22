@@ -17,7 +17,7 @@ export interface Release {
 
 export const repoUrl = `https://github.com/${site.repo}`;
 export const releasesUrl = `${repoUrl}/releases`;
-// The AUR package is published from packaging/arch/PKGBUILD in Milestone 8.
+// Set once the package from packaging/arch/PKGBUILD is on the AUR.
 export const aurUrl = process.env.AUR_URL ?? "";
 
 let cached: Promise<Release | null> | undefined;

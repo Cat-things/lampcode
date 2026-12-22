@@ -3,14 +3,20 @@
 
 pub mod checkpoint;
 pub mod fs;
+pub mod helpers;
+pub mod maker;
+pub mod mcp;
 pub mod media;
 pub mod search;
 pub mod shell;
 pub mod todo;
+pub mod vault;
+pub mod web;
 
 use crate::providers::ToolSpec;
 use crate::pty::Shells;
 use crate::security::guard::{Guard, PathCheck};
+use age::secrecy::SecretString;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -33,6 +39,21 @@ pub enum Effect {
     },
     /// Generates images or video with a paid model (and may save them into the project).
     Generate(Box<media::GenerateEffect>),
+    /// Calls a tool of an MCP server.
+    Mcp(Box<mcp::McpEffect>),
+    /// Reads a web page.
+    Web(web::WebEffect),
+    /// Calls a custom tool the user approved.
+    Custom(Box<maker::CustomEffect>),
+    /// Makes, tests or deletes a custom tool. The flow in `agent/maker.rs` asks, in every mode.
+    Maker,
+    /// Uses secrets from the vault.
+    Vault(Box<vault::VaultEffect>),
+    /// Asks the user something; the answer is the result.
+    Question {
+        question: String,
+        options: Vec<String>,
+    },
     /// Talks to the session only (background shell output, process list).
     None,
 }
@@ -93,6 +114,12 @@ pub struct ToolCtx {
     pub on_output: Arc<dyn Fn(String) + Send + Sync>,
     /// The chat the call belongs to (generated files are kept per session).
     pub session_id: String,
+    /// What the vault holds (no values).
+    pub vault: Arc<Vec<crate::security::vault::VaultEntry>>,
+    /// The vault values this one call may use.
+    pub secrets: Vec<(String, SecretString)>,
+    /// Hides vault values in output.
+    pub mask: Arc<crate::security::mask::Mask>,
 }
 
 impl ToolCtx {
@@ -110,6 +137,10 @@ pub trait Tool: Send + Sync {
     /// True when the tool never changes anything (offered in Plan mode).
     fn read_only(&self) -> bool;
     fn effect(&self, args: &Value, ctx: &ToolCtx) -> Result<Effect, String>;
+    /// The steps of a macro, which the agent loop runs instead of calling `run`.
+    fn steps(&self) -> Option<&[maker::macro_rt::MacroStep]> {
+        None
+    }
     /// The change an edit would make, for the approval card. Tools that don't edit return None.
     async fn preview(&self, _args: &Value, _ctx: &ToolCtx) -> Result<Option<FileDiff>, String> {
         Ok(None)
@@ -135,6 +166,8 @@ pub fn builtin() -> Vec<Arc<dyn Tool>> {
         Arc::new(shell::ShellOutput),
         Arc::new(shell::ShellKill),
         Arc::new(todo::TodoWrite),
+        Arc::new(helpers::AskUser),
+        Arc::new(helpers::Task),
     ]
 }
 

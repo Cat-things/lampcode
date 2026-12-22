@@ -7,6 +7,7 @@ use super::aws_creds::{self, ChainError};
 use super::catalog::Catalog;
 use super::detect::{self, DetectState};
 use super::preset::{FreeTier, Origin, ParamSpec, Preset, PresetRegistry, Protocol, Tag, Variant};
+use super::ratelimit::RateLimitTracker;
 use super::{Provider, ProviderError, RateLimitInfo};
 use crate::security::keys::{KeyError, KeyPreview, KeySource, KeyStore};
 use crate::security::net::{Allowlist, GuardedClient};
@@ -80,7 +81,7 @@ pub struct Hub {
     registry: RwLock<PresetRegistry>,
     pub catalog: Catalog,
     client: GuardedClient,
-    ratelimits: Mutex<HashMap<String, RateLimitInfo>>,
+    pub limits: Arc<RateLimitTracker>,
     /// Non-secret URL params per provider id (a mirror of the app settings).
     params: RwLock<BTreeMap<String, BTreeMap<String, String>>>,
     /// Keyless remote providers the user opted into (a mirror of the app settings).
@@ -99,7 +100,7 @@ impl Hub {
             registry: RwLock::new(registry),
             catalog,
             client: GuardedClient::new(allowlist),
-            ratelimits: Mutex::new(HashMap::new()),
+            limits: Arc::default(),
             params: RwLock::new(BTreeMap::new()),
             enabled_keyless: RwLock::new(BTreeMap::new()),
             variants: RwLock::new(BTreeMap::new()),
@@ -480,11 +481,11 @@ impl Hub {
     }
 
     pub fn record_ratelimit(&self, provider_id: &str, info: RateLimitInfo) {
-        self.ratelimits.lock().unwrap().insert(provider_id.to_string(), info);
+        self.limits.record(provider_id, info);
     }
 
     pub fn ratelimits(&self) -> HashMap<String, RateLimitInfo> {
-        self.ratelimits.lock().unwrap().clone()
+        self.limits.all()
     }
 }
 

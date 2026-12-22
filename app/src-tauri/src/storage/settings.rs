@@ -1,4 +1,5 @@
 use crate::providers::adapters::agent_cli::Confirmation;
+use crate::providers::chain::Chain;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::BTreeMap;
@@ -62,6 +63,9 @@ pub const NOT_PATCHABLE: &[&str] = &[
     "providerParams",
     "disabledProviders",
     "favoriteModels",
+    "chains",
+    "spendCaps",
+    "mcpServers",
 ];
 
 /// One change to one entry of a per-provider or per-model setting. Applied under the settings
@@ -84,6 +88,8 @@ pub enum SettingsEdit {
     Disabled { provider_id: String, disabled: bool },
     /// Star or unstar a model (`provider_id/model_id`).
     Favorite { model: String, favorite: bool },
+    /// Set or clear a provider's local spend cap.
+    SpendCap { provider_id: String, cap: Option<SpendCap> },
 }
 
 impl SettingsEdit {
@@ -118,6 +124,14 @@ impl SettingsEdit {
                 set_member(&mut s.disabled_providers, provider_id, disabled)
             }
             SettingsEdit::Favorite { model, favorite } => set_member(&mut s.favorite_models, model, favorite),
+            SettingsEdit::SpendCap { provider_id, cap } => match cap.map(SpendCap::cleaned).filter(|c| !c.is_empty()) {
+                Some(c) => {
+                    s.spend_caps.insert(provider_id, c);
+                }
+                None => {
+                    s.spend_caps.remove(&provider_id);
+                }
+            },
         }
     }
 }
@@ -173,9 +187,41 @@ pub struct Settings {
     pub recap_disabled: bool,
     /// The last year whose recap opened on its own, so it auto-opens once per year.
     pub recap_shown_year: Option<i32>,
+    /// The user's fallback chains (the built-in one is computed, never stored).
+    pub chains: Vec<Chain>,
+    /// Local spend caps by provider id.
+    pub spend_caps: BTreeMap<String, SpendCap>,
+    /// MCP servers the user added. Their secrets are in the key store.
+    pub mcp_servers: Vec<crate::mcp::McpServer>,
+    /// The agent may read web pages (each new host still asks).
+    pub web_fetch: bool,
+    /// The search service the agent may use; `None` means no web search.
+    pub web_search: Option<crate::web::search::SearchEngine>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+/// Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SpendCap {
+    pub daily: Option<f64>,
+    pub monthly: Option<f64>,
+}
+
+impl SpendCap {
+    /// Limits that are not a positive number are dropped.
+    fn cleaned(self) -> Self {
+        let ok = |v: Option<f64>| v.filter(|x| x.is_finite() && *x > 0.0);
+        Self {
+            daily: ok(self.daily),
+            monthly: ok(self.monthly),
+        }
+    }
+    fn is_empty(&self) -> bool {
+        self.daily.is_none() && self.monthly.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelRef {
     pub provider_id: String,

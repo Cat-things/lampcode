@@ -67,6 +67,14 @@ function SaveForm({ sessionId, item, onSaved }: { sessionId: string; item: Media
   );
 }
 
+/** An image the user attached to a message. */
+export function AttachedImage({ sessionId, file, name }: { sessionId: string; file: string; name: string }) {
+  const { url, error } = useBlobUrl(sessionId, file);
+  if (error) return <span className="text-xs text-ink-muted">{name} (no longer available)</span>;
+  if (!url) return <span className="block h-24 w-32 animate-pulse rounded-md bg-surface-2 motion-reduce:animate-none" aria-label={`Loading ${name}`} />;
+  return <img src={url} alt={name} className="max-h-60 max-w-full rounded-md" />;
+}
+
 /** One generated image or video, with "Save to project" when the chat has a project folder. */
 export function MediaView({ sessionId, item, canSave }: { sessionId: string; item: MediaItem; canSave: boolean }) {
   const { url, error } = useBlobUrl(sessionId, item.file);

@@ -146,6 +146,92 @@ export const commands = {
 	agentCliRevoke: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("agent_cli_revoke", { path }, options),
 	/**  Check a fallback chain before it is saved: it must not route back into itself. */
 	chainValidate: (chain: Chain, options?: InvokeOptions) => __TAURI_INVOKE<null>("chain_validate", { chain }, options),
+	/**  The built-in chain first, then the user's. */
+	chainsList: (options?: InvokeOptions) => __TAURI_INVOKE<Chain[]>("chains_list", undefined, options),
+	/**  Save a chain. `replaces` is the name it had before, when an existing one was edited. */
+	chainSave: (chain: Chain, replaces: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_save", { chain, replaces }, options),
+	chainDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_delete", { name }, options),
+	costSummary: (sessionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CostSummary_Serialize>("cost_summary", { sessionId }, options),
+	mcpList: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize[]>("mcp_list", undefined, options),
+	mcpSave: (input: McpInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_save", { input }, options),
+	mcpDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize[]>("mcp_delete", { id }, options),
+	/**  Turn a server on or off. Turning on a remote one needs its host accepted. */
+	mcpSetEnabled: (id: string, enabled: boolean, acceptHost: string | null, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize[]>("mcp_set_enabled", { id, enabled, acceptHost }, options),
+	/**  Start the server again and list its tools. */
+	mcpConnect: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_connect", { id }, options),
+	/**  Set what one tool may do without asking. */
+	mcpToolPolicy: (id: string, tool: string, policy: McpPolicy, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_tool_policy", { id, tool, policy }, options),
+	/**  Search services with a stored key (`brave`, `tavily`). */
+	webSearchKeys: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("web_search_keys", undefined, options),
+	customTools: (options?: InvokeOptions) => __TAURI_INVOKE<CustomToolsView_Serialize>("custom_tools", undefined, options),
+	/**  How many tools in a project wait for a review. */
+	customToolsWaiting: (projectPath: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("custom_tools_waiting", { projectPath }, options),
+	customToolDetail: (at: ToolRef, options?: InvokeOptions) => __TAURI_INVOKE<ToolDetail_Serialize>("custom_tool_detail", { at }, options),
+	customToolApprove: (at: ToolRef, hash: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_approve", { at, hash }, options),
+	customToolEnable: (at: ToolRef, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_enable", { at, on }, options),
+	/**  Connect the tool's variables to vault entries. */
+	customToolEnv: (at: ToolRef, env: { [key in string]: string }, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_env", { at, env }, options),
+	/**  Save the user's own edits as a new approved version. */
+	customToolSave: (at: ToolRef, files: ToolFile[], hash: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_save", { at, files, hash }, options),
+	/**  Run a script tool's tests. A tool of the user's own runs in an empty folder. */
+	customToolTest: (at: ToolRef, options?: InvokeOptions) => __TAURI_INVOKE<TestResult[]>("custom_tool_test", { at }, options),
+	customToolRollback: (at: ToolRef, version: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_rollback", { at, version }, options),
+	/**  Move a tool to a project, or to the user's own tools when `root` is empty. */
+	customToolMove: (at: ToolRef, root: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_move", { at, root }, options),
+	customToolDelete: (at: ToolRef, options?: InvokeOptions) => __TAURI_INVOKE<null>("custom_tool_delete", { at }, options),
+	/**  Save a tool as a zip file. False when the user closed the dialog. */
+	customToolExport: (at: ToolRef, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("custom_tool_export", { at }, options),
+	/**  Add a tool from a zip file. It has to be approved like any tool from elsewhere. */
+	customToolImport: (root: string, options?: InvokeOptions) => __TAURI_INVOKE<ToolRef | null>("custom_tool_import", { root }, options),
+	/**  Write an MCP server with these tools into a new folder, and return its path. */
+	customToolsExportMcp: (tools: ToolRef[], options?: InvokeOptions) => __TAURI_INVOKE<string | null>("custom_tools_export_mcp", { tools }, options),
+	/**  The newer version, or nothing when this is the latest or update checks are off. */
+	updateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateInfo | null>("update_check", undefined, options),
+	/**  Download, verify and install, then start the new version. */
+	updateInstall: (options?: InvokeOptions) => __TAURI_INVOKE<null>("update_install", undefined, options),
+	/**  Names, scopes and hints. Never values. */
+	vaultList: (options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry[]>("vault_list", undefined, options),
+	/**  Add an entry (`value` needed) or change one (`None` keeps the value). */
+	vaultSave: (name: string, value: string | null, scope: VaultScope, adding: boolean, options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry[]>("vault_save", { name, value, scope, adding }, options),
+	vaultDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<VaultEntry[]>("vault_delete", { name }, options),
+	/**  Hand a value to the Vault page, for the user to look at. Written to the log first. */
+	vaultReveal: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("vault_reveal", { name }, options),
+	/**  The latest uses, newest first. */
+	vaultLog: (options?: InvokeOptions) => __TAURI_INVOKE<VaultUse_Serialize[]>("vault_log", undefined, options),
+	/**  Store the key of a search service, or remove it with `None`. It is never handed back. */
+	webSearchKeySet: (service: string, key: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("web_search_key_set", { service, key }, options),
+	/**  The user's own skills. Those of a project are read when a chat in it runs. */
+	skillsList: (options?: InvokeOptions) => __TAURI_INVOKE<SkillsView_Serialize>("skills_list", undefined, options),
+	/**
+	 *  Agent CLIs the user confirmed that are still installed at that place. Runs nothing; a changed
+	 *  file is caught when a chat starts it.
+	 */
+	agentClisReady: (options?: InvokeOptions) => __TAURI_INVOKE<ReadyCli[]>("agent_clis_ready", undefined, options),
+	attachPick: (options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_pick", undefined, options),
+	/**  Attach the files that were just dropped on the window. */
+	attachDropped: (options?: InvokeOptions) => __TAURI_INVOKE<AttachResult>("attach_dropped", undefined, options),
+	/**  Attach an image pasted from the clipboard. */
+	attachImage: (bytes: number[], options?: InvokeOptions) => __TAURI_INVOKE<DraftInfo>("attach_image", { bytes }, options),
+	attachRemove: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("attach_remove", { id }, options),
+	/**
+	 *  Hand the agent a message while it works. False when no agent turn is running, so the caller
+	 *  keeps the message.
+	 */
+	chatSteer: (sessionId: string, text: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("chat_steer", { sessionId, text }, options),
+	/**  `/compact`. False when there is nothing worth summarising. */
+	chatCompact: (sessionId: string, model: ModelRef, onEvent: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("chat_compact", { sessionId, model, onEvent }, options),
+	/**  The context meter for a chat that isn't running. */
+	contextInfo: (sessionId: string, model: ModelRef, options?: InvokeOptions) => __TAURI_INVOKE<ContextInfo_Serialize>("context_info", { sessionId, model }, options),
+	/**
+	 *  `/remember`: add a note to the project's memory, or the global one without a project. Returns
+	 *  the file it went to.
+	 */
+	memoryAdd: (projectId: string | null, note: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("memory_add", { projectId, note }, options),
+	customCommands: (projectId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CustomCommand[]>("custom_commands", { projectId }, options),
+	/**  `/tools`: what the agent can use in a project chat. */
+	toolsList: (options?: InvokeOptions) => __TAURI_INVOKE<ToolInfo[]>("tools_list", undefined, options),
+	/**  `/export`: save the chat as Markdown where the user chooses. `None` when they cancel. */
+	sessionExport: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("session_export", { sessionId }, options),
 	projectsList: (options?: InvokeOptions) => __TAURI_INVOKE<Project[]>("projects_list", undefined, options),
 	/**  Opens the OS folder picker. Returns `None` if the user cancels. */
 	projectPick: (options?: InvokeOptions) => __TAURI_INVOKE<Project | null>("project_pick", undefined, options),
@@ -160,7 +246,7 @@ export const commands = {
 	 *  Run one chat turn. Progress streams through `on_event` (errors too); the
 	 *  command returns when the turn is over.
 	 */
-	chatSend: (sessionId: string, model: ModelRef, text: string, onEvent: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_send", { sessionId, model, text, onEvent }, options),
+	chatSend: (sessionId: string, model: ModelRef, message: Outgoing, onEvent: Channel<SessionEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("chat_send", { sessionId, model, message, onEvent }, options),
 	chatCancel: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("chat_cancel", { sessionId }, options),
 	/**  Switch a session's permission mode. Takes effect from the next tool call, even mid-turn. */
 	sessionSetMode: (sessionId: string, mode: Mode, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_set_mode", { sessionId, mode }, options),
@@ -261,7 +347,17 @@ export type AllowRule =
 /**  One file (project-relative display path, or absolute outside the project). */
 { kind: "file"; path: string } | 
 /**  Generations with one media model, at its usual price. */
-{ kind: "generate"; provider: string; model: string };
+{ kind: "generate"; provider: string; model: string } | 
+/**  One tool of one MCP server. */
+{ kind: "mcp"; server: string; tool: string } | 
+/**  Pages of one web host. */
+{ kind: "web"; host: string } | 
+/**  One version of a custom tool. */
+{ kind: "custom"; tool: string; hash: string } | 
+/**  These vault entries with one command prefix. */
+{ kind: "vaultCommand"; entries: string[]; prefix: string } | 
+/**  One vault entry with one method on one host. */
+{ kind: "vaultRequest"; entry: string; method: string; host: string };
 
 export type AllowedHost = {
 	host: string,
@@ -274,7 +370,9 @@ export type AppInfo = {
 	dataDir: string,
 };
 
-export type ApprovalAnswer = { kind: "allowOnce" } | { kind: "alwaysAllow" } | { kind: "deny" } | { kind: "denyWithFeedback"; feedback: string };
+export type ApprovalAnswer = { kind: "allowOnce" } | { kind: "alwaysAllow" } | { kind: "deny" } | { kind: "denyWithFeedback"; feedback: string } | 
+/**  The answer to a question. Approves nothing. */
+{ kind: "reply"; text: string };
 
 export type ApprovalKind = ApprovalKind_Serialize | ApprovalKind_Deserialize;
 
@@ -286,7 +384,29 @@ export type ApprovalKind_Deserialize = { kind: "command"; command: string; cwd: 
 /**  A paid image or video generation. */
 { kind: "generate"; media: MediaKind; provider: string; providerId: string; model: string; prompt: string; count: number; duration?: number | null; 
 /**  USD at the listed price; `None` when the provider publishes none. */
-estimate?: number | null; saveAs?: string | null };
+estimate?: number | null; saveAs?: string | null } | 
+/**  A tool of an MCP server. */
+{ kind: "mcp"; server: string; tool: string; arguments: string; 
+/**  Where the arguments go, when the server is not on this computer. */
+host?: string | null } | 
+/**  Reading a web page. */
+{ kind: "web"; url: string; host: string } | 
+/**  Calling a custom tool the user approved earlier. */
+{ kind: "customTool"; tool: string; arguments: string; 
+/**  What it may do, in plain words. */
+access: string[]; env: EnvSource_Deserialize[] } | 
+/**  Running the tests of a tool that isn't approved. */
+{ kind: "toolTest"; sheet: ToolSheet_Deserialize } | 
+/**  Adding a new tool, or a new version, after its tests ran. */
+{ kind: "toolSave"; sheet: ToolSheet_Deserialize; results: TestResult[] } | { kind: "toolDelete"; name: string; project: boolean } | 
+/**  A command that gets vault entries as environment variables. */
+{ kind: "vaultCommand"; command: string; cwd: string; entries: string[] } | 
+/**  A request with a vault entry as a header. */
+{ kind: "vaultRequest"; method: string; url: string; host: string; entry: string; header: string; 
+/**  Other headers and the body. */
+content: string } | 
+/**  The agent asks the user something. Answered with `Reply`, or `Deny` to skip it. */
+{ kind: "question"; question: string; options: string[] };
 
 export type ApprovalKind_Serialize = { kind: "command"; command: string; cwd: string } | { kind: "edit"; path: string; diff: FileDiff | null } | 
 /**  Reading files outside the project. */
@@ -296,7 +416,29 @@ export type ApprovalKind_Serialize = { kind: "command"; command: string; cwd: st
 /**  A paid image or video generation. */
 { kind: "generate"; media: MediaKind; provider: string; providerId: string; model: string; prompt: string; count: number; duration: number | null; 
 /**  USD at the listed price; `None` when the provider publishes none. */
-estimate: number | null; saveAs: string | null };
+estimate: number | null; saveAs: string | null } | 
+/**  A tool of an MCP server. */
+{ kind: "mcp"; server: string; tool: string; arguments: string; 
+/**  Where the arguments go, when the server is not on this computer. */
+host: string | null } | 
+/**  Reading a web page. */
+{ kind: "web"; url: string; host: string } | 
+/**  Calling a custom tool the user approved earlier. */
+{ kind: "customTool"; tool: string; arguments: string; 
+/**  What it may do, in plain words. */
+access: string[]; env: EnvSource_Serialize[] } | 
+/**  Running the tests of a tool that isn't approved. */
+{ kind: "toolTest"; sheet: ToolSheet_Serialize } | 
+/**  Adding a new tool, or a new version, after its tests ran. */
+{ kind: "toolSave"; sheet: ToolSheet_Serialize; results: TestResult[] } | { kind: "toolDelete"; name: string; project: boolean } | 
+/**  A command that gets vault entries as environment variables. */
+{ kind: "vaultCommand"; command: string; cwd: string; entries: string[] } | 
+/**  A request with a vault entry as a header. */
+{ kind: "vaultRequest"; method: string; url: string; host: string; entry: string; header: string; 
+/**  Other headers and the body. */
+content: string } | 
+/**  The agent asks the user something. Answered with `Reply`, or `Deny` to skip it. */
+{ kind: "question"; question: string; options: string[] };
 
 /**  What the approval card shows. Filled in by the loop with the call id and provider name. */
 export type ApprovalReq = ApprovalReq_Serialize | ApprovalReq_Deserialize;
@@ -328,6 +470,19 @@ export type ApprovalReq_Serialize = {
 	/**  Who the content would be sent to, for secret reads. */
 	provider: string,
 };
+
+/**  What was added, and why the rest was not. */
+export type AttachResult = {
+	added: DraftInfo[],
+	problems: string[],
+};
+
+/**  Something the user added to a message. */
+export type Attachment = 
+/**  Kept in the media store; `file` is its name there. */
+{ kind: "image"; name: string; file: string } | 
+/**  A text file, as it was when it was attached. */
+{ kind: "text"; name: string; text: string; truncated: boolean };
 
 export type BlockedAttempt = {
 	host: string,
@@ -365,6 +520,105 @@ export type Confirmation = {
 	size: number,
 	/**  The CLI's own auth variables the user chose to pass through from LampCode's environment. */
 	envAllow: string[],
+};
+
+/**  How full the context is, for the meter in the composer. */
+export type ContextInfo = ContextInfo_Serialize | ContextInfo_Deserialize;
+
+/**  How full the context is, for the meter in the composer. */
+export type ContextInfo_Deserialize = {
+	used: number,
+	/**  The model's window; `None` when unknown. */
+	limit?: number | null,
+	/**  The first message still sent word for word, once the chat was compacted. */
+	keptFrom?: string | null,
+	/**  What stands in for everything before it. */
+	summary?: string | null,
+};
+
+/**  How full the context is, for the meter in the composer. */
+export type ContextInfo_Serialize = {
+	used: number,
+	/**  The model's window; `None` when unknown. */
+	limit: number | null,
+	/**  The first message still sent word for word, once the chat was compacted. */
+	keptFrom: string | null,
+	/**  What stands in for everything before it. */
+	summary: string | null,
+};
+
+/**  `/cost` and the Providers page: what this chat and each provider cost so far. */
+export type CostSummary = CostSummary_Serialize | CostSummary_Deserialize;
+
+/**  `/cost` and the Providers page: what this chat and each provider cost so far. */
+export type CostSummary_Deserialize = {
+	session?: SessionCost | null,
+	providers: ProviderSpend[],
+};
+
+/**  `/cost` and the Providers page: what this chat and each provider cost so far. */
+export type CostSummary_Serialize = {
+	session: SessionCost | null,
+	providers: ProviderSpend[],
+};
+
+export type CustomCommand = {
+	/**  Without the slash. */
+	name: string,
+	description: string,
+	body: string,
+	/**  Comes from the project folder, not from the user's own commands. */
+	project: boolean,
+};
+
+export type CustomToolView = CustomToolView_Serialize | CustomToolView_Deserialize;
+
+export type CustomToolView_Deserialize = {
+	at: ToolRef,
+	/**  The project's name, for tools kept in a project. */
+	project?: string | null,
+	description: string,
+	runtime?: Runtime | null,
+	state: ToolState,
+	enabled: boolean,
+	version?: number | null,
+	calls: number,
+	lastError?: string | null,
+	danger: boolean,
+	access: string[],
+	/**  Declared variables without a value. */
+	missing: string[],
+};
+
+export type CustomToolView_Serialize = {
+	at: ToolRef,
+	/**  The project's name, for tools kept in a project. */
+	project: string | null,
+	description: string,
+	runtime: Runtime | null,
+	state: ToolState,
+	enabled: boolean,
+	version: number | null,
+	calls: number,
+	lastError: string | null,
+	danger: boolean,
+	access: string[],
+	/**  Declared variables without a value. */
+	missing: string[],
+};
+
+export type CustomToolsView = CustomToolsView_Serialize | CustomToolsView_Deserialize;
+
+export type CustomToolsView_Deserialize = {
+	tools: CustomToolView_Deserialize[],
+	projects: ProjectRoot[],
+	sandbox: SandboxStatus,
+};
+
+export type CustomToolsView_Serialize = {
+	tools: CustomToolView_Serialize[],
+	projects: ProjectRoot[],
+	sandbox: SandboxStatus,
 };
 
 export type DangerRule = {
@@ -418,6 +672,35 @@ export type DetectedServer_Serialize = {
 	label: string,
 	/**  The server answered 401: it needs a key. */
 	authRequired: boolean,
+};
+
+export type DraftInfo = {
+	id: string,
+	name: string,
+	image: boolean,
+	/**  Only the start of the file will be sent. */
+	truncated: boolean,
+};
+
+/**  Where the value of a declared variable comes from. */
+export type EnvSource = EnvSource_Serialize | EnvSource_Deserialize;
+
+/**  Where the value of a declared variable comes from. */
+export type EnvSource_Deserialize = {
+	name: string,
+	/**  The vault entry the user chose for it. */
+	vault?: string | null,
+	/**  There is a value: from the vault, or from LampCode's own environment. */
+	found: boolean,
+};
+
+/**  Where the value of a declared variable comes from. */
+export type EnvSource_Serialize = {
+	name: string,
+	/**  The vault entry the user chose for it. */
+	vault: string | null,
+	/**  There is a value: from the vault, or from LampCode's own environment. */
+	found: boolean,
 };
 
 /**
@@ -539,6 +822,15 @@ export type ImportPreview = {
 	rejected: string[],
 };
 
+/**  What the encrypted key file needs from the user before keys can be read or saved. */
+export type KeyFile = 
+/**  Nothing: there is a keychain, or the passphrase was entered. */
+"ready" | 
+/**  The file exists and its passphrase wasn't entered yet. */
+"locked" | 
+/**  There is no keychain and no file yet, so the user has to choose a passphrase. */
+"new";
+
 export type KeyPreview = {
 	source: KeySource,
 	masked: string,
@@ -558,6 +850,140 @@ export type KeychainSelfTest = {
 	ok: boolean,
 	message: string,
 };
+
+export type McpInput = McpInput_Serialize | McpInput_Deserialize;
+
+export type McpInput_Deserialize = {
+	/**  The id of the server this changes; `None` adds one. */
+	replaces?: string | null,
+	name: string,
+	transport: McpTransport,
+	secrets: McpSecretInput_Deserialize[],
+	/**  The remote host the user accepted the warning for. */
+	acceptHost?: string | null,
+};
+
+export type McpInput_Serialize = {
+	/**  The id of the server this changes; `None` adds one. */
+	replaces: string | null,
+	name: string,
+	transport: McpTransport,
+	secrets: McpSecretInput_Serialize[],
+	/**  The remote host the user accepted the warning for. */
+	acceptHost: string | null,
+};
+
+/**  What a tool may do without asking. */
+export type McpPolicy = 
+/**  Like a command: the chat's permission mode decides. */
+"mode" | 
+/**  Asks every time, in every mode. */
+"ask" | 
+/**  Runs without asking, except in Plan mode. */
+"allow" | 
+/**  The agent never sees it. */
+"off";
+
+export type McpSecretInput = McpSecretInput_Serialize | McpSecretInput_Deserialize;
+
+export type McpSecretInput_Deserialize = {
+	name: string,
+	/**  `None` keeps the stored value. */
+	value?: string | null,
+};
+
+export type McpSecretInput_Serialize = {
+	name: string,
+	/**  `None` keeps the stored value. */
+	value: string | null,
+};
+
+export type McpServer = McpServer_Serialize | McpServer_Deserialize;
+
+export type McpServerView = McpServerView_Serialize | McpServerView_Deserialize;
+
+export type McpServerView_Deserialize = {
+	id: string,
+	name: string,
+	enabled: boolean,
+	transport: McpTransport,
+	secrets: string[],
+	/**  Host of a server that is not on this computer. */
+	remoteHost?: string | null,
+	/**  The user has not accepted contacting this host yet. */
+	needsConsent: boolean,
+	status: McpStatus,
+	tools: McpToolView[],
+};
+
+export type McpServerView_Serialize = {
+	id: string,
+	name: string,
+	enabled: boolean,
+	transport: McpTransport,
+	secrets: string[],
+	/**  Host of a server that is not on this computer. */
+	remoteHost: string | null,
+	/**  The user has not accepted contacting this host yet. */
+	needsConsent: boolean,
+	status: McpStatus,
+	tools: McpToolView[],
+};
+
+export type McpServer_Deserialize = {
+	id: string,
+	name: string,
+	enabled: boolean,
+	transport: McpTransport,
+	/**  Names of secret variables (local) or headers (remote). Their values are in the key store. */
+	secrets?: string[],
+	/**  The remote host the user accepted the warning for. */
+	acceptedHost?: string | null,
+	tools?: { [key in string]: McpToolRule },
+};
+
+export type McpServer_Serialize = {
+	id: string,
+	name: string,
+	enabled: boolean,
+	transport: McpTransport,
+	/**  Names of secret variables (local) or headers (remote). Their values are in the key store. */
+	secrets: string[],
+	/**  The remote host the user accepted the warning for. */
+	acceptedHost: string | null,
+	tools: { [key in string]: McpToolRule },
+};
+
+export type McpStatus = 
+/**  Not started yet: servers start when a project chat needs them. */
+{ kind: "idle" } | { kind: "connecting" } | { kind: "connected" } | { kind: "failed"; message: string };
+
+export type McpToolRule = {
+	policy: McpPolicy,
+	/**
+	 *  The tool's definition when the rule was made. "Allow" only counts while it is unchanged,
+	 *  so a server can't get a harmless tool allowed and then swap it.
+	 */
+	hash: string,
+};
+
+export type McpToolView = {
+	name: string,
+	description: string,
+	readOnly: boolean,
+	destructive: boolean,
+	policy: McpPolicy,
+	/**  "Allow" is on hold because the server changed the tool. */
+	changed: boolean,
+};
+
+export type McpTransport = 
+/**  A program on this computer, spoken to over stdin and stdout. */
+{ kind: "stdio"; command: string; args: string[]; 
+/**  Plain variables. Secret ones are named in [`McpServer::secrets`]. */
+env: { [key in string]: string } } | 
+/**  Streamable HTTP. */
+{ kind: "http"; url: string };
 
 /**  A generated file for the chat's viewer: base64 bytes and the format. */
 export type MediaBlob = {
@@ -690,6 +1116,13 @@ export type NetworkStatus = {
 	blocked: BlockedAttempt[],
 };
 
+/**  A message on its way out. */
+export type Outgoing = {
+	text: string,
+	/**  Draft ids from the attach commands. */
+	attachments: string[],
+};
+
 /**  What the user is asked to confirm for one pack. */
 export type PackPreview = {
 	id: string,
@@ -749,12 +1182,26 @@ export type Project = {
 	name: string,
 };
 
+export type ProjectRoot = {
+	/**  What `ToolRef::root` is for this project. */
+	root: string,
+	name: string,
+};
+
 export type Protocol = "openai_chat" | "anthropic" | "ollama" | "openai_responses" | "gemini" | "vertex" | "bedrock" | "azure" | "cohere" | "cloudflare" | 
 /**
  *  Generates images or video only (fal, Replicate). Never offered for chat; used through
  *  the agent's generate tools, per the preset's `media` block.
  */
 "media";
+
+export type ProviderSpend = {
+	providerId: string,
+	todayUsd: number | null,
+	monthUsd: number | null,
+	/**  Answers and generations this month whose price is unknown. */
+	unknown: number | null,
+};
 
 export type ProviderView = ProviderView_Serialize | ProviderView_Deserialize;
 
@@ -850,14 +1297,14 @@ export type ProvidersState_Deserialize = {
 	providers: ProviderView_Deserialize[],
 	/**  Problems with user provider packs. */
 	warnings: string[],
-	ageLocked: boolean,
+	keyFile: KeyFile,
 };
 
 export type ProvidersState_Serialize = {
 	providers: ProviderView_Serialize[],
 	/**  Problems with user provider packs. */
 	warnings: string[],
-	ageLocked: boolean,
+	keyFile: KeyFile,
 };
 
 export type RateLimitInfo = RateLimitInfo_Serialize | RateLimitInfo_Deserialize;
@@ -878,6 +1325,11 @@ export type RateLimitInfo_Serialize = {
 	tokensRemaining: number | null,
 	/**  Seconds until the request budget resets, when given. */
 	resetSecs: number | null,
+};
+
+export type ReadyCli = {
+	id: string,
+	name: string,
 };
 
 export type Recap = Recap_Serialize | Recap_Deserialize;
@@ -976,6 +1428,18 @@ export type Role = "user" | "assistant" |
 /**  Result of a tool call, answering `tool_call_id`. */
 "tool";
 
+export type Runtime = "python" | "node" | "bash" | "powershell" | "macro";
+
+/**  Whether scripts run in a sandbox on this computer, and what that means. */
+export type SandboxStatus = {
+	on: boolean,
+	note: string,
+};
+
+export type SearchEngine = { kind: "brave" } | { kind: "tavily" } | 
+/**  The user's own server. */
+{ kind: "searxng"; url: string };
+
 export type SearchHit = {
 	sessionId: string,
 	title: string,
@@ -987,17 +1451,38 @@ export type SecurityDefaults = {
 	deny: string[],
 };
 
+/**  Spend of one chat. */
+export type SessionCost = {
+	costUsd: number | null,
+	inputTokens: number | null,
+	outputTokens: number | null,
+	/**  Answers and generations whose price is unknown, so not part of `cost_usd`. */
+	unknown: number | null,
+};
+
 /**  Streamed to the frontend while a turn runs. */
 export type SessionEvent = SessionEvent_Serialize | SessionEvent_Deserialize;
 
 /**  Streamed to the frontend while a turn runs. */
-export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessage_Deserialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Deserialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Deserialize } | { type: "finished"; message: StoredMessage_Deserialize; stopReason: string } | { type: "error"; message: string; saved?: StoredMessage_Deserialize | null } | 
+export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessage_Deserialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Deserialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Deserialize } | 
+/**  A chain moved on to another model. `reason` says why, naming the provider. */
+{ type: "modelSwitched"; from: ModelRef; to: ModelRef; reason: string } | { type: "finished"; message: StoredMessage_Deserialize; stopReason: string } | { type: "error"; message: string; saved?: StoredMessage_Deserialize | null } | 
 /**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
 { type: "providerCeption"; kind: CeptionKind; hops: number } | 
 /**  An agent step ended with tool calls; the turn goes on. */
 { type: "stepSaved"; message: StoredMessage_Deserialize } | { type: "toolStarted"; callId: string; name: string } | 
 /**  Live output of a running tool (shell). */
 { type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Deserialize } | { type: "approvalRequested"; request: ApprovalReq_Deserialize } | { type: "approvalResolved"; id: string } | 
+/**  An MCP server's tools are missing from this turn. */
+{ type: "mcpFailed"; server: string; message: string } | 
+/**  How full the context window is. */
+{ type: "context"; info: ContextInfo_Deserialize } | 
+/**  The older messages are being summarised. */
+{ type: "compacting" } | 
+/**  Summarising failed; the turn goes on with the full history. */
+{ type: "compactFailed"; message: string } | 
+/**  Steering messages the turn ended without delivering. */
+{ type: "steerReturned"; texts: string[] } | 
 /**  The agent replaced its todo list. */
 { type: "todos"; todos: Todo[] } | 
 /**
@@ -1007,13 +1492,25 @@ export type SessionEvent_Deserialize = { type: "userSaved"; message: StoredMessa
 { type: "filesChanged"; paths: string[] };
 
 /**  Streamed to the frontend while a turn runs. */
-export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null } | 
+export type SessionEvent_Serialize = { type: "userSaved"; message: StoredMessage_Serialize } | { type: "started"; messageId: string; model: ModelRef } | { type: "textDelta"; text: string } | { type: "reasoningDelta"; text: string } | { type: "usage"; usage: Usage_Serialize } | { type: "rateLimit"; providerId: string; info: RateLimitInfo_Serialize } | 
+/**  A chain moved on to another model. `reason` says why, naming the provider. */
+{ type: "modelSwitched"; from: ModelRef; to: ModelRef; reason: string } | { type: "finished"; message: StoredMessage_Serialize; stopReason: string } | { type: "error"; message: string; saved: StoredMessage_Serialize | null } | 
 /**  The recursion guard stopped the request: the UI shows the Provider-ception card. */
 { type: "providerCeption"; kind: CeptionKind; hops: number } | 
 /**  An agent step ended with tool calls; the turn goes on. */
 { type: "stepSaved"; message: StoredMessage_Serialize } | { type: "toolStarted"; callId: string; name: string } | 
 /**  Live output of a running tool (shell). */
 { type: "toolOutput"; callId: string; text: string } | { type: "toolResult"; message: StoredMessage_Serialize } | { type: "approvalRequested"; request: ApprovalReq_Serialize } | { type: "approvalResolved"; id: string } | 
+/**  An MCP server's tools are missing from this turn. */
+{ type: "mcpFailed"; server: string; message: string } | 
+/**  How full the context window is. */
+{ type: "context"; info: ContextInfo_Serialize } | 
+/**  The older messages are being summarised. */
+{ type: "compacting" } | 
+/**  Summarising failed; the turn goes on with the full history. */
+{ type: "compactFailed"; message: string } | 
+/**  Steering messages the turn ended without delivering. */
+{ type: "steerReturned"; texts: string[] } | 
 /**  The agent replaced its todo list. */
 { type: "todos"; todos: Todo[] } | 
 /**
@@ -1065,7 +1562,9 @@ export type SettingsEdit_Deserialize =
 /**  Turn a provider off or back on. */
 { kind: "disabled"; providerId: string; disabled: boolean } | 
 /**  Star or unstar a model (`provider_id/model_id`). */
-{ kind: "favorite"; model: string; favorite: boolean };
+{ kind: "favorite"; model: string; favorite: boolean } | 
+/**  Set or clear a provider's local spend cap. */
+{ kind: "spendCap"; providerId: string; cap?: SpendCap_Deserialize | null };
 
 /**
  *  One change to one entry of a per-provider or per-model setting. Applied under the settings
@@ -1079,7 +1578,9 @@ export type SettingsEdit_Serialize =
 /**  Turn a provider off or back on. */
 { kind: "disabled"; providerId: string; disabled: boolean } | 
 /**  Star or unstar a model (`provider_id/model_id`). */
-{ kind: "favorite"; model: string; favorite: boolean };
+{ kind: "favorite"; model: string; favorite: boolean } | 
+/**  Set or clear a provider's local spend cap. */
+{ kind: "spendCap"; providerId: string; cap: SpendCap_Serialize | null };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
 export type Settings_Deserialize = {
@@ -1125,6 +1626,16 @@ export type Settings_Deserialize = {
 	recapDisabled?: boolean,
 	/**  The last year whose recap opened on its own, so it auto-opens once per year. */
 	recapShownYear?: number | null,
+	/**  The user's fallback chains (the built-in one is computed, never stored). */
+	chains?: Chain[],
+	/**  Local spend caps by provider id. */
+	spendCaps?: { [key in string]: SpendCap_Deserialize },
+	/**  MCP servers the user added. Their secrets are in the key store. */
+	mcpServers?: McpServer_Deserialize[],
+	/**  The agent may read web pages (each new host still asks). */
+	webFetch?: boolean,
+	/**  The search service the agent may use; `None` means no web search. */
+	webSearch?: SearchEngine | null,
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -1171,6 +1682,16 @@ export type Settings_Serialize = {
 	recapDisabled: boolean,
 	/**  The last year whose recap opened on its own, so it auto-opens once per year. */
 	recapShownYear: number | null,
+	/**  The user's fallback chains (the built-in one is computed, never stored). */
+	chains: Chain[],
+	/**  Local spend caps by provider id. */
+	spendCaps: { [key in string]: SpendCap_Serialize },
+	/**  MCP servers the user added. Their secrets are in the key store. */
+	mcpServers: McpServer_Serialize[],
+	/**  The agent may read web pages (each new host still asks). */
+	webFetch: boolean,
+	/**  The search service the agent may use; `None` means no web search. */
+	webSearch: SearchEngine | null,
 };
 
 export type ShellChunk = {
@@ -1206,6 +1727,44 @@ export type ShellInfo_Serialize = {
 	killed: boolean,
 };
 
+export type Skill = {
+	name: string,
+	description: string,
+	/**  The skill's folder. */
+	dir: string,
+	/**  Comes from the project folder, not from the user's own skills. */
+	project: boolean,
+};
+
+export type SkillsView = SkillsView_Serialize | SkillsView_Deserialize;
+
+export type SkillsView_Deserialize = {
+	/**  The folder for the user's own skills, whether it exists yet or not. */
+	dir?: string | null,
+	skills: Skill[],
+};
+
+export type SkillsView_Serialize = {
+	/**  The folder for the user's own skills, whether it exists yet or not. */
+	dir: string | null,
+	skills: Skill[],
+};
+
+/**  Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped. */
+export type SpendCap = SpendCap_Serialize | SpendCap_Deserialize;
+
+/**  Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped. */
+export type SpendCap_Deserialize = {
+	daily?: number | null,
+	monthly?: number | null,
+};
+
+/**  Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped. */
+export type SpendCap_Serialize = {
+	daily: number | null,
+	monthly: number | null,
+};
+
 export type StoredMessage = StoredMessage_Serialize | StoredMessage_Deserialize;
 
 export type StoredMessage_Deserialize = {
@@ -1223,6 +1782,8 @@ export type StoredMessage_Deserialize = {
 	error?: string | null,
 	/**  Tool results only. */
 	tool?: ToolMeta_Deserialize | null,
+	/**  User messages only. */
+	attachments?: Attachment[],
 	/**  Unix millis. */
 	createdAt: number | null,
 };
@@ -1242,11 +1803,20 @@ export type StoredMessage_Serialize = {
 	error: string | null,
 	/**  Tool results only. */
 	tool: ToolMeta_Serialize | null,
+	/**  User messages only. */
+	attachments: Attachment[],
 	/**  Unix millis. */
 	createdAt: number | null,
 };
 
 export type Tag = "free" | "eu" | "local" | "router";
+
+export type TestResult = {
+	input: string,
+	expect: string,
+	ok: boolean,
+	output: string,
+};
 
 export type Theme = "dark" | "light" | "system";
 
@@ -1262,6 +1832,33 @@ export type ToolCall = {
 	name: string,
 	/**  JSON text of the arguments, exactly as the model produced it. */
 	arguments: string,
+};
+
+export type ToolDetail = ToolDetail_Serialize | ToolDetail_Deserialize;
+
+export type ToolDetail_Deserialize = {
+	/**  Hand this back when approving, so what is approved is what was shown. */
+	hash: string,
+	sheet: ToolSheet_Deserialize,
+	versions: ToolVersion[],
+};
+
+export type ToolDetail_Serialize = {
+	/**  Hand this back when approving, so what is approved is what was shown. */
+	hash: string,
+	sheet: ToolSheet_Serialize,
+	versions: ToolVersion[],
+};
+
+export type ToolFile = {
+	path: string,
+	text: string,
+};
+
+export type ToolInfo = {
+	name: string,
+	description: string,
+	readOnly: boolean,
 };
 
 /**  What the transcript shows for a tool result besides its text. */
@@ -1285,12 +1882,82 @@ export type ToolMeta_Serialize = {
 	media: MediaItem_Serialize[],
 };
 
+/**  Where a tool lives: a project folder, or the user's own tools (`root` is empty). */
+export type ToolRef = {
+	root: string,
+	name: string,
+};
+
+/**  Everything about a tool the user needs to judge it. */
+export type ToolSheet = ToolSheet_Serialize | ToolSheet_Deserialize;
+
+/**  Everything about a tool the user needs to judge it. */
+export type ToolSheet_Deserialize = {
+	name: string,
+	description: string,
+	version: number,
+	/**  Kept in the project's folder, not with the user's own tools. */
+	project: boolean,
+	runtime: Runtime,
+	danger: boolean,
+	/**  `tool.json` first, then the code. */
+	files: ToolFile[],
+	/**  What changed since the approved version. */
+	changes: FileDiff[],
+	/**  What it may do, in plain words. */
+	access: string[],
+	sandbox: SandboxStatus,
+	env: EnvSource_Deserialize[],
+};
+
+/**  Everything about a tool the user needs to judge it. */
+export type ToolSheet_Serialize = {
+	name: string,
+	description: string,
+	version: number,
+	/**  Kept in the project's folder, not with the user's own tools. */
+	project: boolean,
+	runtime: Runtime,
+	danger: boolean,
+	/**  `tool.json` first, then the code. */
+	files: ToolFile[],
+	/**  What changed since the approved version. */
+	changes: FileDiff[],
+	/**  What it may do, in plain words. */
+	access: string[],
+	sandbox: SandboxStatus,
+	env: EnvSource_Serialize[],
+};
+
+export type ToolState = 
+/**  Never approved: made by hand, imported, or part of a cloned project. */
+{ kind: "untrusted" } | { kind: "approved" } | 
+/**  Approved before, and changed since. */
+{ kind: "modified" } | 
+/**  Can't be used at all. */
+{ kind: "broken"; problem: string };
+
+export type ToolVersion = {
+	version: number,
+	approvedAt: number | null,
+	current: boolean,
+};
+
 /**  Answer to the one-time first-launch question about update checks. */
 export type UpdateCheck = "notAsked" | "enabled" | "disabled";
+
+export type UpdateInfo = {
+	version: string,
+	/**  The release page. */
+	url: string,
+	/**  This copy can replace itself. Packages from a package manager and the portable zip can't. */
+	canInstall: boolean,
+};
 
 export type Usage = Usage_Serialize | Usage_Deserialize;
 
 export type Usage_Deserialize = {
+	/**  Every prompt token, cached ones included. */
 	input: number,
 	output: number,
 	cached: number,
@@ -1299,6 +1966,7 @@ export type Usage_Deserialize = {
 };
 
 export type Usage_Serialize = {
+	/**  Every prompt token, cached ones included. */
 	input: number,
 	output: number,
 	cached: number,
@@ -1311,6 +1979,50 @@ export type Variant = {
 	name: string,
 	base_url: string,
 	region: string,
+};
+
+export type VaultAction = "command" | "request" | "tool" | "reveal";
+
+/**  What everyone but the vault itself knows about an entry. */
+export type VaultEntry = {
+	name: string,
+	scope: VaultScope,
+	/**  A few characters to recognise the value by. */
+	hint: string,
+};
+
+export type VaultScope = {
+	/**  Command prefixes that may get it (`gh`, `npm publish`). `*` means any command. */
+	commands: string[],
+	/**  Hosts it may be sent to in a request header. */
+	hosts: string[],
+};
+
+/**  One line of the usage log. Never holds a value. */
+export type VaultUse = VaultUse_Serialize | VaultUse_Deserialize;
+
+/**  One line of the usage log. Never holds a value. */
+export type VaultUse_Deserialize = {
+	entry: string,
+	action: VaultAction,
+	/**  The command or request. */
+	detail: string,
+	chat?: string | null,
+	allowed: boolean,
+	/**  Unix milliseconds. */
+	at: number | null,
+};
+
+/**  One line of the usage log. Never holds a value. */
+export type VaultUse_Serialize = {
+	entry: string,
+	action: VaultAction,
+	/**  The command or request. */
+	detail: string,
+	chat: string | null,
+	allowed: boolean,
+	/**  Unix milliseconds. */
+	at: number | null,
 };
 
 export type WizardChatInput = WizardChatInput_Serialize | WizardChatInput_Deserialize;

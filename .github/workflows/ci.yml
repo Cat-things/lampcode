@@ -31,7 +31,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
-            librsvg2-dev patchelf libdbus-1-dev pkg-config
+            librsvg2-dev patchelf libdbus-1-dev pkg-config \
+            webkit2gtk-driver xvfb
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -55,8 +56,18 @@ jobs:
       - name: Rust tests
         run: |
           cargo build --manifest-path app/src-tauri/Cargo.toml --example mock_agent_cli
-          cargo test --manifest-path app/src-tauri/Cargo.toml
+          cargo test --manifest-path app/src-tauri/Cargo.toml --no-fail-fast
       - name: Frontend tests
         run: pnpm --filter lampcode test
       - name: Tauri debug build
         run: pnpm --filter lampcode tauri build --debug --no-bundle
+
+      # Both drive the built app through WebDriver.
+      - name: End-to-end smoke test
+        if: runner.os == 'Linux'
+        run: |
+          command -v tauri-driver || cargo install tauri-driver --locked
+          xvfb-run -a -s "-screen 0 1400x900x24" pnpm --filter lampcode e2e
+      - name: No key in plain text
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1400x900x24" node scripts/scan-secrets.ts

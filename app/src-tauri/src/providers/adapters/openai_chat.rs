@@ -26,6 +26,15 @@ pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
     }
     for m in &req.messages {
         match m.role {
+            Role::User if !m.images.is_empty() => {
+                let mut parts = vec![json!({ "type": "text", "text": m.content })];
+                parts.extend(
+                    m.images
+                        .iter()
+                        .map(|i| json!({ "type": "image_url", "image_url": { "url": i.data_url() } })),
+                );
+                messages.push(json!({ "role": "user", "content": parts }));
+            }
             Role::User => messages.push(json!({ "role": "user", "content": m.content })),
             Role::Assistant => {
                 let mut content = m.content.clone();
@@ -326,6 +335,7 @@ mod tests {
         for c in chunks {
             let (evs, end) = state
                 .on_item(SseEvent {
+                    id: None,
                     event: None,
                     data: c.to_string(),
                 })
@@ -532,6 +542,7 @@ mod tests {
         let mut s = OpenAiStream::new(&Quirks::default(), false);
         let err = s
             .on_item(SseEvent {
+                id: None,
                 event: None,
                 data: r#"{"error":{"message":"overloaded","code":503}}"#.into(),
             })

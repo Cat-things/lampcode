@@ -12,6 +12,8 @@ export const NOT_PATCHABLE: readonly (keyof Settings)[] = [
   "providerParams",
   "disabledProviders",
   "favoriteModels",
+  "chains",
+  "spendCaps",
 ];
 
 /** Apply a patch the way the backend does: only patchable keys change. */
@@ -47,6 +49,14 @@ export function applyEdit(s: Settings, e: SettingsEdit): Settings {
       return { ...s, disabledProviders: setMember(s.disabledProviders, e.providerId, e.disabled) };
     case "favorite":
       return { ...s, favoriteModels: setMember(s.favoriteModels, e.model, e.favorite) };
+    case "spendCap": {
+      const next = { ...s.spendCaps };
+      const daily = e.cap?.daily ?? null;
+      const monthly = e.cap?.monthly ?? null;
+      if (daily === null && monthly === null) delete next[e.providerId];
+      else next[e.providerId] = { daily, monthly };
+      return { ...s, spendCaps: next };
+    }
   }
 }
 

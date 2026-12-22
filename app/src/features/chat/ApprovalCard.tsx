@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { AllowRule, ApprovalAnswer, ApprovalReq_Serialize as ApprovalReq } from "../../ipc/bindings";
 import { DiffCard } from "./DiffCard";
+import { QuestionCard } from "./QuestionCard";
+import { Access, EnvList, TestList, ToolSheetView } from "../tools/ToolSheetView";
 
 function alwaysLabel(rule: AllowRule): string {
   switch (rule.kind) {
@@ -10,6 +12,16 @@ function alwaysLabel(rule: AllowRule): string {
       return `Always allow for ${rule.path}`;
     case "generate":
       return `Always allow ${rule.model} in this chat`;
+    case "mcp":
+      return `Always allow ${rule.tool} in this chat`;
+    case "web":
+      return `Always allow ${rule.host} in this chat`;
+    case "custom":
+      return `Always allow ${rule.tool} in this chat`;
+    case "vaultCommand":
+      return `Allow ${rule.entries.join(", ")} with \`${rule.prefix}\` in this chat`;
+    case "vaultRequest":
+      return `Allow ${rule.entry} with ${rule.method} on ${rule.host} in this chat`;
   }
 }
 
@@ -44,6 +56,69 @@ function Title({ req }: { req: ApprovalReq }) {
           Generate {k.media === "video" ? "a video" : k.count > 1 ? `${k.count} images` : "an image"} with {k.provider}?
         </>
       );
+    case "mcp":
+      return (
+        <>
+          Use <span className="font-mono">{k.tool}</span> from {k.server}?
+        </>
+      );
+    case "web":
+      return (
+        <>
+          Open a page on <span className="font-mono">{k.host}</span>?
+        </>
+      );
+    case "customTool":
+      return (
+        <>
+          Use your tool <span className="font-mono">{k.tool}</span>?
+        </>
+      );
+    case "toolTest":
+      return (
+        <>
+          Run the tests of the new code for <span className="font-mono">{k.sheet.name}</span>?
+        </>
+      );
+    case "toolSave":
+      return (
+        <>
+          {k.sheet.changes.length ? "Save the new version of" : "Add the tool"} <span className="font-mono">{k.sheet.name}</span>?
+        </>
+      );
+    case "toolDelete":
+      return (
+        <>
+          Delete the tool <span className="font-mono">{k.name}</span>?
+        </>
+      );
+    case "vaultCommand":
+      return (
+        <>
+          Run this command with <span className="font-mono">{k.entries.join(", ")}</span> from your vault?
+        </>
+      );
+    case "vaultRequest":
+      return (
+        <>
+          Send <span className="font-mono">{k.entry}</span> from your vault to <span className="font-mono">{k.host}</span>?
+        </>
+      );
+    case "question":
+      return <>{k.question}</>;
+  }
+}
+
+function allowLabel(k: ApprovalReq["kind"]): string {
+  switch (k.kind) {
+    case "toolTest":
+      return "Run tests";
+    case "toolSave":
+      return k.sheet.changes.length ? "Save version" : "Add tool";
+    case "toolDelete":
+      return "Delete tool";
+    default:
+      return "Allow once";
   }
 }
 
@@ -55,10 +130,19 @@ function costText(k: Extract<ApprovalReq["kind"], { kind: "generate" }>): string
 
 /** Approval card: the real command or diff, the folder, and the four answers. */
 export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: ApprovalAnswer) => void }) {
+  if (req.kind.kind === "question") {
+    return <QuestionCard id={req.id} question={req.kind.question} options={req.kind.options} onAnswer={onAnswer} />;
+  }
+  return <PermissionCard req={req} onAnswer={onAnswer} />;
+}
+
+function PermissionCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a: ApprovalAnswer) => void }) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const k = req.kind;
   const secret = k.kind === "secret";
-  const risky = secret || !!req.danger;
+  const risky = secret || !!req.danger || k.kind === "toolDelete";
+  // These need reading first, so no button is one Enter away.
+  const review = k.kind === "toolTest" || k.kind === "toolSave";
   return (
     <section
       role="group"
@@ -70,10 +154,11 @@ export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a
       </h3>
       {req.danger && (
         <p className="mt-1 text-sm text-danger">
-          <span className="font-semibold">Danger list:</span> {req.danger}
+          {k.kind !== "mcp" && k.kind !== "web" && <span className="font-semibold">Danger list: </span>}
+          {req.danger}
         </p>
       )}
-      {k.kind === "command" && (
+      {(k.kind === "command" || k.kind === "vaultCommand") && (
         <>
           <pre className="mt-2 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] whitespace-pre-wrap">{k.command}</pre>
           <p className="mt-1 text-xs text-ink-muted">
@@ -121,6 +206,66 @@ export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a
           )}
         </dl>
       )}
+      {k.kind === "mcp" && (
+        <>
+          <pre className="mt-2 max-h-60 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] whitespace-pre-wrap">{k.arguments}</pre>
+          <p className="mt-1 text-xs text-ink-muted">
+            {k.host ? (
+              <>
+                This is sent to <span className="font-mono">{k.host}</span>.
+              </>
+            ) : (
+              "The server runs on this computer."
+            )}
+          </p>
+        </>
+      )}
+      {k.kind === "customTool" && (
+        <div className="mt-2 flex flex-col gap-2">
+          <pre className="max-h-60 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] whitespace-pre-wrap">{k.arguments}</pre>
+          <Access lines={k.access} />
+          {k.env.length > 0 && <EnvList env={k.env} />}
+        </div>
+      )}
+      {k.kind === "toolTest" && (
+        <div className="mt-2 flex flex-col gap-3">
+          <p className="text-sm text-ink-muted">This runs the code below for the first time. You decide about keeping it afterwards.</p>
+          <ToolSheetView sheet={k.sheet} />
+        </div>
+      )}
+      {k.kind === "toolSave" && (
+        <div className="mt-2 flex flex-col gap-3">
+          {k.results.length > 0 ? <TestList results={k.results} /> : <p className="text-sm text-danger">It has no test results.</p>}
+          <ToolSheetView sheet={k.sheet} />
+        </div>
+      )}
+      {k.kind === "toolDelete" && (
+        <p className="mt-1 text-sm text-ink-muted">
+          Its files {k.project ? "in this project " : ""}and earlier versions are removed. This can't be undone.
+        </p>
+      )}
+      {k.kind === "web" && (
+        <pre className="mt-2 max-h-40 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] break-all whitespace-pre-wrap">
+          {k.url}
+        </pre>
+      )}
+      {k.kind === "vaultCommand" && (
+        <p className="mt-1 text-sm text-ink-muted">
+          The command gets the {k.entries.length === 1 ? "value" : "values"} as {k.entries.length === 1 ? "an environment variable" : "environment variables"}{" "}
+          and could pass {k.entries.length === 1 ? "it" : "them"} on. The agent only sees the masked output.
+        </p>
+      )}
+      {k.kind === "vaultRequest" && (
+        <>
+          <pre className="mt-2 max-h-60 overflow-auto rounded-md bg-surface-3 px-3 py-2 font-mono text-[13px] break-all whitespace-pre-wrap">
+            {k.method} {k.url}
+            {k.content && `\n\n${k.content}`}
+          </pre>
+          <p className="mt-1 text-sm text-ink-muted">
+            LampCode puts the value in the <span className="font-mono">{k.header}</span> header. The agent never sees it.
+          </p>
+        </>
+      )}
       <p className="mt-1 text-xs text-ink-faint">
         Requested by <span className="font-mono">{req.tool}</span>
       </p>
@@ -129,11 +274,11 @@ export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
-            autoFocus={!risky}
+            autoFocus={!risky && !review}
             onClick={() => onAnswer({ kind: "allowOnce" })}
             className={`h-8 rounded-md px-3 font-medium ${risky ? "border border-danger/60 text-danger" : "bg-beam text-beam-ink"}`}
           >
-            Allow once
+            {allowLabel(k)}
           </button>
           {req.always && (
             <button
@@ -146,7 +291,7 @@ export function ApprovalCard({ req, onAnswer }: { req: ApprovalReq; onAnswer: (a
           )}
           <button
             type="button"
-            autoFocus={risky}
+            autoFocus={risky && !review}
             onClick={() => onAnswer({ kind: "deny" })}
             className="h-8 rounded-md border border-line-strong px-3"
           >

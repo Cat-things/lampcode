@@ -57,6 +57,24 @@ pub struct ChatMessage {
     pub tool_calls: Vec<ToolCall>,
     #[serde(default)]
     pub tool_call_id: Option<String>,
+    /// Pictures that go with a user message.
+    #[serde(default)]
+    pub images: Vec<ImageData>,
+}
+
+/// An image to send inline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageData {
+    pub mime: String,
+    /// Base64, no data URL prefix.
+    pub data: String,
+}
+
+impl ImageData {
+    pub fn data_url(&self) -> String {
+        format!("data:{};base64,{}", self.mime, self.data)
+    }
 }
 
 impl ChatMessage {
@@ -67,6 +85,7 @@ impl ChatMessage {
             reasoning: None,
             tool_calls: vec![],
             tool_call_id: None,
+            images: vec![],
         }
     }
     pub fn assistant(text: impl Into<String>) -> Self {
@@ -105,6 +124,7 @@ pub struct ChatRequest {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
+    /// Every prompt token, cached ones included.
     pub input: u32,
     pub output: u32,
     pub cached: u32,
@@ -157,6 +177,9 @@ pub enum ProviderError {
     BadRequest(String),
     #[error("timed out")]
     Timeout,
+    /// The provider could not be reached, or the connection broke mid-answer.
+    #[error("{0}")]
+    Connection(String),
     #[error("blocked: {0} is not on the outbound allowlist")]
     Blocked(String),
     #[error("cancelled")]
@@ -171,6 +194,18 @@ pub enum ProviderError {
 }
 
 impl ProviderError {
+    /// Another provider could still answer: rate limits, server errors, timeouts and broken
+    /// connections. A rejected key, a bad request or a refusal by LampCode itself is reported.
+    pub fn can_fall_back(&self) -> bool {
+        matches!(
+            self,
+            ProviderError::RateLimited { .. }
+                | ProviderError::Server { .. }
+                | ProviderError::Timeout
+                | ProviderError::Connection(_)
+        )
+    }
+
     /// Text safe to show in the UI or a log: always redacted and bounded.
     pub fn display_redacted(&self) -> String {
         let s = self.to_string();
@@ -210,7 +245,7 @@ impl ProviderError {
             ProviderError::Timeout
         } else {
             // reqwest errors include the URL; strip the query in case a key is there.
-            ProviderError::Other(redact(&e.without_url().to_string()).into_owned())
+            ProviderError::Connection(redact(&e.without_url().to_string()).into_owned())
         }
     }
 }

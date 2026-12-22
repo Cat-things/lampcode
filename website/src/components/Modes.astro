@@ -14,7 +14,7 @@ const label: Record<Cell, string> = { auto: "Runs without asking", ask: "Asks yo
 <section class="section" id="modes">
   <div class="wrap">
     <div class="section-head" data-reveal>
-      <div class="head-row"><h2 class="t-h1">You decide how much it can do alone</h2><span class="chip" data-tint="soon">In development</span></div>
+      <h2 class="t-h1">You decide how much it can do alone</h2>
       <p class="t-lede">Five modes, switchable per chat. Whatever you pick, a new or changed tool always waits for your approval.</p>
     </div>
 
@@ -83,7 +83,6 @@ const label: Record<Cell, string> = { auto: "Runs without asking", ask: "Asks yo
 </script>
 
 <style>
-  .head-row { display: flex; align-items: center; gap: var(--s4); flex-wrap: wrap; }
   .modes { padding: var(--s6); border-radius: var(--r-xl); display: grid; gap: var(--s6); }
   .tablist { position: relative; display: flex; gap: 4px; padding: 4px; border-radius: var(--r-sm); background: var(--surface-1); border: 1px solid var(--line); overflow-x: auto; justify-self: start; max-width: 100%; }
   .tablist button { position: relative; z-index: 1; border: 0; background: transparent; padding: 8px 16px; border-radius: 6px; font-weight: 580; font-size: 15px; color: var(--ink-muted); cursor: pointer; white-space: nowrap; transition: color var(--dur-2) var(--ease-out); }

@@ -123,7 +123,7 @@ export function AddServer({ onAdded, onClose }: { onAdded: (providerId: string) 
           onChange={(e) => setToken(e.target.value)}
           className="mt-1 h-9 w-full rounded-md border border-line-strong bg-night px-3 font-mono text-ink"
         />
-        <p className="mt-1 text-ink-faint">Stored in your OS keychain, never in a settings file.</p>
+        <p className="mt-1 text-ink-faint">Stored in your OS keychain, or an encrypted file without one. Never in a settings file.</p>
         {error && (
           <p role="alert" className="mt-2 text-danger">
             {error}

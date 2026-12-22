@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Theme } from "../../ipc/bindings";
+import { CheckNow } from "../onboarding/UpdateNotice";
 import { useSettings } from "../../settings/SettingsProvider";
 import { openRecap, recapYearFor } from "../recap/recap";
 import { About } from "./About";
@@ -52,7 +53,7 @@ export function SettingsPage() {
 
       <Section title="Keys">
         <p className="mb-3 text-ink-muted">
-          API keys are stored in your system keychain. Environment variables like <code>GROQ_API_KEY</code> override
+          API keys are stored in your system keychain, or an encrypted file without one. Environment variables like <code>GROQ_API_KEY</code> override
           saved keys.
         </p>
         <KeychainTest />
@@ -78,6 +79,7 @@ export function SettingsPage() {
             />
           </button>
         </div>
+        {updatesOn && <CheckNow />}
       </Section>
       <Section title="Year in review">
         <div className="flex items-center justify-between gap-4">

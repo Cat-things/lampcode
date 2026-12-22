@@ -29,12 +29,24 @@ pub struct KeyPreview {
 pub enum KeyError {
     #[error("no OS keychain available: {0}")]
     Unavailable(String),
-    #[error("the encrypted key file is locked; enter your passphrase")]
+    #[error("keys are kept in an encrypted file here; enter its passphrase on the Providers page first")]
     Locked,
     #[error("wrong passphrase, or the encrypted key file is damaged")]
     BadPassphrase,
     #[error("key store error: {0}")]
     Other(String),
+}
+
+/// What the encrypted key file needs from the user before keys can be read or saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyFile {
+    /// Nothing: there is a keychain, or the passphrase was entered.
+    Ready,
+    /// The file exists and its passphrase wasn't entered yet.
+    Locked,
+    /// There is no keychain and no file yet, so the user has to choose a passphrase.
+    New,
 }
 
 /// A place secrets can be stored. Implemented by the OS keychain and by tests.
@@ -162,6 +174,13 @@ impl AgeFile {
         *slot = Some(passphrase);
         // Cleared while the passphrase lock is held, so no reader pairs the new passphrase with
         // a map (or a failure) from the old one.
+        *self.cache.lock().unwrap() = Cached::Empty;
+    }
+
+    /// Forget the passphrase.
+    pub fn lock(&self) {
+        let mut slot = self.passphrase.lock().unwrap();
+        *slot = None;
         *self.cache.lock().unwrap() = Cached::Empty;
     }
 
@@ -365,6 +384,18 @@ impl KeyStore {
 
     pub fn age(&self) -> &AgeFile {
         &self.age
+    }
+
+    pub fn key_file(&self) -> KeyFile {
+        if self.age.is_unlocked() {
+            KeyFile::Ready
+        } else if self.age.exists() {
+            KeyFile::Locked
+        } else if matches!(self.keychain.get("__probe__"), Err(KeyError::Unavailable(_))) {
+            KeyFile::New
+        } else {
+            KeyFile::Ready
+        }
     }
 
     fn resolve(&self, provider_id: &str) -> Result<Option<(SecretString, KeySource)>, KeyError> {
@@ -732,5 +763,31 @@ mod tests {
         assert_eq!(kc.get("selftest").unwrap().unwrap().expose_secret(), KEY);
         kc.delete("selftest").unwrap();
         assert!(kc.get("selftest").unwrap().is_none());
+    }
+
+    #[test]
+    fn without_a_keychain_a_passphrase_is_asked_for_before_the_first_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keys.age");
+        let open = || {
+            KeyStore::with_env(
+                Box::new(tests_support::NoKeychainBackend),
+                AgeFile::with_work_factor(path.clone(), 2),
+                Box::new(|_| None),
+            )
+        };
+        let s = open();
+        assert_eq!(s.key_file(), KeyFile::New);
+        let refused = s.set("groq", SecretString::from("value".to_string())).unwrap_err();
+        assert!(refused.to_string().contains("Providers page"));
+        s.age().unlock(SecretString::from("pass".to_string()));
+        assert_eq!(s.key_file(), KeyFile::Ready);
+        s.set("groq", SecretString::from("value".to_string())).unwrap();
+        let again = open();
+        assert_eq!(again.key_file(), KeyFile::Locked);
+        again.age().unlock(SecretString::from("wrong".to_string()));
+        again.age().lock();
+        assert_eq!(again.key_file(), KeyFile::Locked);
+        assert_eq!(tests_support::memory_store().key_file(), KeyFile::Ready);
     }
 }

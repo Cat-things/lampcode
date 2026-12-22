@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   commands,
+  type KeyFile,
   type ModelRef,
   type Project,
   type ProviderView_Serialize as ProviderView,
@@ -13,12 +14,15 @@ export type View =
   | { kind: "chat"; sessionId: string | null; projectId: string | null }
   | { kind: "sessions" }
   | { kind: "providers"; providerId?: string }
+  | { kind: "extensions" }
+  | { kind: "tools" }
+  | { kind: "vault" }
   | { kind: "settings" };
 
 type Ctx = {
   providers: ProviderView[];
   providerWarnings: string[];
-  ageLocked: boolean;
+  keyFile: KeyFile;
   sessions: SessionSummary[];
   projects: Project[];
   error: string | null;
@@ -34,7 +38,7 @@ type Ctx = {
 const AppDataContext = createContext<Ctx | null>(null);
 
 export function AppDataProvider({ children, lastModel }: { children: ReactNode; lastModel: ModelRef | null }) {
-  const [providers, setProviders] = useState<ProvidersState>({ providers: [], warnings: [], ageLocked: false });
+  const [providers, setProviders] = useState<ProvidersState>({ providers: [], warnings: [], keyFile: "ready" });
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +76,7 @@ export function AppDataProvider({ children, lastModel }: { children: ReactNode; 
       value={{
         providers: providers.providers,
         providerWarnings: providers.warnings,
-        ageLocked: providers.ageLocked,
+        keyFile: providers.keyFile,
         sessions,
         projects,
         error,

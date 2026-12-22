@@ -160,7 +160,7 @@ async fn bedrock_streams_text_and_usage_with_a_valid_signature() {
     assert_eq!(text(&evs), "Hello");
     assert!(
         evs.iter()
-            .any(|e| matches!(e, ChatEvent::Usage(u) if u.input == 7 && u.output == 3 && u.cached == 2))
+            .any(|e| matches!(e, ChatEvent::Usage(u) if u.input == 9 && u.output == 3 && u.cached == 2))
     );
     assert_eq!(
         evs.last(),

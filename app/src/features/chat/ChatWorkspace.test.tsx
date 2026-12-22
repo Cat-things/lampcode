@@ -31,7 +31,7 @@ const model = { providerId: "groq", modelId: "llama" };
 function setup(undo: () => unknown) {
   const sent: string[] = [];
   mockSettings({ lastModel: model }, (cmd) => {
-    if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], ageLocked: false };
+    if (cmd === "providers_list") return { providers: [provider("groq")], warnings: [], keyFile: "ready" };
     if (cmd === "projects_list") return [{ id: "p1", path: "/code/app", name: "app" }];
     if (cmd === "sessions_list") return [{ id: "s1", projectId: "p1", title: "Fix it", updatedAt: 1, model, mode: "ask" }];
     if (cmd === "session_messages") return [];

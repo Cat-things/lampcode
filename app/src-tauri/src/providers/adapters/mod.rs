@@ -150,7 +150,13 @@ pub async fn send(
     let info = ratelimit::parse(endpoint.preset.quirks.ratelimit_headers, resp.headers());
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        let retry = ratelimit::retry_after(resp.headers());
+        let retry = ratelimit::retry_after(resp.headers()).or_else(|| {
+            // No retry-after: an exhausted request budget says when it resets.
+            (info.requests_remaining == Some(0))
+                .then_some(info.reset_secs)
+                .flatten()
+                .map(|s| s.ceil() as u64)
+        });
         let body = resp.text().await.unwrap_or_default();
         return Err(ProviderError::from_status(status, &body, retry));
     }
@@ -207,7 +213,7 @@ where
             };
             let step = match next {
                 Some(Ok(i)) => r.state.on_item(i),
-                Some(Err(e)) => Err(ProviderError::Other(crate::security::redact(&e).into_owned())),
+                Some(Err(e)) => Err(ProviderError::Connection(crate::security::redact(&e).into_owned())),
                 None => Ok((r.state.on_eof(), true)),
             };
             match step {
@@ -235,6 +241,39 @@ mod tests {
     use super::*;
     use crate::providers::preset::parse_preset;
     use crate::security::net::Allowlist;
+
+    #[test]
+    fn images_use_each_protocols_own_part() {
+        use crate::providers::{ChatMessage, ChatRequest, ImageData, quirks::Quirks};
+        let req = ChatRequest {
+            messages: vec![ChatMessage {
+                images: vec![ImageData {
+                    mime: "image/png".into(),
+                    data: "QUJD".into(),
+                }],
+                ..ChatMessage::user("look")
+            }],
+            ..Default::default()
+        };
+        let q = Quirks::default();
+        let at = |v: serde_json::Value, p: &str| v.pointer(p).cloned().unwrap_or_default();
+        let url = "data:image/png;base64,QUJD";
+        assert_eq!(
+            at(openai_responses::build_body(&req), "/input/0/content/1/image_url"),
+            url
+        );
+        let a = anthropic::build_body(&req, &q);
+        assert_eq!(at(a.clone(), "/messages/0/content/0/source/media_type"), "image/png");
+        assert_eq!(at(a, "/messages/0/content/0/source/data"), "QUJD");
+        let g = gemini::build_body(&req, &q);
+        assert_eq!(at(g.clone(), "/input/0/content/1/type"), "image");
+        assert_eq!(at(g, "/input/0/content/1/data"), "QUJD");
+        let v = vertex::build_body(&req, &q);
+        assert_eq!(at(v, "/contents/0/parts/1/inlineData/mimeType"), "image/png");
+        let b = bedrock::build_body(&req, &q);
+        assert_eq!(at(b, "/messages/0/content/1/image/format"), "png");
+        assert_eq!(at(ollama::build_body(&req, &q), "/messages/0/images/0"), "QUJD");
+    }
 
     fn endpoint(protocol: &str) -> Endpoint {
         let preset = parse_preset(

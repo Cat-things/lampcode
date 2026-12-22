@@ -12,6 +12,8 @@ export const SHORTCUTS: { keys: string; what: string }[] = [
   { keys: "Ctrl+Shift+F", what: "Search chats" },
   { keys: "Ctrl+,", what: "Settings" },
   { keys: "Enter / Shift+Enter", what: "Send / new line" },
+  { keys: "Alt+Enter", what: "Steer the agent while it works (Enter queues)" },
+  { keys: "/", what: "Commands (in the composer)" },
   { keys: "Esc", what: "Stop the reply (in the composer)" },
   { keys: "Alt+Up / Alt+Down", what: "Move a provider in the rail" },
 ];
@@ -47,6 +49,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       },
       { id: "sessions", label: "Go to Sessions", run: go(() => setView({ kind: "sessions" })) },
       { id: "providers", label: "Go to Providers", run: go(() => setView({ kind: "providers" })) },
+      { id: "tools", label: "Go to Tools", run: go(() => setView({ kind: "tools" })) },
       { id: "settings", label: "Go to Settings", hint: "Ctrl+,", run: go(() => setView({ kind: "settings" })) },
       {
         id: "theme",

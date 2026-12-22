@@ -44,7 +44,7 @@ function setup(handlers: { list: () => unknown; rescan?: () => unknown }, onSele
       return {
         providers: [provider("lmstudio", { name: "LM Studio" }), provider("localai", { name: "LocalAI" }), provider("llamafile", { name: "llamafile" })],
         warnings: [],
-        ageLocked: false,
+        keyFile: "ready",
       };
     }
     if (cmd === "detect_list") {

@@ -1,5 +1,6 @@
 //! One command running in its own pseudo-terminal.
 
+use crate::security::mask::{Mask, MaskStream};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::io::Read;
 use std::path::Path;
@@ -87,7 +88,13 @@ impl Utf8Stream {
 }
 
 impl Session {
-    pub fn spawn(id: String, command: &str, cwd: &Path, env: &[(String, String)]) -> Result<Self, String> {
+    pub fn spawn(
+        id: String,
+        command: &str,
+        cwd: &Path,
+        env: &[(String, String)],
+        mask: Arc<Mask>,
+    ) -> Result<Self, String> {
         let (program, args) = super::shell_invocation(command, env);
         let pty = native_pty_system();
         let pair = pty
@@ -136,6 +143,28 @@ impl Session {
             let listener = Arc::clone(&listener);
             std::thread::spawn(move || {
                 let mut utf8 = Utf8Stream::default();
+                let mut masked = MaskStream::new(mask);
+                let emit = |text: String| {
+                    if text.is_empty() {
+                        return;
+                    }
+                    {
+                        let mut o = shared.lock().unwrap();
+                        o.text.push_str(&text);
+                        if o.text.len() > MAX_KEPT_BYTES {
+                            let mut cut = o.text.len() - MAX_KEPT_BYTES / 2;
+                            while !o.text.is_char_boundary(cut) {
+                                cut += 1;
+                            }
+                            o.text.drain(..cut);
+                            o.dropped += cut;
+                        }
+                    }
+                    let l = listener.lock().unwrap().clone();
+                    if let Some(l) = l {
+                        l(text);
+                    }
+                };
                 let mut buf = [0u8; 8192];
                 loop {
                     match reader.read(&mut buf) {
@@ -146,29 +175,11 @@ impl Session {
                                 let _ = writer.write_all(b"\x1b[1;1R");
                                 let _ = writer.flush();
                             }
-                            let text = utf8.push(&buf[..n]);
-                            if text.is_empty() {
-                                continue;
-                            }
-                            {
-                                let mut o = shared.lock().unwrap();
-                                o.text.push_str(&text);
-                                if o.text.len() > MAX_KEPT_BYTES {
-                                    let mut cut = o.text.len() - MAX_KEPT_BYTES / 2;
-                                    while !o.text.is_char_boundary(cut) {
-                                        cut += 1;
-                                    }
-                                    o.text.drain(..cut);
-                                    o.dropped += cut;
-                                }
-                            }
-                            let l = listener.lock().unwrap().clone();
-                            if let Some(l) = l {
-                                l(text);
-                            }
+                            emit(masked.push(&utf8.push(&buf[..n])));
                         }
                     }
                 }
+                emit(masked.finish());
                 let _ = eof_tx.send(());
             });
         }

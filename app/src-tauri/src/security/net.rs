@@ -5,7 +5,8 @@
 use crate::security::redact;
 use serde::Serialize;
 use specta::Type;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -20,10 +21,11 @@ pub struct BlockedAttempt {
 }
 
 /// Hosts the app may talk to, each with why it is allowed (shown in
-/// Settings > Privacy > Network).
+/// Settings > Privacy > Network). A host can have several reasons (a provider and an MCP server
+/// on the same machine) and stays allowed until the last one goes.
 #[derive(Debug, Default)]
 pub struct Allowlist {
-    hosts: RwLock<BTreeMap<String, String>>,
+    hosts: RwLock<BTreeMap<String, BTreeSet<String>>>,
     blocked: Mutex<VecDeque<BlockedAttempt>>,
 }
 
@@ -42,7 +44,9 @@ impl Allowlist {
         self.hosts
             .write()
             .unwrap()
-            .insert(normalize_host(host), reason.to_string());
+            .entry(normalize_host(host))
+            .or_default()
+            .insert(reason.to_string());
     }
 
     pub fn revoke(&self, host: &str) {
@@ -52,9 +56,12 @@ impl Allowlist {
     /// Replace every entry with the given source label, keeping the others.
     pub fn replace_source(&self, source: &str, hosts: impl IntoIterator<Item = String>) {
         let mut map = self.hosts.write().unwrap();
-        map.retain(|_, r| r != source);
+        map.retain(|_, reasons| {
+            reasons.remove(source);
+            !reasons.is_empty()
+        });
         for h in hosts {
-            map.insert(normalize_host(&h), source.to_string());
+            map.entry(normalize_host(&h)).or_default().insert(source.to_string());
         }
     }
 
@@ -67,7 +74,7 @@ impl Allowlist {
             .read()
             .unwrap()
             .iter()
-            .map(|(h, r)| (h.clone(), r.clone()))
+            .map(|(h, r)| (h.clone(), r.iter().cloned().collect::<Vec<_>>().join(", ")))
             .collect()
     }
 
@@ -121,9 +128,104 @@ fn check_redirect(previous: &[reqwest::Url], next: &reqwest::Url, list: &Allowli
     }
 }
 
+/// Addresses that are not on the public internet: this computer, the local network, and ranges
+/// that translate to them.
+fn is_private_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, c, _] = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || a == 0
+                || a >= 224
+                || (a == 100 && (64..128).contains(&b))
+                || (a == 192 && b == 0 && c == 0)
+                || (a == 198 && (b == 18 || b == 19))
+        }
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            let v4 = |hi: u16, lo: u16| is_private_ip(Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo)).into());
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
+                || (s[..5] == [0; 5] && v4(s[6], s[7]))
+                || (s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] && v4(s[6], s[7]))
+                || (s[0] == 0x2002 && v4(s[1], s[2]))
+        }
+    }
+}
+
+/// A host on this computer or the local network, judged by the address or name alone. A public
+/// name that resolves to a private address is caught when connecting, see [`PublicOnly`].
+pub fn is_local_host(host: &str) -> bool {
+    let h = normalize_host(host);
+    let bare = h.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = bare.parse::<IpAddr>() {
+        return is_private_ip(ip);
+    }
+    !h.contains('.')
+        || [".localhost", ".local", ".internal", ".lan", ".home.arpa"]
+            .iter()
+            .any(|s| h.ends_with(s))
+}
+
+/// Part of the error for a public name with a private address.
+pub const PRIVATE_ADDRESS: &str = "the name points to a private address";
+
+/// Name lookup that refuses private addresses, so a web page's name can't be pointed at a
+/// service on the user's own network. Checked at connect time: there is no second lookup that
+/// could answer differently.
+struct PublicOnly {
+    /// The user's own proxy may well be on the local network.
+    proxies: Vec<String>,
+}
+
+impl PublicOnly {
+    fn from_env() -> Self {
+        let vars = [
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        ];
+        let host = |v: String| {
+            let url = if v.contains("://") { v } else { format!("http://{v}") };
+            reqwest::Url::parse(&url).ok()?.host_str().map(normalize_host)
+        };
+        Self {
+            proxies: vars
+                .iter()
+                .filter_map(|k| std::env::var(k).ok())
+                .filter_map(host)
+                .collect(),
+        }
+    }
+}
+
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        let trusted = self.proxies.contains(&normalize_host(&host));
+        Box::pin(async move {
+            let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            if !trusted && found.iter().any(|a| is_private_ip(a.ip())) {
+                return Err(PRIVATE_ADDRESS.into());
+            }
+            Ok(Box::new(found.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
 #[derive(Clone)]
 pub struct GuardedClient {
     client: reqwest::Client,
+    /// Never follows a redirect and never connects to a private address (web pages).
+    public: reqwest::Client,
     /// Same defaults, but never follows a redirect (used for probes).
     no_redirect: reqwest::Client,
     allowlist: Arc<Allowlist>,
@@ -157,8 +259,17 @@ impl GuardedClient {
             .user_agent(concat!("LampCode/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("http client builds");
+        let public = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .dns_resolver(Arc::new(PublicOnly::from_env()))
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(30))
+            .user_agent(concat!("LampCode/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("http client builds");
         Self {
             client,
+            public,
             no_redirect,
             allowlist,
             follow_redirects: true,
@@ -214,6 +325,24 @@ impl GuardedClient {
 }
 
 impl GuardedClient {
+    /// One request to a web page or API whose host the user (or their mode) approved for this call.
+    /// Nothing is added to the allowlist and redirects are returned, never followed. Unless the
+    /// address itself is a local one, a connection to a private address is refused.
+    pub fn page_request(
+        &self,
+        method: reqwest::Method,
+        url: &reqwest::Url,
+    ) -> Result<reqwest::RequestBuilder, NetError> {
+        let host = url.host_str().ok_or(NetError::BadUrl)?;
+        let u = self.check(url.as_str(), Some(host))?;
+        let client = if is_local_host(host) {
+            &self.no_redirect
+        } else {
+            &self.public
+        };
+        Ok(client.request(method, u))
+    }
+
     /// Like [`request_once_to`](Self::request_once_to), but a redirect is returned
     /// to the caller as a plain response and never followed.
     pub fn request_once_to_no_redirect(
@@ -248,6 +377,68 @@ mod tests {
         let blocked = list.blocked();
         assert_eq!(blocked.len(), 1);
         assert_eq!(blocked[0].host, "evil.example.com");
+    }
+
+    #[test]
+    fn local_hosts_are_told_apart_from_public_ones() {
+        for h in [
+            "localhost",
+            "LOCALHOST.",
+            "a.localhost",
+            "printer.local",
+            "db.internal",
+            "nas",
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "[::1]",
+            "[fd00::1]",
+            "[fe80::1]",
+            "[::ffff:10.0.0.1]",
+            "[64:ff9b::7f00:1]",
+            "[2002:7f00:1::]",
+        ] {
+            assert!(is_local_host(h), "{h}");
+        }
+        for h in [
+            "example.com",
+            "localhost.example.com",
+            "8.8.8.8",
+            "[2606:4700::1111]",
+            "172.32.0.1",
+            "100.128.0.1",
+        ] {
+            assert!(!is_local_host(h), "{h}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_public_name_with_a_private_address_is_refused_when_connecting() {
+        use reqwest::dns::Resolve;
+        let name = || "localhost".parse::<reqwest::dns::Name>().unwrap();
+        let strict = PublicOnly { proxies: vec![] };
+        let Err(e) = strict.resolve(name()).await else {
+            panic!("must refuse")
+        };
+        assert_eq!(e.to_string(), PRIVATE_ADDRESS);
+        let proxy = PublicOnly {
+            proxies: vec!["localhost".into()],
+        };
+        assert!(proxy.resolve(name()).await.is_ok());
+    }
+
+    #[test]
+    fn a_page_request_adds_nothing_to_the_allowlist() {
+        let list = Allowlist::new();
+        let c = GuardedClient::new(list.clone());
+        let u = reqwest::Url::parse("https://docs.example.com/x").unwrap();
+        assert!(c.page_request(reqwest::Method::GET, &u).is_ok());
+        assert!(!list.is_allowed("docs.example.com"));
+        assert!(c.request(reqwest::Method::GET, u.as_str()).is_err());
     }
 
     #[test]
@@ -286,6 +477,17 @@ mod tests {
         list.replace_source("providers", ["b.com".to_string()]);
         assert!(!list.is_allowed("a.com"));
         assert!(list.is_allowed("b.com") && list.is_allowed("mcp.local"));
+    }
+
+    #[test]
+    fn a_host_shared_by_two_sources_stays_until_both_drop_it() {
+        let list = Allowlist::new();
+        list.replace_source("providers", ["127.0.0.1".to_string()]);
+        list.replace_source("mcp", ["127.0.0.1".to_string()]);
+        list.replace_source("mcp", []);
+        assert_eq!(list.entries(), [("127.0.0.1".to_string(), "providers".to_string())]);
+        list.replace_source("providers", []);
+        assert!(!list.is_allowed("127.0.0.1"));
     }
 
     #[test]

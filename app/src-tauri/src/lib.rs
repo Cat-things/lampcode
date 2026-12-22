@@ -1,11 +1,14 @@
 pub mod agent;
 pub mod ipc;
+pub mod mcp;
 pub mod media;
 pub mod providers;
 pub mod pty;
 pub mod security;
 pub mod storage;
 pub mod tools;
+pub mod update;
+pub mod web;
 
 use providers::catalog::Catalog;
 use providers::hub::Hub;
@@ -35,8 +38,21 @@ fn startup_settings(read: Result<storage::Settings, storage::StorageError>, hub:
     }
 }
 
+/// Warnings go to stderr, through `redact()`. `RUST_LOG` changes the level. Nothing is written to
+/// a file.
+fn log_to_stderr() {
+    use tracing_subscriber::EnvFilter;
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(false)
+        .with_writer(security::redact::RedactingMakeWriter(std::io::stderr))
+        .try_init();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    log_to_stderr();
     let builder = ipc::builder();
     // Read LAMPCODE_HOP once at startup: a LampCode started by an agent backend knows its depth.
     agent::hop::process();
@@ -61,6 +77,7 @@ pub fn run() {
             let hub = Hub::new(registry, catalog, Allowlist::new());
             hub.register_env_vars(&keys);
             let settings = startup_settings(tauri::async_runtime::block_on(db.settings()), &hub);
+            ipc::allow_extensions(&hub, &settings);
             hub.set_params(settings.provider_params);
             hub.set_enabled_keyless(settings.remote_optin);
             hub.set_variants(settings.provider_variant);
@@ -70,12 +87,18 @@ pub fn run() {
                 data_dir.join("checkpoints"),
             )));
             app.manage(std::sync::Arc::new(media::MediaStore::new(data_dir.join("media"))));
+            app.manage(std::sync::Arc::new(tools::maker::Maker::new(
+                tools::maker::store::ToolStore::new(db.clone(), data_dir.join("tools")),
+            )));
             app.manage(db);
             app.manage(keys);
+            app.manage(mcp::Manager::new(hub.client().clone()));
             app.manage(hub);
+            app.manage(std::sync::Arc::new(security::vault::UsedSecrets::default()));
             app.manage(ipc::Turns::default());
             app.manage(ipc::AgentState::default());
             app.manage(ipc::PendingImport::default());
+            app.manage(ipc::Drafts::default());
             // One scan at startup (loopback only); after that only the Rescan button probes.
             if app.state::<Hub>().start_scan() {
                 let handle = app.handle().clone();
@@ -83,12 +106,19 @@ pub fn run() {
             }
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // Remember what the user dropped; the frontend asks for it without naming paths.
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                window.state::<ipc::Drafts>().on_dropped(paths);
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
             // Commands the agent started must not outlive the app.
             if let tauri::RunEvent::Exit = event {
                 app.state::<ipc::AgentState>().kill_all();
+                app.state::<std::sync::Arc<mcp::Manager>>().shutdown();
             }
         });
 }

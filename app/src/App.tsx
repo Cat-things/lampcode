@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
 import { Chat } from "./features/chat/Chat";
 import { UpdatePrompt } from "./features/onboarding/UpdatePrompt";
+import { UpdateNotice } from "./features/onboarding/UpdateNotice";
 import { RecapLauncher } from "./features/recap/RecapLauncher";
 import { CommandPalette } from "./features/palette/CommandPalette";
+import { ExtensionsPage } from "./features/extensions/ExtensionsPage";
 import { ProvidersPage } from "./features/providers/ProvidersPage";
 import { SessionsPage } from "./features/sessions/SessionsPage";
 import { Sidebar } from "./features/sessions/Sidebar";
 import { SettingsPage } from "./features/settings/SettingsPage";
-import { IconChat, IconGear, IconPlug, IconStack } from "./lib/icons";
+import { ToolsPage } from "./features/tools/ToolsPage";
+import { VaultPage } from "./features/vault/VaultPage";
+import { IconChat, IconGear, IconKey, IconPlug, IconPuzzle, IconStack, IconTool } from "./lib/icons";
+import { ErrorBoundary } from "./lib/ErrorBoundary";
 import { SettingsProvider, useSettings } from "./settings/SettingsProvider";
 import { AppDataProvider, useAppData, type View } from "./state/AppData";
 
@@ -15,6 +20,9 @@ const RAIL: { kind: View["kind"]; label: string; icon: typeof IconChat }[] = [
   { kind: "chat", label: "Home", icon: IconChat },
   { kind: "sessions", label: "Sessions", icon: IconStack },
   { kind: "providers", label: "Providers", icon: IconPlug },
+  { kind: "extensions", label: "Extensions", icon: IconPuzzle },
+  { kind: "tools", label: "Tools", icon: IconTool },
+  { kind: "vault", label: "Vault", icon: IconKey },
   { kind: "settings", label: "Settings", icon: IconGear },
 ];
 
@@ -64,15 +72,35 @@ function Shell() {
         ))}
       </nav>
       {view.kind === "chat" && <Sidebar />}
-      <main className="min-w-0 flex-1 overflow-hidden">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <UpdateNotice />
+        <div className="min-h-0 flex-1 overflow-hidden">
+        <ErrorBoundary key={view.kind} what="This page">
         {view.kind === "chat" && <Chat sessionId={view.sessionId} projectId={view.projectId} />}
         {view.kind === "sessions" && <SessionsPage />}
         {view.kind === "providers" && <ProvidersPage initial={view.providerId} />}
+        {view.kind === "extensions" && (
+          <div className="h-full overflow-y-auto">
+            <ExtensionsPage />
+          </div>
+        )}
+        {view.kind === "tools" && (
+          <div className="h-full overflow-y-auto">
+            <ToolsPage />
+          </div>
+        )}
+        {view.kind === "vault" && (
+          <div className="h-full overflow-y-auto">
+            <VaultPage />
+          </div>
+        )}
         {view.kind === "settings" && (
           <div className="h-full overflow-y-auto">
             <SettingsPage />
           </div>
         )}
+        </ErrorBoundary>
+        </div>
       </main>
       {palette && <CommandPalette onClose={() => setPalette(false)} />}
     </div>

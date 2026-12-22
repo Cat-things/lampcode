@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   commands,
+  type Chain,
   type ModelEntry_Serialize as ModelEntry,
   type ModelRef,
+  type ReadyCli,
   type RateLimitInfo_Serialize as RateLimitInfo,
 } from "../../ipc/bindings";
 import { formatContext, formatPrice } from "../../lib/format";
@@ -10,6 +12,8 @@ import { IconEye, IconStar, IconTool } from "../../lib/icons";
 import { useSettings } from "../../settings/SettingsProvider";
 import { useAppData } from "../../state/AppData";
 import { ProviderRail, isEuHosted, usable } from "../providers/Rail";
+import { ChainEditor } from "./ChainEditor";
+import { chainRef, isChain } from "./chains";
 import { SORTS, filterModels, isTextModel, loadSpeeds, mediaOutputs, modelKey, sortModels, type SortKey } from "./sortModels";
 
 /** Providers whose live list was already requested this app session. */
@@ -47,10 +51,23 @@ export function HeadroomBars({ value }: { value: number | null }) {
   );
 }
 
-export function ModelPicker({ value, onChange }: { value: ModelRef | null; onChange: (m: ModelRef) => void }) {
+export function ModelPicker({
+  value,
+  onChange,
+  openSignal = 0,
+}: {
+  value: ModelRef | null;
+  onChange: (m: ModelRef) => void;
+  /** Opens the picker when it changes (`/model`). */
+  openSignal?: number;
+}) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (openSignal) setOpen(true);
+  }, [openSignal]);
   const button = useRef<HTMLButtonElement>(null);
-  const label = value ? value.modelId : "Choose a model";
+  const [editing, setEditing] = useState(false);
+  const label = value ? (isChain(value) ? `Chain: ${value.modelId}` : value.modelId) : "Choose a model";
   return (
     <div className="relative">
       <button
@@ -75,6 +92,18 @@ export function ModelPicker({ value, onChange }: { value: ModelRef | null; onCha
             setOpen(false);
             button.current?.focus();
           }}
+          onEditChains={() => {
+            setOpen(false);
+            setEditing(true);
+          }}
+        />
+      )}
+      {editing && (
+        <ChainEditor
+          onClose={() => {
+            setEditing(false);
+            button.current?.focus();
+          }}
         />
       )}
     </div>
@@ -85,15 +114,19 @@ export function PickerPanel({
   value,
   onPick,
   onClose,
+  onEditChains,
 }: {
   value: ModelRef | null;
   onPick: (m: ModelRef) => void;
   onClose: () => void;
+  onEditChains: () => void;
 }) {
   const { providers } = useAppData();
   const { settings, edit } = useSettings();
   const ready = providers.filter(usable);
   const [models, setModels] = useState<ModelEntry[]>([]);
+  const [chains, setChains] = useState<Chain[]>([]);
+  const [clis, setClis] = useState<ReadyCli[]>([]);
   const [limits, setLimits] = useState<Record<string, RateLimitInfo>>({});
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("cheapest");
@@ -117,6 +150,14 @@ export function PickerPanel({
 
   useEffect(() => {
     let alive = true;
+    commands.agentClisReady().then((c) => alive && setClis(c), () => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
     const ids = readyIds ? readyIds.split(",") : [];
     commands.ratelimits().then((r) => alive && setLimits(r as Record<string, RateLimitInfo>), () => {});
     Promise.all(
@@ -132,7 +173,12 @@ export function PickerPanel({
         }
         return list;
       }),
-    ).then((lists) => alive && setModels(lists.flat()));
+    ).then(async (lists) => {
+      if (alive) setModels(lists.flat());
+      // After the live lists: the built-in chain is made of what the providers serve now.
+      const all = await commands.chainsList().catch(() => null);
+      if (alive) setChains((all ?? []).filter((c) => c.steps.length > 0));
+    });
     return () => {
       alive = false;
     };
@@ -174,7 +220,7 @@ export function PickerPanel({
       role="dialog"
       aria-label="Choose a model"
       onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="absolute bottom-10 left-0 z-30 flex h-[28rem] w-[min(46rem,calc(100vw-6rem))] overflow-hidden rounded-xl border border-line-strong bg-surface-2 shadow-2xl"
+      className="absolute bottom-10 left-0 z-30 flex h-[28rem] w-[max(20rem,min(46rem,calc(100vw-26rem)))] overflow-hidden rounded-xl border border-line-strong bg-surface-2 shadow-2xl"
     >
       <div className="w-14 shrink-0 overflow-y-auto border-r border-line py-2">
         <ProviderRail
@@ -185,7 +231,7 @@ export function PickerPanel({
         />
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 border-b border-line p-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line p-2">
           <input
             ref={search}
             type="search"
@@ -200,7 +246,7 @@ export function PickerPanel({
                 panel.current?.querySelector<HTMLElement>("[role=option]")?.focus();
               }
             }}
-            className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-night px-2"
+            className="h-8 min-w-0 flex-1 basis-40 rounded-md border border-line-strong bg-night px-2"
           />
           <label className="sr-only" htmlFor="model-sort">
             Sort
@@ -246,6 +292,43 @@ export function PickerPanel({
             Image/Video
           </button>
         </div>
+        {ready.length > 0 && !mediaOnly && (
+          <div role="group" aria-label="Fallback chains" className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2">
+            <span className="text-xs text-ink-faint">Chains</span>
+            {chains.map((c) => (
+              <button
+                key={c.name}
+                type="button"
+                aria-pressed={isChain(value) && value?.modelId === c.name}
+                title={c.steps.map((s) => s.modelId).join(" → ")}
+                onClick={() => onPick(chainRef(c))}
+                className="h-7 rounded-md border border-line-strong px-2 text-xs hover:bg-surface-3 aria-pressed:border-beam aria-pressed:text-beam"
+              >
+                {c.name}
+              </button>
+            ))}
+            <button type="button" onClick={onEditChains} className="h-7 rounded-md px-2 text-xs text-ink-muted hover:bg-surface-3 hover:text-ink">
+              Edit chains
+            </button>
+          </div>
+        )}
+        {clis.length > 0 && !mediaOnly && (
+          <div role="group" aria-label="Agent CLIs" className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2">
+            <span className="text-xs text-ink-faint">Run the chat through</span>
+            {clis.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={value?.providerId === `agent:${c.id}`}
+                title={`${c.name} runs in the project folder with its own tools, login and permissions.`}
+                onClick={() => onPick({ providerId: `agent:${c.id}`, modelId: c.id })}
+                className="h-7 rounded-md border border-line-strong px-2 text-xs hover:bg-surface-3 aria-pressed:border-beam aria-pressed:text-beam"
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        )}
         {mediaOnly && (
           <p className="border-b border-line px-3 py-1.5 text-xs text-ink-faint">
             Image and video models are listed for reference. Only models that write text can answer a chat.

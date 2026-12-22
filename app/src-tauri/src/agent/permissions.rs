@@ -5,8 +5,12 @@
 //! secret-looking files always need a per-file approval, and Plan mode never changes anything.
 //! The outbound allowlist is enforced below this layer, in the HTTP client, for every mode.
 
+use crate::mcp::McpPolicy;
 use crate::security::danger::DangerList;
 use crate::security::guard::PathCheck;
+use crate::security::vault::VaultEntry;
+use crate::tools::maker::{CustomEffect, EnvSource, TestResult, ToolSheet};
+use crate::tools::vault::{VaultEffect, VaultUseKind};
 use crate::tools::{Effect, FileDiff};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -37,6 +41,20 @@ pub enum AllowRule {
     File { path: String },
     /// Generations with one media model, at its usual price.
     Generate { provider: String, model: String },
+    /// One tool of one MCP server.
+    Mcp { server: String, tool: String },
+    /// Pages of one web host.
+    Web { host: String },
+    /// One version of a custom tool.
+    Custom { tool: String, hash: String },
+    /// These vault entries with one command prefix.
+    VaultCommand { entries: Vec<String>, prefix: String },
+    /// One vault entry with one method on one host.
+    VaultRequest {
+        entry: String,
+        method: String,
+        host: String,
+    },
 }
 
 pub struct Rules<'a> {
@@ -78,6 +96,61 @@ pub enum ApprovalKind {
         estimate: Option<f64>,
         save_as: Option<String>,
     },
+    /// A tool of an MCP server.
+    Mcp {
+        server: String,
+        tool: String,
+        arguments: String,
+        /// Where the arguments go, when the server is not on this computer.
+        host: Option<String>,
+    },
+    /// Reading a web page.
+    Web {
+        url: String,
+        host: String,
+    },
+    /// Calling a custom tool the user approved earlier.
+    CustomTool {
+        tool: String,
+        arguments: String,
+        /// What it may do, in plain words.
+        access: Vec<String>,
+        env: Vec<EnvSource>,
+    },
+    /// Running the tests of a tool that isn't approved.
+    ToolTest {
+        sheet: Box<ToolSheet>,
+    },
+    /// Adding a new tool, or a new version, after its tests ran.
+    ToolSave {
+        sheet: Box<ToolSheet>,
+        results: Vec<TestResult>,
+    },
+    ToolDelete {
+        name: String,
+        project: bool,
+    },
+    /// A command that gets vault entries as environment variables.
+    VaultCommand {
+        command: String,
+        cwd: String,
+        entries: Vec<String>,
+    },
+    /// A request with a vault entry as a header.
+    VaultRequest {
+        method: String,
+        url: String,
+        host: String,
+        entry: String,
+        header: String,
+        /// Other headers and the body.
+        content: String,
+    },
+    /// The agent asks the user something. Answered with `Reply`, or `Deny` to skip it.
+    Question {
+        question: String,
+        options: Vec<String>,
+    },
 }
 
 /// What the approval card shows. Filled in by the loop with the call id and provider name.
@@ -109,7 +182,13 @@ pub enum ApprovalAnswer {
     AllowOnce,
     AlwaysAllow,
     Deny,
-    DenyWithFeedback { feedback: String },
+    DenyWithFeedback {
+        feedback: String,
+    },
+    /// The answer to a question. Approves nothing.
+    Reply {
+        text: String,
+    },
 }
 
 /// Shell syntax that chains, pipes, redirects or substitutes: a command with any of it never
@@ -132,7 +211,7 @@ pub fn command_allowed(cmd: &str, allow: &[AllowRule]) -> bool {
                     .strip_prefix(prefix.as_str())
                     .is_some_and(|rest| rest.starts_with(' '))
         }
-        AllowRule::File { .. } | AllowRule::Generate { .. } => false,
+        _ => false,
     })
 }
 
@@ -222,10 +301,213 @@ fn decide_generate(mode: Mode, g: &crate::tools::media::GenerateEffect, rules: &
     )
 }
 
+/// The user's rule for the tool comes first, then the mode, where a call counts as a command:
+/// LampCode can't know what it does. "Ask" is a choice made for this one tool, so it holds in
+/// Yolo too.
+fn decide_mcp(mode: Mode, m: &crate::tools::mcp::McpEffect, rules: &Rules) -> Decision {
+    if mode == Mode::Plan {
+        return Decision::Deny(PLAN_DENIED.into());
+    }
+    let kind = ApprovalKind::Mcp {
+        server: m.server.clone(),
+        tool: m.tool.clone(),
+        arguments: m.arguments.clone(),
+        host: m.host.clone(),
+    };
+    let remembered = rules
+        .allow
+        .iter()
+        .any(|r| matches!(r, AllowRule::Mcp { server, tool } if *server == m.server_id && *tool == m.tool));
+    match m.policy {
+        McpPolicy::Off => return Decision::Deny("The user turned this tool off.".into()),
+        McpPolicy::Ask => return ask(kind, None, None),
+        McpPolicy::Allow => return Decision::Run,
+        McpPolicy::Mode if mode == Mode::Yolo || remembered => return Decision::Run,
+        McpPolicy::Mode => {}
+    }
+    if m.destructive {
+        return ask(kind, Some("The server says this tool can destroy data".into()), None);
+    }
+    if mode == Mode::Auto {
+        return Decision::Run;
+    }
+    ask(
+        kind,
+        None,
+        Some(AllowRule::Mcp {
+            server: m.server_id.clone(),
+            tool: m.tool.clone(),
+        }),
+    )
+}
+
+/// A page address can carry data out, so each new host asks in every mode but Yolo. Addresses on
+/// this computer or the local network ask each time: a page there can be a control panel.
+fn decide_web(mode: Mode, w: &crate::tools::web::WebEffect, rules: &Rules) -> Decision {
+    let remembered = || {
+        rules
+            .allow
+            .iter()
+            .any(|r| matches!(r, AllowRule::Web { host } if *host == w.host))
+    };
+    if mode == Mode::Yolo || (!w.local && remembered()) {
+        return Decision::Run;
+    }
+    let kind = ApprovalKind::Web {
+        url: w.url.clone(),
+        host: w.host.clone(),
+    };
+    if w.local {
+        let why = "This address is on your computer or local network";
+        return ask(kind, Some(why.into()), None);
+    }
+    ask(kind, None, Some(AllowRule::Web { host: w.host.clone() }))
+}
+
+/// A custom tool is treated like a command. One that gets a vault entry asks like any other use
+/// of the vault, and a macro runs because each of its steps is checked by itself.
+fn decide_custom(mode: Mode, c: &CustomEffect, rules: &Rules) -> Decision {
+    if mode == Mode::Plan {
+        return Decision::Deny(PLAN_DENIED.into());
+    }
+    let rule = AllowRule::Custom {
+        tool: c.name.clone(),
+        hash: c.hash.clone(),
+    };
+    let secret = !c.vault().is_empty();
+    let run = match mode {
+        Mode::Yolo => !secret,
+        _ if c.danger => false,
+        _ => c.is_macro || (mode == Mode::Auto && !secret),
+    };
+    if run || (!c.danger && rules.allow.contains(&rule)) {
+        return Decision::Run;
+    }
+    ask(
+        ApprovalKind::CustomTool {
+            tool: c.name.clone(),
+            arguments: c.arguments.clone(),
+            access: c.access.clone(),
+            env: c.env.clone(),
+        },
+        c.danger
+            .then(|| "This tool is marked as dangerous, so it asks every time".to_string()),
+        (!c.danger).then_some(rule),
+    )
+}
+
+/// Every use of a vault entry asks, Yolo included, until the user allows that entry with that
+/// command prefix (or method and host) for the chat. Outside the entry's scope it is refused
+/// without asking: the user set the scope when nobody was talking them into anything.
+fn decide_vault(mode: Mode, v: &VaultEffect, rules: &Rules) -> Decision {
+    if mode == Mode::Plan {
+        return Decision::Deny(PLAN_DENIED.into());
+    }
+    let refused = |e: &VaultEntry, what: &str, scope: &[String]| {
+        let scope = if scope.is_empty() {
+            "none".into()
+        } else {
+            scope.join(", ")
+        };
+        Decision::Deny(format!(
+            "The vault entry {} may not be used with this {what}. Allowed: {scope}. Chained or piped commands have to be \
+listed in full. Only the user can change this, on the Vault page.",
+            e.name
+        ))
+    };
+    match &v.action {
+        VaultUseKind::Command { command, cwd } => {
+            if let Some(e) = v.entries.iter().find(|e| !e.allows_command(command)) {
+                return refused(e, "command", &e.scope.commands);
+            }
+            let danger = rules
+                .danger
+                .matches(command)
+                .map(|r| r.reason)
+                .or_else(|| (!cwd.inside).then(|| "Runs outside the project folder".to_string()));
+            let entries = v.names();
+            let remembered = rules.allow.iter().any(|r| match r {
+                AllowRule::VaultCommand {
+                    entries: allowed,
+                    prefix,
+                } => {
+                    entries.iter().all(|e| allowed.contains(e))
+                        && command_allowed(command, &[AllowRule::Command { prefix: prefix.clone() }])
+                }
+                _ => false,
+            });
+            if remembered && danger.is_none() {
+                return Decision::Run;
+            }
+            let always = danger.is_none().then(|| AllowRule::VaultCommand {
+                entries: entries.clone(),
+                prefix: suggest_prefix(command),
+            });
+            ask(
+                ApprovalKind::VaultCommand {
+                    command: command.clone(),
+                    cwd: cwd.display.clone(),
+                    entries,
+                },
+                danger,
+                always,
+            )
+        }
+        VaultUseKind::Request {
+            method,
+            url,
+            host,
+            header,
+            body,
+        } => {
+            if let Some(e) = v.entries.iter().find(|e| !e.allows_host(host)) {
+                return refused(e, "host", &e.scope.hosts);
+            }
+            let entry = v.names().join(", ");
+            let rule = AllowRule::VaultRequest {
+                entry: entry.clone(),
+                method: method.clone(),
+                host: host.clone(),
+            };
+            if rules.allow.contains(&rule) {
+                return Decision::Run;
+            }
+            ask(
+                ApprovalKind::VaultRequest {
+                    method: method.clone(),
+                    url: url.clone(),
+                    host: host.clone(),
+                    entry,
+                    header: header.clone(),
+                    content: body.clone(),
+                },
+                None,
+                Some(rule),
+            )
+        }
+    }
+}
+
 pub fn decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision {
     match effect {
         Effect::None => Decision::Run,
         Effect::Generate(g) => decide_generate(mode, g, rules),
+        Effect::Mcp(m) => decide_mcp(mode, m, rules),
+        Effect::Web(w) => decide_web(mode, w, rules),
+        Effect::Vault(v) => decide_vault(mode, v, rules),
+        Effect::Custom(c) => decide_custom(mode, c, rules),
+        Effect::Maker if mode == Mode::Plan => Decision::Deny(PLAN_DENIED.into()),
+        // Not a free pass: the flow in `agent/maker.rs` asks before it does anything.
+        Effect::Maker => Decision::Run,
+        // A question is not a permission: it waits for the user in every mode.
+        Effect::Question { question, options } => ask(
+            ApprovalKind::Question {
+                question: question.clone(),
+                options: options.clone(),
+            },
+            None,
+            None,
+        ),
         Effect::Read(paths) => {
             if let Some(p) = paths.iter().find(|p| p.secret.is_some()) {
                 return ask(
@@ -558,5 +840,88 @@ mod tests {
         assert_eq!(short(&decide(Mode::Yolo, &secret, &rules)), D::Deny);
         let fine = generate(vec![path("assets/x.png", true, false)]);
         assert_eq!(short(&decide(Mode::Ask, &fine, &rules)), D::Ask);
+    }
+
+    #[test]
+    fn web_pages_ask_per_host_and_questions_always_wait() {
+        let danger = DangerList::defaults();
+        let allow = [
+            AllowRule::Web {
+                host: "docs.example".into(),
+            },
+            AllowRule::Web {
+                host: "localhost".into(),
+            },
+        ];
+        let page = |host: &str, local| {
+            Effect::Web(crate::tools::web::WebEffect {
+                url: format!("https://{host}/"),
+                host: host.into(),
+                local,
+            })
+        };
+        let question = Effect::Question {
+            question: "Which?".into(),
+            options: vec![],
+        };
+        for mode in [Mode::Ask, Mode::AcceptEdits, Mode::Plan, Mode::Auto, Mode::Yolo] {
+            let run = |e: &Effect| short(&decide(mode, e, &Rules { danger, allow: &allow }));
+            let yolo = mode == Mode::Yolo;
+            assert_eq!(run(&page("docs.example", false)), D::Run, "{mode:?}");
+            assert_eq!(
+                run(&page("evil.docs.example", false)),
+                if yolo { D::Run } else { D::Ask },
+                "{mode:?}"
+            );
+            assert_eq!(
+                run(&page("localhost", true)),
+                if yolo { D::Run } else { D::AskDanger },
+                "{mode:?}"
+            );
+            assert_eq!(run(&question), D::Ask, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn mcp_calls_follow_the_tool_rule_then_the_mode() {
+        let danger = DangerList::new(&[], &[]).unwrap();
+        let call = |policy, destructive| {
+            Effect::Mcp(Box::new(crate::tools::mcp::McpEffect {
+                server_id: "docs".into(),
+                server: "Docs".into(),
+                tool: "search".into(),
+                arguments: "{}".into(),
+                host: None,
+                policy,
+                destructive,
+            }))
+        };
+        let run = |mode, policy, destructive, allow: &[AllowRule]| {
+            let rules = Rules { danger: &danger, allow };
+            decide(mode, &call(policy, destructive), &rules)
+        };
+        let asks = |d: &Decision| matches!(d, Decision::Ask(_));
+        for mode in [Mode::Ask, Mode::AcceptEdits] {
+            assert!(asks(&run(mode, McpPolicy::Mode, false, &[])));
+        }
+        assert_eq!(run(Mode::Auto, McpPolicy::Mode, false, &[]), Decision::Run);
+        assert!(asks(&run(Mode::Auto, McpPolicy::Mode, true, &[])), "destructive");
+        assert_eq!(run(Mode::Yolo, McpPolicy::Mode, true, &[]), Decision::Run);
+        for mode in [Mode::Ask, Mode::AcceptEdits, Mode::Auto, Mode::Yolo] {
+            assert!(asks(&run(mode, McpPolicy::Ask, false, &[])), "{mode:?}");
+            assert_eq!(run(mode, McpPolicy::Allow, true, &[]), Decision::Run, "{mode:?}");
+        }
+        for policy in [McpPolicy::Mode, McpPolicy::Ask, McpPolicy::Allow] {
+            assert_eq!(run(Mode::Plan, policy, false, &[]), Decision::Deny(PLAN_DENIED.into()));
+        }
+        let rule = |tool: &str| {
+            [AllowRule::Mcp {
+                server: "docs".into(),
+                tool: tool.into(),
+            }]
+        };
+        assert_eq!(run(Mode::Ask, McpPolicy::Mode, false, &rule("search")), Decision::Run);
+        assert!(asks(&run(Mode::Ask, McpPolicy::Mode, false, &rule("delete"))));
+        assert!(asks(&run(Mode::Ask, McpPolicy::Ask, false, &rule("search"))));
     }
 }

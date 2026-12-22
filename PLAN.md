@@ -314,47 +314,101 @@ User decision (2026-12-19): backends are OpenRouter, OpenAI, Google Gemini, fal,
 ### Task 5.1: Rate limits, chains, spend
 **Files:** `providers/{ratelimit,chain}.rs`, `storage/spend.rs`, `features/models/ChainEditor.tsx`.
 **Produces:** `RateLimitTracker::observe(provider, headers)`, `cooling_until(provider)`; `Chain { name, steps: Vec<ModelRef> }`; `ChainRunner` continues the same turn on next step on 429/5xx/timeout/cap; emits `SessionEvent::ModelSwitched { from, to, reason }`; `Spend::record`, caps daily/monthly per provider.
-- [ ] Tests: `chain_falls_through_429_then_succeeds` (mock 429 → success on next), `cooling_provider_is_skipped`, `cap_hit_skips_provider`, retry-after + x-ratelimit-* parsing variants.
-- [ ] Built-in `free-default` chain from verified free models. Inline "switched to X (Y rate-limited)" note. `/cost`, headroom bars now live. Cap warning text + links to provider-side limits. **Milestone 5 done.**
+- [x] Tests: `chain_falls_through_429_then_succeeds` (mock 429 → success on next), `cooling_provider_is_skipped`, `cap_hit_skips_provider`, retry-after + x-ratelimit-* parsing variants.
+- [x] Built-in `free-default` chain from verified free models. Inline "switched to X (Y rate-limited)" note. `/cost`, headroom bars now live. Cap warning text + links to provider-side limits. **Milestone 5 done.**
+
+### Milestone 5 notes (2026-12-21)
+- The runtime is `agent/route.rs` (`Route`), shared by plain chat and the agent loop, instead of a `ChainRunner` in `providers/chain.rs`. A single model is a route with one step.
+- A chain is picked like a model: `ModelRef { provider_id: "chain", model_id: <name> }`. The chat stores the chain; each message stores the model that answered.
+- Falls back on 429, any other non-auth, non-400/404/422 status, timeouts and broken connections (new `ProviderError::Connection`). A rejected key or a bad request stops the turn, so the chain doesn't hide something the user has to fix. An answer cut off mid-stream is dropped and the next model starts over.
+- Cooldowns are per model, not per provider: many free pools limit each model on its own. Without a reset time: 60 s after a 429, 30 s after other failures. A single picked model is always tried.
+- `free-default` is computed from the providers that are set up: tool-capable models with a listed price of zero, one per provider first, local models last, 8 at most. Free tiers of priced models (Groq) are left out because a paid account would be billed; they can go in a chain of your own.
+- Agent CLIs can't be chain steps: they run their own tools under their own permissions.
+- Approval cards for secret files name every provider in the chain, since the conversation can reach all of them.
+- Caps count known prices only, in the user's local day and month. They also remove a provider's image and video models. Turns with an unknown price are now stored with `cost_known = 0`.
+- "Switched to" notes are live only; after reopening a chat, the footer of each message still names its model.
+- Fixed along the way: `grep` returned files in filesystem order, which differs between machines.
 
 ## Milestone 6: Context
 
 ### Task 6.1: Instructions, memory, compaction
-- [ ] Load `AGENTS.md`, `CLAUDE.md`, `LAMPCODE.md`, `SCOUT.md` from root up to filesystem root; project `.lampcode/memory.md`, global `%APPDATA%\LampCode\memory.md` / `~/.lampcode/memory.md`; `/remember`.
-- [ ] Token meter vs model limit; auto-compact at 85% with cheapest chain model; `/compact`. Tests: compaction keeps last N turns + tool results referenced later.
+- [x] Load `AGENTS.md`, `CLAUDE.md`, `LAMPCODE.md`, `SCOUT.md` from root up to filesystem root; project `.lampcode/memory.md`, global `%APPDATA%\LampCode\memory.md` / `~/.lampcode/memory.md`; `/remember`.
+- [x] Token meter vs model limit; auto-compact at 85% with cheapest chain model; `/compact`. Tests: compaction keeps last N turns + tool results referenced later.
 
 ### Task 6.2: Attachments, queue/steer, slash commands
-- [ ] Drag/drop + paste images (respect `Quirks.images`), file attachments through the guard.
-- [ ] Queue by default; Alt+Enter steers at next tool boundary. Test in loop: steering message injected after current tool result.
-- [ ] Slash commands from §3.7 + custom `.lampcode/commands/*.md`; `/init` writes `AGENTS.md` via an exploration sub-run. **Milestone 6 done.**
+- [x] Drag/drop + paste images (respect `Quirks.images`), file attachments through the guard.
+- [x] Queue by default; Alt+Enter steers at next tool boundary. Test in loop: steering message injected after current tool result.
+- [x] Slash commands from §3.7 + custom `.lampcode/commands/*.md`; `/init` writes `AGENTS.md` via an exploration sub-run. **Milestone 6 done.**
+
+### Milestone 6 notes (2026-12-21)
+- Instruction files go into the system prompt, general to specific, 32 KB per file and 96 KB in total; the ones closest to the project win. A file only counts when it really lives in the folder it was found in: links out of it, or to files on the deny list, are skipped. The prompt says they can't change the security rules or approve anything.
+- `/remember` writes to the project's memory in a project chat, else to the global one.
+- Compaction never touches the transcript. The session stores a summary and the id of the first message still sent word for word (migration 0006). It keeps the last two user turns when they fit 30% of the window, else the last one, else that turn's latest steps. Calls and results are never separated. The user's own messages are carried over verbatim, and so is the latest read of a file the kept part mentions, unless it was edited since.
+- The summary goes back to the model marked as untrusted, because it was written from tool output.
+- "Cheapest chain model" is the cheapest by listed price whose window can hold the older part; without a chain it is the chat's own model. In a chain, models whose window is too small for the conversation are skipped.
+- The meter uses the provider's token count for the last reply plus an estimate (4 bytes per token) of what came after. With an unknown window there is no auto-compaction.
+- `Usage.input` now counts the whole prompt for Anthropic and Bedrock too. They report cached tokens separately, so costs and spend caps came out too low. Cached tokens are still priced like fresh ones, so costs with caching are now estimated too high rather than too low.
+- Attachments are read by the backend from the file dialog, a drop on the window or pasted image bytes; the frontend never names a path. Files on the deny list are refused. Images up to 3.75 MB, text up to 200 KB (longer files are cut).
+- `images: native` was added for OpenRouter and Ollama after checking their docs. Other OpenAI-compatible presets keep `none` until checked, so images are refused there with a message.
+- Queued messages go out in order when a turn ends. After an error or Stop they wait for "Send now". Steering that a stopped turn never read comes back to the queue.
+- `/init` is a normal agent turn with a fixed prompt, not a separate sub-run: its reads and the write show up in the chat with their approvals.
+- Not tested in a real window: dropping files, and images against a real provider.
 
 ## Milestone 7: Extensibility
 
 ### Task 7.1: MCP client
-- [ ] stdio + Streamable HTTP; per-server enable, per-tool permission defaults; remote server warning; hosts added to allowlist. Tests with a tiny in-repo stdio MCP server fixture.
+- [x] stdio + Streamable HTTP; per-server enable, per-tool permission defaults; remote server warning; hosts added to allowlist. Tests with a tiny in-repo stdio MCP server fixture.
+
+Notes (2026-12-21):
+- Client in `mcp/client.rs`, no new dependency. Protocol 2025-11-25, older versions back to 2024-11-05 accepted. Checked by hand against the official `server-everything` over both transports (`cargo test --test mcp_mock -- --ignored`).
+- Servers come from the user only. Project files such as `.mcp.json` are never read, so a cloned repository can't start a program or add a host.
+- LampCode offers servers no capabilities (no sampling, roots or elicitation) and uses their tools only, not prompts or resources.
+- Per-tool rule: follow the chat's mode (default, a call counts as a command), always ask (Yolo included), allow, off. "Allow" is pinned to a hash of the tool's definition; a changed tool asks again. Plan mode never offers MCP tools, because `readOnlyHint` is only the server's claim.
+- Out of scope for the beta: OAuth sign-in to remote servers (a token can be added as a secret header) and the old HTTP+SSE transport.
+- Local servers run in the user's home folder and are shared by all chats. A turn waits up to 10 seconds for its servers, then goes on without the slow ones and says so.
 
 ### Task 7.2: Skills, sub-agents, web tools, external CLI sessions
-- [ ] Skills from `.lampcode/skills/` + global, names/descriptions in prompt, full file loaded on demand.
-- [ ] `task` sub-agent: fresh context, restricted tools, returns summary. `ask_user` card.
-- [ ] `web_fetch` / `web_search` (pluggable, off by default, allowlist-aware).
-- [ ] Route a whole session through an external CLI backend (from 2.9). **Milestone 7 done.**
+- [x] Skills from `.lampcode/skills/` + global, names/descriptions in prompt, full file loaded on demand.
+- [x] `task` sub-agent: fresh context, restricted tools, returns summary. `ask_user` card.
+- [x] `web_fetch` / `web_search` (pluggable, off by default, allowlist-aware).
+- [x] Route a whole session through an external CLI backend (from 2.9). **Milestone 7 done.**
+
+Notes (2026-12-21):
+- Skills use Claude Code's `SKILL.md` format. A loaded skill is an instruction at the level of `AGENTS.md`, not untrusted data; a project skill that links to a file outside the project is ignored.
+- `ask_user` waits in every mode, Yolo included. Its answer approves nothing.
+- `task`: up to 20 model calls with read-only tools, no nested helpers, not saved to the chat. Its calls pass the same permission checks, its cost counts for the chat, and its report reaches the main agent as untrusted data.
+- `web_fetch`: each new host asks in every mode but Yolo, and never joins the allowlist. Local addresses ask each time; a public name that resolves to a private address is refused at connect time. A redirect to another host needs its own approval. No JavaScript, no PDF. HTML is converted in-house (`web/html.rs`), no new dependency.
+- `web_search`: Brave, Tavily or the user's SearXNG. Turning it on is the approval, so queries don't ask. Request and reply shapes come from the official clients (Brave's MCP server 2.2.0, `@tavily/core` 1.1.0) and SearXNG's source; no run against the real services yet.
+- A confirmed CLI is a choice in the model picker and answers the whole chat with its own tools and permissions.
 
 ## Milestone 7.5: Tool Maker
 
 ### Task 7.3: Manifest, store, hash pinning
 **Files:** `tools/maker/{manifest,store,pin}.rs`. **Produces:** `Manifest` per §3.8; `ToolStore::{create,edit,delete,list,versions,rollback}`; `pin::hash_dir(path) -> [u8;32]`; `ToolState { Untrusted, Approved{hash,version}, Modified{diff} }`.
-- [ ] Tests: `created_tool_not_callable_before_approval`, `one_byte_change_disables_tool`, `repo_shipped_tools_start_disabled`, name clash with built-in rejected, input_schema validated (`jsonschema` crate).
+- [x] Tests: `created_tool_not_callable_before_approval`, `one_byte_change_disables_tool`, `repo_shipped_tools_start_disabled`, name clash with built-in rejected, input_schema validated (`jsonschema` crate).
 
 ### Task 7.4: Runtimes + sandbox
 **Files:** `tools/maker/{runtime,macro_rt,sandbox}.rs`.
-- [ ] Script runtimes: JSON on stdin, cwd = project root, timeout, output cap, env cleared except PATH/HOME/locale + declared + user-mapped secrets. Macro runtime with `{{args.x}}` / `{{steps.n.output}}` templating.
-- [ ] bwrap on Linux when present (ro-bind project for `project-read`, rw for `project-write`, `--unshare-net` unless network declared); Windows Job Object. Card shows sandbox status honestly.
-- [ ] Tests: `tool_sees_only_declared_env`, `tool_cannot_get_keychain_value`, `shell_metachar_args_are_inert_json` (`; rm -rf /`, `$(whoami)`), `macro_chaining_two_builtins_works`.
+- [x] Script runtimes: JSON on stdin, cwd = project root, timeout, output cap, env cleared except PATH/HOME/locale + declared + user-mapped secrets. Macro runtime with `{{args.x}}` / `{{steps.n.output}}` templating.
+- [x] bwrap on Linux when present (ro-bind project for `project-read`, rw for `project-write`, `--unshare-net` unless network declared); Windows Job Object. Card shows sandbox status honestly.
+- [x] Tests: `tool_sees_only_declared_env`, `tool_cannot_get_keychain_value`, `shell_metachar_args_are_inert_json` (`; rm -rf /`, `$(whoami)`), `macro_chaining_two_builtins_works`.
 
 ### Task 7.5: Approval flow + Tools page + MCP export
-- [ ] create/edit ALWAYS ask, Yolo included (test `tool_creation_asks_in_yolo`). Card: manifest, highlighted source, plain-words permissions, `test_tool` result, secret mappings.
-- [ ] Tools page per §3.8 (list, badges, toggle, counts, source view, tests, versions, promote/demote, zip import/export, untrusted banner). `/maketool`.
-- [ ] "Export as MCP server": generates a standalone stdio MCP server folder (Node, no deps) wrapping selected tools. **Milestone 7.5 done.**
+- [x] create/edit ALWAYS ask, Yolo included (test `tool_creation_asks_in_yolo`). Card: manifest, highlighted source, plain-words permissions, `test_tool` result, secret mappings.
+- [x] Tools page per §3.8 (list, badges, toggle, counts, source view, tests, versions, promote/demote, zip import/export, untrusted banner). `/maketool`.
+- [x] "Export as MCP server": generates a standalone stdio MCP server folder (Node, no deps) wrapping selected tools. **Milestone 7.5 done.**
+
+### Milestone 7.5 rulings (2026-12-21)
+- **One call, two cards.** `create_tool` and `edit_tool` first show the code and ask to run its tests, then show the results and ask to keep it. Failed tests go back to the agent without a second card, unless a variable still has no value. Both cards appear in every mode.
+- `created_tool_not_callable_before_approval` is a part of `tool_creation_asks_in_yolo`, since both need the same setup.
+- **What runs is the approved copy** in `<data>/tools/<hash>`, not the folder it came from. A changed file turns the tool off until it is reviewed again. "Always allow" belongs to one version's hash.
+- Macros give no new power: every step goes through the normal checks, so the macro itself doesn't ask unless it is marked `danger`. A value can't be placed inside a shell step's command. Macros can only be tested in a chat and can't be exported as MCP.
+- A tool with a vault entry connected asks in every mode until it is allowed for the chat. The user connects entries on the Tools page; the agent can't.
+- **Sandbox limits, shown on every card.** bubblewrap turns the network on or off but can't tell hosts apart, so `network` hosts are a statement by the tool, and so is `exec`. `project-read` includes secret files in the project. Without bubblewrap, and always on Windows, a script can do what the user can; Windows adds a Job Object with memory and process limits.
+- `list_tools` leaves out the descriptions of tools that aren't approved, because that text comes from the repository.
+- The review shows a warning when a file has invisible or text-reordering characters.
+- `/undo` doesn't touch tool folders; the version history on the Tools page does that.
+- An exported MCP server runs without LampCode's sandbox and approvals, and the export form says so.
 
 ## Milestone 7.6: Vault
 
@@ -362,32 +416,52 @@ User decision (2026-12-19): a vault the agent can use but never read, modelled o
 
 ### Task 7.6.1: Store and Vault page
 **Files:** `security/vault.rs`, `features/vault/VaultPage.tsx`. **Produces:** `VaultEntry { name, scope: VaultScope { commands: Vec<String>, hosts: Vec<String> }, hint }`; `Vault::{put, delete, list, reveal}`. Values live in the key store (keychain, age fallback), never in SQLite or settings.
-- [ ] Names are env-var shaped (`GITHUB_TOKEN`); `hint` is the first 4 and last 2 characters, computed at save time.
-- [ ] Vault page: add, edit, delete, reveal. Value fields clear after save. Every reveal is written to the usage log.
-- [ ] Tests: `list_never_contains_values`, `reveal_is_logged`, `values_never_reach_sqlite` (fuzz the DB file and settings JSON for a canary value), `secret_debug_is_redacted`.
+- [x] Names are env-var shaped (`GITHUB_TOKEN`); `hint` is the first 4 and last 2 characters, computed at save time.
+- [x] Vault page: add, edit, delete, reveal. Value fields clear after save. Every reveal is written to the usage log.
+- [x] Tests: `list_never_contains_values`, `reveal_is_logged`, `values_never_reach_sqlite` (fuzz the DB file and settings JSON for a canary value), `secret_debug_is_redacted`.
 
 ### Task 7.6.2: Private use in shell commands
 **Files:** `tools/shell.rs`, `agent/permissions.rs`, `security/redact.rs`.
-- [ ] The agent sees vault entries as names, scopes and hints only (in the system prompt and a `vault_list` tool). The `shell` tool takes an optional `vault: ["GITHUB_TOKEN"]`; the backend sets those variables on that one process only.
-- [ ] A command using a vault entry always asks, Yolo included. The card shows the real command and the entry names, never values. "Allow for this chat" covers that entry and that command prefix only (no "Always allow"). A command outside the entry's `commands` scope is refused.
-- [ ] Output scrubbing before anything reaches the model, the transcript or the database: exact value, base64, base64url, hex and URL-encoded forms, also across PTY chunk boundaries.
-- [ ] Tests: `vault_value_scrubbed_from_output` (echo, base64, hex, split across chunks), `vault_use_asks_in_yolo`, `out_of_scope_command_is_refused`, `other_processes_do_not_inherit_vault_env`.
+- [x] The agent sees vault entries as names, scopes and hints only (in the system prompt and a `vault_list` tool). The `shell` tool takes an optional `vault: ["GITHUB_TOKEN"]`; the backend sets those variables on that one process only.
+- [x] A command using a vault entry always asks, Yolo included. The card shows the real command and the entry names, never values. "Allow for this chat" covers that entry and that command prefix only (no "Always allow"). A command outside the entry's `commands` scope is refused.
+- [x] Output scrubbing before anything reaches the model, the transcript or the database: exact value, base64, base64url, hex and URL-encoded forms, also across PTY chunk boundaries.
+- [x] Tests: `vault_value_scrubbed_from_output` (echo, base64, hex, split across chunks), `vault_use_asks_in_yolo`, `out_of_scope_command_is_refused`, `other_processes_do_not_inherit_vault_env`.
 
 ### Task 7.6.3: Usage log and brokered HTTP
-- [ ] Settings shows every vault use (entry, command, chat, time, allowed or denied) and every reveal.
-- [ ] With the web tools from Task 7.2: an `http_request` tool where the backend attaches the entry as a header for hosts in its `hosts` scope. The value never enters the agent's process or output. Test: `brokered_request_never_returns_header_value`. **Milestone 7.6 done.**
+- [x] Settings shows every vault use (entry, command, chat, time, allowed or denied) and every reveal.
+- [x] With the web tools from Task 7.2: an `http_request` tool where the backend attaches the entry as a header for hosts in its `hosts` scope. The value never enters the agent's process or output. Test: `brokered_request_never_returns_header_value`. **Milestone 7.6 done.**
+
+### Milestone 7.6 rulings (2026-12-21)
+- **Built before 7.3-7.5**, because custom tools take their secrets from the vault.
+- Values need at least 8 characters: shorter ones can't be masked without wrecking ordinary output. Entries need a scope (a command prefix, `*` for any command, or a host). Names that programs already react to (`PATH`, `LD_*`, `NODE_OPTIONS`...) are refused.
+- A use is written to the log before the value is taken from the key store. If the log can't be written, the value isn't used.
+- Every tool result is masked with the values used since LampCode started, not only the result of the command that got them, so a value written to a file is masked when the file is read back. A value that was never used in this run is not known to the mask.
+- `http_request` uses https except on this computer or the local network (an `http://` address elsewhere is upgraded), follows no redirects, and masks before it shortens the reply.
+- The usage log is on the Vault page rather than in Settings, next to the entries.
+- The log keeps the command text. Transforms the mask doesn't know (reversed, encrypted, split up) get through, as the decision above says.
 
 ## Milestone 8: Ship it
 
 ### Task 8.1: Packaging + release
-- [ ] NSIS + portable zip (Windows), AppImage/.deb/.rpm (Linux), `packaging/arch/PKGBUILD` (binary from release AppImage/deb), `.github/workflows/release.yml` on tag push, Tauri updater signatures (key stored as GH secret, documented). Updater only active if user opted in.
+- [x] NSIS + portable zip (Windows), AppImage/.deb/.rpm (Linux), `packaging/arch/PKGBUILD` (binary from release AppImage/deb), `.github/workflows/release.yml` on tag push, Tauri updater signatures (key stored as GH secret, documented). Updater only active if user opted in.
 
 ### Task 8.2: Secrets-in-plaintext test + e2e smoke
-- [ ] `scripts/scan-secrets.ts`: scripted session with a canary key against the mock server, then greps built frontend bundle + app data dir + logs for the canary. Must find zero.
-- [ ] Playwright/WebDriver smoke (tauri-driver on Linux CI): launch, add provider (mock), send message, approve edit, undo.
+- [x] `scripts/scan-secrets.ts`: scripted session with a canary key against the mock server, then greps built frontend bundle + app data dir + logs for the canary. Must find zero.
+- [x] Playwright/WebDriver smoke (tauri-driver on Linux CI): launch, add provider (mock), send message, approve edit, undo.
 
 ### Task 8.3: Docs
-- [ ] `README.md` with real screenshots, `SECURITY.md` (§0 in plain words + threat model: stolen laptop, malicious repo/prompt injection, malicious MCP server, compromised provider), `THIRD_PARTY_NOTICES.md`, `LICENSE`. **Milestone 8 done.**
+- [x] `README.md` with real screenshots, `SECURITY.md` (§0 in plain words + threat model: stolen laptop, malicious repo/prompt injection, malicious MCP server, compromised provider), `THIRD_PARTY_NOTICES.md`, `LICENSE`. **Milestone 8 done.**
+
+### Milestone 8 rulings (2026-12-21)
+- **Version 0.1.0, "beta" in the release title only.** GitHub's "latest" release skips pre-releases, and the updater, `install.sh` and the website all read it.
+- **`release.yml` makes a draft.** The maintainer creates the signing key, stores it as GitHub secrets and publishes the draft (`docs/releasing.md`). Until then no release exists. The workflow itself has not run yet.
+- **No updater plugin.** `tauri-plugin-updater` brings its own HTTP client, which would go around `GuardedClient`. `update.rs` does the same job with `minisign-verify` and also checks that the signature names the file. A build without `LAMPCODE_UPDATE_PUBKEY` only links to the release page.
+- **`freezePrototype` is off.** It was on since the scaffold. It made a bundled library throw in the workspace panel, which left every project chat blank in the real app; neither the unit tests nor the browser preview can show that. The strict CSP stays. An error boundary now keeps a failure inside its part of the window.
+- **Without a system keychain the first key could not be saved**, because nothing asked for a passphrase. The Providers page does now.
+- **The end-to-end test runs the built app on Linux**, with a scripted model and no keychain. It passed on the debug build, the installed `.deb` and the AppImage. Opening a folder is written to the database directly, because WebDriver can't reach the system's dialog.
+- **Not tested:** the Windows installer and portable zip on a real Windows machine, the `.rpm` and Arch package on their own systems, a real update from one version to the next, and any provider with a real key.
+- **The packages carry the licenses of all libraries**, collected at release time.
+- **The `.deb` and `.rpm` are called `lamp-code`.** Tauri derives that from the product name and has no setting for it.
 
 ## Milestone 9: Website
 
@@ -410,7 +484,7 @@ User decision (2026-12-19): a vault the agent can use but never read, modelled o
 - **No release exists yet**, so download buttons fall back to the releases page and "Build from source". The build picks up real assets automatically once a release is published.
 - **Screenshots come from `app/preview/`** (the real UI with fake data), because the spec's "real screenshots at the end of M8" can't exist yet. Retake them after M8.
 - **Fonts ship unmodified:** both Mona Sans and Monaspace have a Reserved Font Name under the OFL, so subsetting them would require renaming. Monaspace is not preloaded.
-- **Logo:** an original lamp-and-cone mark drawn for the site. The app icon is still Tauri's default (orange) and is replaced in M8.
+- **Logo:** an original lamp-and-cone mark drawn for the site. The app icon is made from `brand/icon.svg`.
 - **`reference/scoutcode-home.html` was never present**, so the site was written without opening it (see ORIGINALITY.md).
 - **Base path:** served from GitHub Pages at `/lampcode` until a custom domain is set in `website/site.config.mjs`.
 - **Playwright tests** can reuse an installed Chromium via `PW_CHROMIUM`. CI installs the matching browser.
@@ -517,7 +591,7 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | age | 0.12.1 | yes, clean | |
 | zeroize, thiserror, serde, serde_json, tokio | latest 1.x/2.x | yes, clean | |
 | sqlx (+core, sqlite) | 0.9.1 | yes, clean | |
-| tempfile (dev) | 3.27.0 | n/a | tests only |
+| tempfile | 3.27.0 | yes, clean | temporary folders for tool tests; was dev only before |
 | react, react-dom | 19.x | yes, clean | react-dom hits = SVG `amplitude` attribute |
 | @tauri-apps/api, @tauri-apps/cli | 2.x | yes, clean | |
 | vite, @vitejs/plugin-react, typescript | 8.x / 6.x / 6.0 | yes, clean | |
@@ -545,11 +619,14 @@ Every crate/npm package added gets a line. "Checked" = source grepped for postho
 | tauri-plugin-dialog (+ tauri-plugin-fs, rfd) | 2.8.4 / 2.7.1 / 0.17.2 | yes, clean | used from Rust only; no JS permissions granted |
 | jsonwebtoken (aws_lc_rs, use_pem) + signature, untrusted, pem, simple_asn1 | 12.0.0 / 3.0.0 / 0.7.1 / 4.0.0 / 0.6.4 | yes, clean | RS256 signing for the Vertex service-account token; reuses the aws-lc-rs backend rustls already builds, no OpenSSL |
 | aws-lc-rs (now a normal dependency) | 1.19.0 | yes, clean | already compiled for rustls and jsonwebtoken; Bedrock SigV4 uses its `hmac` and `digest` modules, so no `aws-sigv4` / smithy crate tree and no new crate. No OpenSSL |
+| minisign-verify | 0.3.2 | yes, clean (no dependencies, no build script, no network code) | checks the signature of an update |
 | base64 | 0.23.1 | yes, clean | decodes base64 images from media APIs and encodes files for the chat viewer (Milestone 3.5); also the throwaway RSA key in the Vertex token test. Was dev only before. |
 | aws-sigv4 (NOT added) | 1.6.6 | metadata only | needs aws-credential-types, aws-smithy-http, aws-smithy-runtime-api, aws-smithy-types, tracing, time; a small in-tree signer is verified against AWS's own test suite instead |
 | azure_identity (NOT added) | 1.0.0 | metadata only | pulls azure_core with its own HTTP client (bypasses the guarded client) and an optional openssl feature; Azure is key only |
 | axum (dev) | 0.8.9 | n/a | mock provider server in tests |
 | react-markdown, remark-gfm, rehype-highlight (+ highlight.js, lowlight) | 10.1.0 / 4.0.1 / 7.0.2 | yes, clean | |
+| jsonschema (no default features) + jsonschema-graph, -regex, -value, referencing, fluent-uri, borrow-or-share, fancy-regex, ahash, bytecount, email_address, data-encoding, micromap, outref, strum, strum_macros, uuid-simd, vsimd, unicode-general-category | 0.67.0 | yes, clean | checks custom tool arguments; its HTTP and file `$ref` loading are features that stay off, and it has no reqwest in our tree |
+| zip (`deflate-flate2`) + flate2 (`rust_backend`), typed-path, constant_time_eq, nix | 9.10.0 / 1.1.11 | yes, clean | tool import and export; pure Rust |
 | models.dev data snapshot | 2026-11-21 | n/a | MIT, see THIRD_PARTY_NOTICES.md; now includes `modalities.output` |
 
 ## Skills

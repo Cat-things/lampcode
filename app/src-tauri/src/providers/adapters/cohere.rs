@@ -207,6 +207,7 @@ mod tests {
     fn error_finish_reason_fails_and_eof_finishes() {
         let err = CohereStream
             .on_item(SseEvent {
+                id: None,
                 event: None,
                 data: r#"{"type":"message-end","delta":{"finish_reason":"ERROR"}}"#.into(),
             })

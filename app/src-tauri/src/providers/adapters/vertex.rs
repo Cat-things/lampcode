@@ -192,7 +192,15 @@ pub fn build_body(req: &ChatRequest, q: &Quirks) -> Value {
     let mut contents: Vec<Value> = Vec::new();
     for (at, m) in req.messages.iter().enumerate() {
         match m.role {
-            Role::User => contents.push(json!({ "role": "user", "parts": [{ "text": m.content }] })),
+            Role::User => {
+                let mut parts = vec![json!({ "text": m.content })];
+                parts.extend(
+                    m.images
+                        .iter()
+                        .map(|i| json!({ "inlineData": { "mimeType": i.mime, "data": i.data } })),
+                );
+                contents.push(json!({ "role": "user", "parts": parts }));
+            }
             Role::Assistant => {
                 let mut parts = Vec::new();
                 if !m.content.is_empty() {
@@ -408,6 +416,7 @@ mod tests {
 
     fn ev(data: Value) -> SseEvent {
         SseEvent {
+            id: None,
             event: None,
             data: data.to_string(),
         }

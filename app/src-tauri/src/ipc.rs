@@ -3,7 +3,11 @@
 //! and must never be edited by hand.
 
 use crate::agent::permissions::{ApprovalAnswer, Mode};
-use crate::agent::{AgentInput, Approvals, SessionEvent, TurnInput, record_refused, run_agent_turn, run_turn};
+use crate::agent::{
+    AgentInput, Approvals, Route, SessionEvent, Steering, Step, TurnInput, instructions, record_refused,
+    run_agent_turn, run_turn,
+};
+use crate::mcp::Manager as McpManager;
 use crate::media::{MediaKind, MediaSet, MediaStore};
 use crate::providers::adapters::agent_cli::{self, AgentCliInfo};
 use crate::providers::add_server::{self, AddServerInput, AddedServer};
@@ -11,31 +15,43 @@ use crate::providers::catalog::{ModelEntry, SNAPSHOT_FILE, Snapshot};
 use crate::providers::chain::{self, Chain, ChainContext};
 use crate::providers::detect::DetectState;
 use crate::providers::health::{self, HealthResult};
-use crate::providers::hub::{Hub, KeyState, ProviderView};
+use crate::providers::hub::{Hub, ProviderView};
 use crate::providers::packs::{self, ImportPreview};
-use crate::providers::preset::Preset;
+use crate::providers::preset::{FreeTier, Preset};
+use crate::providers::quirks::ImageSupport;
 use crate::providers::wizard::{self, WizardChatInput, WizardInput, WizardProbe, WizardSaveInput};
-use crate::providers::{Provider, ProviderError, RateLimitInfo, adapters};
+use crate::providers::{ProviderError, RateLimitInfo, adapters};
 use crate::pty::Shells;
 use crate::security::danger::{self, DangerList, DangerRule};
-use crate::security::keys::{self, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
+use crate::security::keys::{self, KeyFile, KeyPreview, KeyStore, KeychainSelfTest, OsKeychain, SecretBackend};
 use crate::security::net::BlockedAttempt;
+use crate::security::vault::{UsedSecrets, VaultAccess};
 use crate::storage::db::set_remote_optin;
 use crate::storage::recap::Recap;
 use crate::storage::sessions::{Project, SearchHit, SessionSummary, StoredMessage};
+use crate::storage::spend::{ProviderSpend, SessionCost};
 use crate::storage::{Db, ModelRef, Settings, SettingsEdit};
 use crate::tools::checkpoint::Checkpoints;
+use crate::tools::maker::Maker;
 use age::secrecy::SecretString;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Wry};
 use tauri_specta::{Builder, collect_commands};
 use tokio_util::sync::CancellationToken;
 
+mod context;
+mod mcp;
+mod tools;
+mod update;
+mod vault;
+mod web;
 mod workspace;
+
+pub use context::Drafts;
 
 /// Path of the generated bindings, relative to `src-tauri/`.
 pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
@@ -54,13 +70,29 @@ pub struct Turns(Mutex<HashMap<String, (u64, CancellationToken)>>);
 pub struct AgentState {
     pub approvals: Arc<Approvals>,
     shells: Mutex<HashMap<String, Arc<Shells>>>,
+    /// Inbox of each chat's latest agent turn.
+    steering: Mutex<HashMap<String, Arc<Steering>>>,
 }
 
 impl AgentState {
     fn shells(&self, session_id: &str) -> Arc<Shells> {
         Arc::clone(self.shells.lock().unwrap().entry(session_id.to_string()).or_default())
     }
+    /// A fresh inbox for a turn that is about to start.
+    fn new_steering(&self, session_id: &str) -> Arc<Steering> {
+        let s = Arc::<Steering>::default();
+        self.steering
+            .lock()
+            .unwrap()
+            .insert(session_id.to_string(), Arc::clone(&s));
+        s
+    }
+    fn steer(&self, session_id: &str, text: String) -> bool {
+        let s = self.steering.lock().unwrap().get(session_id).cloned();
+        s.is_some_and(|s| s.push(text))
+    }
     fn kill_session(&self, session_id: &str) {
+        self.steering.lock().unwrap().remove(session_id);
         let s = self.shells.lock().unwrap().remove(session_id);
         if let Some(s) = s {
             s.kill_all();
@@ -181,6 +213,19 @@ fn apply_to_hub(hub: &Hub, keys: &KeyStore, settings: &Settings) {
     hub.set_enabled_keyless(settings.remote_optin.clone());
     hub.set_variants(settings.provider_variant.clone());
     hub.refresh_allowlist(keys, &settings.disabled_providers);
+    allow_extensions(hub, settings);
+}
+
+/// Put the hosts of the active MCP servers and the chosen search service on the allowlist, and
+/// only those.
+pub fn allow_extensions(hub: &Hub, settings: &Settings) {
+    hub.client()
+        .allowlist()
+        .replace_source(crate::mcp::ALLOW_SOURCE, crate::mcp::hosts(&settings.mcp_servers));
+    let search = settings.web_search.as_ref().and_then(|e| e.host());
+    hub.client()
+        .allowlist()
+        .replace_source(crate::web::ALLOW_SOURCE, search);
 }
 
 // ---- keys ----
@@ -239,7 +284,11 @@ async fn age_unlock(
     keys.age().unlock(SecretString::from(passphrase));
     if keys.age().exists() {
         // Fail fast on a wrong passphrase instead of on the next key lookup.
-        keys.age().get("__probe__").map_err(ui_err)?;
+        if let Err(e) = keys.age().get("__probe__") {
+            // A wrong passphrase must not count as entered.
+            keys.age().lock();
+            return Err(ui_err(e));
+        }
     }
     refresh_allowlist(&hub, &keys, &db).await?;
     Ok(())
@@ -354,7 +403,7 @@ pub struct ProvidersState {
     pub providers: Vec<ProviderView>,
     /// Problems with user provider packs.
     pub warnings: Vec<String>,
-    pub age_locked: bool,
+    pub key_file: KeyFile,
 }
 
 #[tauri::command]
@@ -373,11 +422,10 @@ async fn providers_list(
         .await
         .map_err(ui_err)?;
     let providers = hub.views(&keys, &disabled);
-    let age_locked = providers.iter().any(|p| matches!(p.key, KeyState::Locked));
     Ok(ProvidersState {
         providers,
         warnings: hub.warnings(),
-        age_locked,
+        key_file: keys.key_file(),
     })
 }
 
@@ -882,31 +930,123 @@ async fn agent_cli_revoke(db: State<'_, Db>, path: String) -> Result<(), String>
     .await
 }
 
+fn check_chain(hub: &Hub, chain: &Chain) -> Result<(), String> {
+    let bases = hub.base_urls();
+    let ctx = ChainContext {
+        lampcode_endpoints: vec![],
+        base_url_of: Box::new(move |id| bases.get(id).cloned()),
+    };
+    chain::check_savable(chain)?;
+    chain::validate_with(chain, &ctx).map_err(ui_err)
+}
+
 /// Check a fallback chain before it is saved: it must not route back into itself.
 #[tauri::command]
 #[specta::specta]
 fn chain_validate(hub: State<'_, Hub>, chain: Chain) -> Result<(), String> {
-    let ctx = ChainContext {
-        lampcode_endpoints: vec![],
-        base_url_of: Box::new({
-            let bases = hub.base_urls();
-            move |id| bases.get(id).cloned()
-        }),
+    check_chain(&hub, &chain)
+}
+
+/// The built-in free chain for the providers that are set up right now. No steps when none of
+/// them has a free model.
+fn free_default_chain(hub: &Hub, keys: &KeyStore, disabled: &[String]) -> Chain {
+    let ready = hub
+        .views(keys, disabled)
+        .into_iter()
+        .filter(|v| v.configured && !v.disabled)
+        .filter_map(|v| hub.preset(&v.id))
+        .map(|p| (p.free_tier == FreeTier::Local, hub.catalog.models(&p)))
+        .collect();
+    chain::free_default(ready)
+}
+
+/// The built-in chain first, then the user's.
+#[tauri::command]
+#[specta::specta]
+async fn chains_list(db: State<'_, Db>, hub: State<'_, Hub>, keys: State<'_, KeyStore>) -> Result<Vec<Chain>, String> {
+    let s = db.settings().await.map_err(ui_err)?;
+    let mut all = vec![free_default_chain(&hub, &keys, &s.disabled_providers)];
+    all.extend(s.chains);
+    Ok(all)
+}
+
+/// Save a chain. `replaces` is the name it had before, when an existing one was edited.
+#[tauri::command]
+#[specta::specta]
+async fn chain_save(
+    db: State<'_, Db>,
+    hub: State<'_, Hub>,
+    chain: Chain,
+    replaces: Option<String>,
+) -> Result<Settings, String> {
+    check_chain(&hub, &chain)?;
+    db.update_settings(|s| {
+        let at = s.chains.iter().position(|c| Some(&c.name) == replaces.as_ref());
+        if s.chains
+            .iter()
+            .enumerate()
+            .any(|(i, c)| c.name == chain.name && Some(i) != at)
+        {
+            return Err(format!("There is already a chain called {}.", chain.name));
+        }
+        match at {
+            Some(i) => s.chains[i] = chain,
+            None => s.chains.push(chain),
+        }
+        Ok(s.clone())
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn chain_delete(db: State<'_, Db>, name: String) -> Result<Settings, String> {
+    db.update_settings(|s| {
+        s.chains.retain(|c| c.name != name);
+        Ok(s.clone())
+    })
+    .await
+}
+
+/// `/cost` and the Providers page: what this chat and each provider cost so far.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CostSummary {
+    pub session: Option<SessionCost>,
+    pub providers: Vec<ProviderSpend>,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn cost_summary(db: State<'_, Db>, session_id: Option<String>) -> Result<CostSummary, String> {
+    let session = match session_id {
+        Some(id) => Some(db.session_cost(&id).await.map_err(ui_err)?),
+        None => None,
     };
-    chain::validate_with(&chain, &ctx).map_err(ui_err)
+    Ok(CostSummary {
+        session,
+        providers: db.provider_spend().await.map_err(ui_err)?,
+    })
 }
 
 // ---- chat ----
 
 /// The image and video models of every configured, enabled provider whose preset has a `media`
 /// block, for one agent turn. Catalog models count only when their output is images or video
-/// alone (chat models that can also draw are not served by the media endpoints).
-fn media_set(hub: &Hub, keys: &KeyStore, disabled: &[String], store: Arc<MediaStore>) -> Arc<MediaSet> {
+/// alone (chat models that can also draw are not served by the media endpoints). Providers at
+/// their spend cap (`capped`) are left out.
+fn media_set(
+    hub: &Hub,
+    keys: &KeyStore,
+    disabled: &[String],
+    capped: &BTreeMap<String, String>,
+    store: Arc<MediaStore>,
+) -> Arc<MediaSet> {
     let mut set = MediaSet::new(store, Default::default());
     for v in hub
         .views(keys, disabled)
         .into_iter()
-        .filter(|v| v.configured && !v.disabled)
+        .filter(|v| v.configured && !v.disabled && !capped.contains_key(&v.id))
     {
         let Some(preset) = hub.preset(&v.id) else { continue };
         let Some(spec) = preset.media.clone() else { continue };
@@ -1002,6 +1142,100 @@ async fn session_dir(db: &Db, session_id: &str) -> Option<std::path::PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
+/// One provider model, ready to call. Refuses models that don't write text.
+fn model_step(hub: &Hub, keys: &KeyStore, model: &ModelRef) -> Result<Step, String> {
+    let secret = provider_secret(keys, &model.provider_id);
+    let provider = hub
+        .provider(&model.provider_id, keys)
+        .map_err(|e| scrubbed_err(e, secret.as_ref()))?;
+    let preset = hub.preset(&model.provider_id);
+    let entry = preset
+        .as_ref()
+        .and_then(|p| hub.catalog.models(p).into_iter().find(|m| m.id == model.model_id));
+    if let Some(m) = entry.as_ref().filter(|m| !m.text_output()) {
+        return Err(format!(
+            "{} generates {}, not text, so it can not answer a chat.",
+            m.name,
+            m.output_modalities.as_deref().unwrap_or_default().join(" and ")
+        ));
+    }
+    let images = preset.as_ref().is_some_and(|p| p.quirks.images == ImageSupport::Native);
+    Ok(Step {
+        provider,
+        provider_name: preset.map(|p| p.name).unwrap_or_else(|| model.provider_id.clone()),
+        model: model.clone(),
+        prices: entry.as_ref().and_then(|m| m.price_in.zip(m.price_out)),
+        secret,
+        context: entry.as_ref().and_then(|m| m.context),
+        // The provider's API must take images, and the model must not be known to refuse them.
+        images: images && entry.and_then(|m| m.vision) != Some(false),
+    })
+}
+
+/// The steps of a chain that can be called now. Steps whose provider has no key or is turned off
+/// are left out; an error only when nothing is left.
+fn chain_steps(hub: &Hub, keys: &KeyStore, settings: &Settings, name: &str) -> Result<Vec<Step>, String> {
+    let chain = if name == chain::FREE_DEFAULT {
+        free_default_chain(hub, keys, &settings.disabled_providers)
+    } else {
+        settings
+            .chains
+            .iter()
+            .find(|c| c.name == name)
+            .cloned()
+            .ok_or_else(|| format!("The chain {name} no longer exists. Pick another model."))?
+    };
+    if chain.steps.is_empty() {
+        return Err(
+            "None of your providers has a free model. Add a key for one that does, or start a local server.".into(),
+        );
+    }
+    let mut steps = Vec::new();
+    let mut problems = Vec::new();
+    for m in &chain.steps {
+        if settings.disabled_providers.contains(&m.provider_id) {
+            problems.push(format!("{} is turned off", m.provider_id));
+            continue;
+        }
+        match model_step(hub, keys, m) {
+            Ok(s) => steps.push(s),
+            Err(e) => problems.push(e),
+        }
+    }
+    if steps.is_empty() {
+        problems.dedup();
+        return Err(format!(
+            "No step of the chain {name} can be used: {}.",
+            problems.join("; ")
+        ));
+    }
+    Ok(steps)
+}
+
+/// The model or chain a chat uses, ready to answer. Not for agent CLIs.
+fn build_route(hub: &Hub, keys: &KeyStore, settings: &Settings, model: &ModelRef) -> Result<Route, String> {
+    let steps = if model.provider_id == chain::CHAIN_PROVIDER {
+        chain_steps(hub, keys, settings, &model.model_id)?
+    } else {
+        vec![model_step(hub, keys, model)?]
+    };
+    Ok(Route::new(
+        model.clone(),
+        steps,
+        Arc::clone(&hub.limits),
+        settings.spend_caps.clone(),
+    ))
+}
+
+/// A message on its way out.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Outgoing {
+    pub text: String,
+    /// Draft ids from the attach commands.
+    pub attachments: Vec<String>,
+}
+
 /// Run one chat turn. Progress streams through `on_event` (errors too); the
 /// command returns when the turn is over.
 #[tauri::command]
@@ -1017,16 +1251,20 @@ async fn chat_send(
     app: AppHandle,
     session_id: String,
     model: ModelRef,
-    text: String,
+    message: Outgoing,
     on_event: Channel<SessionEvent>,
 ) -> Result<(), String> {
+    let Outgoing { text, attachments } = message;
+    let drafts = app.state::<Drafts>();
     let cps = app.state::<Arc<Checkpoints>>();
     let media = app.state::<Arc<MediaStore>>();
-    if text.trim().is_empty() {
+    if text.trim().is_empty() && attachments.is_empty() {
         return Err("The message is empty.".into());
     }
-    let provider: Box<dyn Provider> = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
-        let settings = db.settings().await.map_err(ui_err)?;
+    let has_image = drafts.check(&attachments)?;
+    let settings = db.settings().await.map_err(ui_err)?;
+    let is_agent = model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX);
+    let route = if is_agent {
         let cwd = session_dir(&db, &session_id).await;
         match agent_cli::prepare(
             &model.provider_id,
@@ -1036,7 +1274,15 @@ async fn chat_send(
         )
         .await
         {
-            Ok(p) => Box::new(p),
+            Ok(p) => Route::single(Step {
+                provider: Box::new(p),
+                provider_name: model.provider_id.clone(),
+                model: model.clone(),
+                prices: None,
+                secret: None,
+                context: None,
+                images: false,
+            }),
             Err(ProviderError::Ception(c)) => {
                 // Keep what the user typed: the message is saved before the card is shown.
                 let _ = record_refused(&db, &session_id, &text, &|e| {
@@ -1052,37 +1298,25 @@ async fn chat_send(
             Err(e) => return Err(provider_err(e)),
         }
     } else {
-        hub.provider(&model.provider_id, &keys)
-            .map_err(|e| scrubbed_err(e, provider_secret(&keys, &model.provider_id).as_ref()))?
+        build_route(&hub, &keys, &settings, &model)?
     };
-    let entry = hub
-        .preset(&model.provider_id)
-        .and_then(|p| hub.catalog.models(&p).into_iter().find(|m| m.id == model.model_id));
-    if let Some(m) = entry.as_ref().filter(|m| !m.text_output()) {
+    if has_image && !route.sees_images() {
         return Err(format!(
-            "{} generates {}, not text, so it can not answer a chat.",
-            m.name,
-            m.output_modalities.as_deref().unwrap_or_default().join(" and ")
+            "{} can't see images here. Remove the image or pick a model that can.",
+            model.model_id
         ));
     }
-    let prices = entry.and_then(|m| m.price_in.zip(m.price_out));
-    let secret = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
-        None
-    } else {
-        provider_secret(&keys, &model.provider_id)
-    };
     // Unregistered when `_turn` drops, on every path out of here.
     let (_turn, cancel) = begin_turn(&turns, &db, &session_id, &model).await?;
-    let hub_ref: &Hub = &hub;
+    let attachments = drafts.take(&attachments, &session_id, &media)?;
+    let files = Some(Arc::clone(&*media));
+    let global_dir = instructions::global_dir();
     let emit = |ev: SessionEvent| {
-        if let SessionEvent::RateLimit { provider_id, info } = &ev {
-            hub_ref.record_ratelimit(provider_id, info.clone());
-        }
         let _ = on_event.send(ev);
     };
     // Sessions in a project folder get the agent with tools; agent CLIs are agents themselves,
     // and chats without a folder stay plain chat.
-    let project = if model.provider_id.starts_with(agent_cli::PROVIDER_PREFIX) {
+    let project = if is_agent {
         None
     } else {
         session_dir(&db, &session_id).await
@@ -1090,48 +1324,58 @@ async fn chat_send(
     // Failures were already sent as an `Error` event.
     match project {
         Some(project) => {
-            let settings = db.settings().await.map_err(ui_err)?;
+            let capped = db.caps_hit(&settings.spend_caps).await.map_err(ui_err)?;
+            let (launches, missing) = mcp::launches(&settings, &hub, &keys);
+            for (server, message) in missing {
+                emit(SessionEvent::McpFailed { server, message });
+            }
+            let web = web::access(&settings, &hub, &keys);
             let danger = DangerList::new(&settings.danger_disabled, &settings.danger_extra).map_err(ui_err)?;
-            let provider_name = hub
-                .preset(&model.provider_id)
-                .map(|p| p.name)
-                .unwrap_or_else(|| model.provider_id.clone());
             let input = AgentInput {
                 db: &db,
-                provider: provider.as_ref(),
-                provider_name,
-                model,
+                route,
                 session_id: &session_id,
                 user_text: text,
-                prices,
+                attachments,
+                files,
+                global_dir,
                 cancel,
-                secret,
                 project,
                 deny_patterns: settings.deny_patterns,
                 danger,
                 env: agent_cli::scrubbed_env(std::env::vars().collect(), &hub.secret_env_names()),
                 shells: agent.shells(&session_id),
                 approvals: Arc::clone(&agent.approvals),
+                steer: agent.new_steering(&session_id),
                 checkpoints: Arc::clone(&cps),
                 media: Some(media_set(
                     &hub,
                     &keys,
                     &settings.disabled_providers,
+                    &capped,
                     Arc::clone(&*media),
                 )),
+                mcp: Some((Arc::clone(&*app.state::<Arc<McpManager>>()), launches)),
+                web,
+                maker: Some(Arc::clone(&*app.state::<Arc<Maker>>())),
+                vault: Some(VaultAccess {
+                    keys: &keys,
+                    used: Arc::clone(&*app.state::<Arc<UsedSecrets>>()),
+                    client: hub.client().clone(),
+                }),
             };
             let _ = run_agent_turn(input, &emit).await;
         }
         None => {
             let input = TurnInput {
                 db: &db,
-                provider: provider.as_ref(),
-                model,
+                route,
                 session_id: &session_id,
                 user_text: text,
-                prices,
+                attachments,
+                files,
+                global_dir,
                 cancel,
-                secret,
             };
             let _ = run_turn(input, &emit).await;
         }
@@ -1294,6 +1538,7 @@ async fn recap_save_png<R: Runtime>(app: AppHandle<R>, png: Vec<u8>, year: i32) 
 /// removes every saved key and the encrypted key file, and empties the database.
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)]
 async fn delete_everything(
     db: State<'_, Db>,
     keys: State<'_, KeyStore>,
@@ -1302,16 +1547,31 @@ async fn delete_everything(
     agent: State<'_, AgentState>,
     cps: State<'_, Arc<Checkpoints>>,
     media: State<'_, Arc<MediaStore>>,
+    mcp: State<'_, Arc<McpManager>>,
+    used: State<'_, Arc<UsedSecrets>>,
+    maker: State<'_, Arc<Maker>>,
 ) -> Result<(), String> {
     stop_everything(&turns, &agent);
-    let key_result = keys.wipe(&hub.provider_ids());
+    mcp.shutdown();
+    used.clear();
+    let mut ids = hub.provider_ids();
+    // Unreadable settings must not stop the deletion.
+    ids.extend(crate::mcp::secret_ids(
+        &db.settings().await.map(|s| s.mcp_servers).unwrap_or_default(),
+    ));
+    let entries = db.vault_entries().await.unwrap_or_default();
+    ids.extend(entries.iter().map(|e| crate::security::vault::key_id(&e.name)));
+    ids.extend(crate::web::search::KEY_IDS.iter().map(|k| k.to_string()));
+    let key_result = keys.wipe(&ids);
     db.wipe_all().await.map_err(ui_err)?;
     cps.destroy().map_err(ui_err)?;
     media.destroy().map_err(ui_err)?;
+    maker.store.destroy().map_err(ui_err)?;
     hub.set_params(Default::default());
     hub.set_enabled_keyless(Default::default());
     hub.set_variants(Default::default());
     hub.refresh_allowlist(&keys, &[]);
+    allow_extensions(&hub, &Settings::default());
     key_result.map_err(|e| ui_err(format!("The data was deleted, but some keys could not be removed: {e}")))
 }
 
@@ -1376,6 +1636,52 @@ pub fn builder() -> Builder<Wry> {
         agent_cli_confirm,
         agent_cli_revoke,
         chain_validate,
+        chains_list,
+        chain_save,
+        chain_delete,
+        cost_summary,
+        mcp::mcp_list,
+        mcp::mcp_save,
+        mcp::mcp_delete,
+        mcp::mcp_set_enabled,
+        mcp::mcp_connect,
+        mcp::mcp_tool_policy,
+        web::web_search_keys,
+        tools::custom_tools,
+        tools::custom_tools_waiting,
+        tools::custom_tool_detail,
+        tools::custom_tool_approve,
+        tools::custom_tool_enable,
+        tools::custom_tool_env,
+        tools::custom_tool_save,
+        tools::custom_tool_test,
+        tools::custom_tool_rollback,
+        tools::custom_tool_move,
+        tools::custom_tool_delete,
+        tools::custom_tool_export,
+        tools::custom_tool_import,
+        tools::custom_tools_export_mcp,
+        update::update_check,
+        update::update_install,
+        vault::vault_list,
+        vault::vault_save,
+        vault::vault_delete,
+        vault::vault_reveal,
+        vault::vault_log,
+        web::web_search_key_set,
+        web::skills_list,
+        web::agent_clis_ready,
+        context::attach_pick::<Wry>,
+        context::attach_dropped,
+        context::attach_image,
+        context::attach_remove,
+        context::chat_steer,
+        context::chat_compact,
+        context::context_info,
+        context::memory_add,
+        context::custom_commands,
+        context::tools_list,
+        context::session_export::<Wry>,
         projects_list,
         project_pick::<Wry>,
         project_remove,

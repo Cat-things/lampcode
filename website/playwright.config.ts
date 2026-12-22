@@ -21,7 +21,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "pnpm build && node scripts/astro.mjs preview --port 4322",
+    command: "pnpm build && node scripts/astro.mjs preview --port 4322 --ignore-lock",
     url: "http://localhost:4322/lampcode/",
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,

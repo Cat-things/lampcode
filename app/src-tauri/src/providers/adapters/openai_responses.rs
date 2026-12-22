@@ -14,6 +14,15 @@ pub fn build_body(req: &ChatRequest) -> Value {
     let mut input = Vec::new();
     for m in &req.messages {
         match m.role {
+            Role::User if !m.images.is_empty() => {
+                let mut parts = vec![json!({ "type": "input_text", "text": m.content })];
+                parts.extend(
+                    m.images
+                        .iter()
+                        .map(|i| json!({ "type": "input_image", "image_url": i.data_url() })),
+                );
+                input.push(json!({ "role": "user", "content": parts }));
+            }
             Role::User => input.push(json!({ "role": "user", "content": m.content })),
             Role::Assistant => {
                 if !m.content.is_empty() {
@@ -205,6 +214,7 @@ mod tests {
 
     fn feed(state: &mut ResponsesStream, data: &str) -> Result<(Vec<ChatEvent>, bool), ProviderError> {
         state.on_item(SseEvent {
+            id: None,
             event: None,
             data: data.into(),
         })

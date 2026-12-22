@@ -308,7 +308,7 @@ fn scrubbed_env_allow(
 ) -> Vec<(String, String)> {
     let scrub: Vec<String> = scrub.iter().map(|s| s.to_ascii_uppercase()).collect();
     let allow: Vec<String> = allow.iter().map(|s| s.to_ascii_uppercase()).collect();
-    parent
+    let env = parent
         .into_iter()
         .filter(|(k, _)| {
             let up = k.to_ascii_uppercase();
@@ -322,6 +322,32 @@ fn scrubbed_env_allow(
                 Some(prefix) => up.starts_with(prefix),
                 None => *s == up,
             })
+        })
+        .collect();
+    without_appimage(env)
+}
+
+/// An AppImage starts with library and data paths that point into its own mount. Other programs
+/// would load LampCode's libraries through them, so children get the values without those entries.
+fn without_appimage(env: Vec<(String, String)>) -> Vec<(String, String)> {
+    let Some(mount) = env.iter().find(|(k, _)| k == "APPDIR").map(|(_, v)| v.clone()) else {
+        return env;
+    };
+    // Not a mount: leave everything as it is rather than match every path.
+    if !mount.starts_with('/') || Path::new(&mount).parent().is_none() {
+        return env;
+    }
+    env.into_iter()
+        .filter(|(k, _)| !matches!(k.as_str(), "APPDIR" | "APPIMAGE" | "ARGV0" | "OWD"))
+        .filter_map(|(k, v)| {
+            if !v.split(':').any(|p| Path::new(p).starts_with(&mount)) {
+                return Some((k, v));
+            }
+            let kept: Vec<&str> = v
+                .split(':')
+                .filter(|p| !p.is_empty() && !Path::new(p).starts_with(&mount))
+                .collect();
+            (!kept.is_empty()).then(|| (k, kept.join(":")))
         })
         .collect()
 }
@@ -342,7 +368,7 @@ pub fn child_env_allow(
     env
 }
 
-fn base_command(path: &Path, env: Vec<(String, String)>) -> Command {
+pub(crate) fn base_command(path: &Path, env: Vec<(String, String)>) -> Command {
     let mut cmd = Command::new(path);
     cmd.env_clear().envs(env).kill_on_drop(true);
     #[cfg(unix)]
@@ -548,6 +574,16 @@ pub fn is_confirmed(confirmed: &BTreeMap<String, Confirmation>, path: &str, vers
     confirmed
         .get(path)
         .is_some_and(|c| c.version == version && c.sha256 == id.sha256 && c.size == id.size)
+}
+
+/// CLIs whose binary on PATH has a confirmation. Runs and hashes nothing, so it says "worth
+/// offering", not "allowed to run": [`prepare`] checks that when a chat starts.
+pub fn ready(confirmed: &BTreeMap<String, Confirmation>, dirs: &[PathBuf]) -> Vec<&'static CliSpec> {
+    SPECS
+        .iter()
+        .filter(|s| !s.is_unsupported())
+        .filter(|s| find_on_path(s.binary, dirs).is_some_and(|p| confirmed.contains_key(&p.display().to_string())))
+        .collect()
 }
 
 /// Forget a confirmation. The CLI must be confirmed again before it can run.
@@ -827,9 +863,9 @@ mod job {
     use std::ffi::c_void;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-        TerminateJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_JOB_MEMORY,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject,
     };
 
     pub struct Job(HANDLE);
@@ -839,7 +875,8 @@ mod job {
     unsafe impl Sync for Job {}
 
     impl Job {
-        pub fn new(process: HANDLE) -> Option<Job> {
+        /// `limit` caps the memory of the whole job, in bytes, and the number of processes.
+        pub fn new(process: HANDLE, limit: Option<(usize, u32)>) -> Option<Job> {
             // SAFETY: plain Win32 calls with valid arguments; the handle is closed in Drop.
             unsafe {
                 let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -849,6 +886,12 @@ mod job {
                 let job = Job(h);
                 let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
                 info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if let Some((memory, processes)) = limit {
+                    info.BasicLimitInformation.LimitFlags |=
+                        JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+                    info.BasicLimitInformation.ActiveProcessLimit = processes;
+                    info.JobMemoryLimit = memory;
+                }
                 let ok = SetInformationJobObject(
                     h,
                     JobObjectExtendedLimitInformation,
@@ -881,7 +924,7 @@ mod job {
 }
 
 /// Everything a CLI run started, so all of it can be killed together.
-struct ProcessTree {
+pub(crate) struct ProcessTree {
     #[cfg(not(windows))]
     pid: Option<u32>,
     #[cfg(windows)]
@@ -892,15 +935,26 @@ impl ProcessTree {
     /// Fails closed: if the process cannot be placed under tree control, there is no safe way to
     /// guarantee its descendants die, so the caller must not run the turn. `fault` is a test seam
     /// that simulates that failure.
-    fn attach(child: &tokio::process::Child, fault: bool) -> Result<Self, String> {
+    pub(crate) fn attach(child: &tokio::process::Child, fault: bool) -> Result<Self, String> {
         if fault {
             return Err("simulated failure".into());
         }
+        Self::take(child, false)
+    }
+
+    /// Like `attach`, with limits on Windows: 2 GB of memory and 64 processes. Elsewhere the
+    /// sandbox does the limiting.
+    pub(crate) fn attach_limited(child: &tokio::process::Child) -> Result<Self, String> {
+        Self::take(child, true)
+    }
+
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn take(child: &tokio::process::Child, limited: bool) -> Result<Self, String> {
         #[cfg(windows)]
         {
             let job = child
                 .raw_handle()
-                .and_then(|h| job::Job::new(h as _))
+                .and_then(|h| job::Job::new(h as _, limited.then_some((2 << 30, 64))))
                 .ok_or("could not place the process in a job object")?;
             Ok(Self { job })
         }
@@ -908,7 +962,7 @@ impl ProcessTree {
         Ok(Self { pid: child.id() })
     }
 
-    async fn kill(&self) {
+    pub(crate) async fn kill(&self) {
         #[cfg(windows)]
         self.job.terminate();
         #[cfg(not(windows))]
@@ -1132,6 +1186,36 @@ impl Provider for AgentCli {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn children_do_not_get_the_appimage_paths() {
+        let env = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        let got = scrubbed_env(
+            env(&[
+                ("APPDIR", "/tmp/.mount_LampAb"),
+                ("APPIMAGE", "/home/u/LampCode.AppImage"),
+                ("LD_LIBRARY_PATH", "/tmp/.mount_LampAb/usr/lib:"),
+                ("PATH", "/tmp/.mount_LampAb/usr/bin:/usr/bin:/bin"),
+                ("XDG_DATA_DIRS", "/tmp/.mount_LampAb/usr/share:/usr/share"),
+                ("GTK_PATH", "/tmp/.mount_LampAb/usr/lib/gtk-3.0"),
+                ("NOTE", "/tmp/.mount_LampAbc:x"),
+                ("EMPTY", ""),
+            ]),
+            &HashSet::new(),
+        );
+        let want = [
+            ("PATH", "/usr/bin:/bin"),
+            ("XDG_DATA_DIRS", "/usr/share"),
+            ("NOTE", "/tmp/.mount_LampAbc:x"),
+            ("EMPTY", ""),
+        ];
+        assert_eq!(got, env(&want));
+        // Installed from a package: nothing changes.
+        let plain = env(&[("LD_LIBRARY_PATH", "/opt/lib:"), ("ARGV0", "x")]);
+        assert_eq!(scrubbed_env(plain.clone(), &HashSet::new()), plain);
+    }
     use crate::providers::ChatMessage;
 
     #[test]

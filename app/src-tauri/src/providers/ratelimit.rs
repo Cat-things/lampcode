@@ -1,9 +1,14 @@
 //! Rate-limit header parsing. Feeds the "free headroom" bars in the picker.
 
+use super::ProviderError;
 use super::quirks::RateLimitHeaders;
+use crate::storage::ModelRef;
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +45,65 @@ impl RateLimitInfo {
         .into_iter()
         .flatten()
         .reduce(f64::min)
+    }
+}
+
+/// How long a model rests when the provider does not say.
+const DEFAULT_COOLDOWN_SECS: u64 = 60;
+/// After a server error, a timeout or a broken connection.
+const ERROR_COOLDOWN_SECS: u64 = 30;
+const MAX_COOLDOWN_SECS: u64 = 24 * 60 * 60;
+
+/// What providers reported about their limits, and which models are resting because of it.
+/// Cooldowns are kept per model: most free pools limit each model on its own.
+#[derive(Default)]
+pub struct RateLimitTracker {
+    seen: Mutex<HashMap<String, RateLimitInfo>>,
+    cooling: Mutex<HashMap<ModelRef, Instant>>,
+}
+
+impl RateLimitTracker {
+    /// Remember a provider's latest headers (the headroom bars).
+    pub fn record(&self, provider_id: &str, info: RateLimitInfo) {
+        self.seen.lock().unwrap().insert(provider_id.to_string(), info);
+    }
+
+    pub fn all(&self) -> HashMap<String, RateLimitInfo> {
+        self.seen.lock().unwrap().clone()
+    }
+
+    /// Headers of a successful answer. An exhausted budget rests the model until it resets.
+    pub fn observe(&self, model: &ModelRef, info: &RateLimitInfo) {
+        self.record(&model.provider_id, info.clone());
+        if info.requests_remaining == Some(0) {
+            let secs = info.reset_secs.map_or(DEFAULT_COOLDOWN_SECS, |s| s.ceil() as u64);
+            self.cool(model, secs);
+        } else if info.tokens_remaining == Some(0) {
+            self.cool(model, DEFAULT_COOLDOWN_SECS);
+        }
+    }
+
+    /// A failed request. Only failures another provider could make up for rest the model.
+    pub fn failed(&self, model: &ModelRef, e: &ProviderError) {
+        match e {
+            ProviderError::RateLimited { retry_after } => {
+                self.cool(model, retry_after.unwrap_or(DEFAULT_COOLDOWN_SECS))
+            }
+            e if e.can_fall_back() => self.cool(model, ERROR_COOLDOWN_SECS),
+            _ => {}
+        }
+    }
+
+    fn cool(&self, model: &ModelRef, secs: u64) {
+        let until = Instant::now() + Duration::from_secs(secs.min(MAX_COOLDOWN_SECS));
+        self.cooling.lock().unwrap().insert(model.clone(), until);
+    }
+
+    /// Seconds until the model may be tried again, `None` when it is ready.
+    pub fn cooling_secs(&self, model: &ModelRef) -> Option<u64> {
+        let until = *self.cooling.lock().unwrap().get(model)?;
+        let left = until.checked_duration_since(Instant::now())?;
+        (!left.is_zero()).then(|| left.as_secs_f64().ceil() as u64)
     }
 }
 
@@ -257,6 +321,38 @@ mod tests {
         assert!(info.reset_secs.unwrap() > 3600.0);
         // Paid answers carry no free headers.
         assert!(parse(RateLimitHeaders::Scoutcode, &HeaderMap::new()).is_empty());
+    }
+
+    #[test]
+    fn exhausted_budgets_and_failures_rest_the_model() {
+        let m = |id: &str| ModelRef {
+            provider_id: "p".into(),
+            model_id: id.into(),
+        };
+        let t = RateLimitTracker::default();
+        let left = |n| RateLimitInfo {
+            requests_remaining: Some(n),
+            reset_secs: Some(90.0),
+            ..Default::default()
+        };
+        t.observe(&m("a"), &left(3));
+        assert_eq!(t.cooling_secs(&m("a")), None);
+        t.observe(&m("a"), &left(0));
+        assert!((89..=90).contains(&t.cooling_secs(&m("a")).unwrap()));
+        assert_eq!(
+            t.cooling_secs(&m("b")),
+            None,
+            "another model of the provider is not affected"
+        );
+        t.failed(&m("b"), &ProviderError::RateLimited { retry_after: Some(7) });
+        assert!((6..=7).contains(&t.cooling_secs(&m("b")).unwrap()));
+        t.failed(&m("c"), &ProviderError::Auth("no".into()));
+        assert_eq!(t.cooling_secs(&m("c")), None);
+        t.failed(&m("d"), &ProviderError::RateLimited { retry_after: Some(0) });
+        assert_eq!(t.cooling_secs(&m("d")), None);
+        t.failed(&m("e"), &ProviderError::Timeout);
+        assert!(t.cooling_secs(&m("e")).is_some());
+        assert_eq!(t.all()["p"].requests_remaining, Some(0));
     }
 
     #[test]
