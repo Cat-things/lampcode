@@ -384,7 +384,7 @@ mod tests {
         args: Value,
         declared: &[(&str, &str)],
     ) -> Result<Finished, String> {
-        let env: Vec<(String, String)> = [
+        let mut env: Vec<(String, String)> = [
             ("PATH", std::env::var("PATH").unwrap().as_str()),
             ("HOME", "/root"),
             ("LANG", "C.UTF-8"),
@@ -393,6 +393,12 @@ mod tests {
         ]
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .into();
+        // Node.js doesn't start on Windows without SystemRoot.
+        env.extend(
+            ["SystemRoot", "TEMP"]
+                .iter()
+                .filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))),
+        );
         let s = Script {
             def: d,
             dir: &dirs.tool,
@@ -558,6 +564,17 @@ mod tests {
                 assert_eq!(r.stdout, "HÉLLO", "{r:?}");
             }
         }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn powershell_reads_and_writes_utf8() {
+        let code = "$a = [Console]::In.ReadToEnd() | ConvertFrom-Json\nWrite-Output $a.x.ToUpper()";
+        let d = def(Runtime::Powershell, code, Permissions::default());
+        let r = go(&Sandbox::none("test"), &d, &dirs(&d), json!({"x": "héllo"}), &[])
+            .await
+            .unwrap();
+        assert_eq!(r.stdout, "HÉLLO", "{r:?}");
     }
 
     #[test]
