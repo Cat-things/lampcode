@@ -51,9 +51,14 @@ function call(name, args) {
     let err = "";
     let problem = null;
     const stop = (why) => {
-      problem ??= why;
+      if (problem) return;
+      problem = why;
       // With `cmd` in between, killing the child alone would leave the script running.
-      if (WINDOWS && child.pid) spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+      if (WINDOWS && child.pid) {
+        const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+        const r = spawnSync(taskkill, ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, encoding: "utf8" });
+        if (r.status !== 0) console.error(`${name} may still be running: ${r.error?.message ?? r.stderr}`);
+      }
       child.kill("SIGKILL");
     };
     const timer = setTimeout(() => stop(`Stopped after ${tool.timeout_secs ?? 60} seconds.`), (tool.timeout_secs ?? 60) * 1000);

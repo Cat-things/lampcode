@@ -151,7 +151,8 @@ mod tests {
             return;
         };
         let code = "$a = [Console]::In.ReadToEnd() | ConvertFrom-Json\nWrite-Output $a.x.ToUpper()";
-        let slow = "Start-Sleep 20";
+        // Leaves a file when it outlives its limit.
+        let slow = "Start-Sleep 5\nSet-Content \"$PSScriptRoot/survived\" x";
         let mut late = Definition::parse("late", files("late", Runtime::Powershell, slow)).unwrap();
         late.manifest.timeout_secs = 1;
         late.files
@@ -164,6 +165,7 @@ mod tests {
             .arg(root.join("server.mjs"))
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         let started = std::time::Instant::now();
@@ -174,12 +176,19 @@ mod tests {
             writeln!(input, "{m}").unwrap();
         }
         drop(input);
-        let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+        // The server ends when no tool holds its output anymore.
+        let done = child.wait_with_output().unwrap();
+        let (out, err) = (
+            String::from_utf8(done.stdout).unwrap(),
+            String::from_utf8_lossy(&done.stderr),
+        );
         assert!(
             out.contains("HÉLLO") && out.contains("Stopped after 1 seconds"),
             "{out}"
         );
-        assert!(started.elapsed().as_secs() < 15, "the script was left running");
+        let took = started.elapsed();
+        assert!(!root.join("tools/late/survived").exists(), "after {took:?}: {out}{err}");
+        assert!(err.is_empty(), "{err}");
     }
 
     /// The exported server, asked the way an MCP client asks it.
