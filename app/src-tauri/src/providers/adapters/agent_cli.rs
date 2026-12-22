@@ -334,7 +334,7 @@ fn without_appimage(env: Vec<(String, String)>) -> Vec<(String, String)> {
         return env;
     };
     // Not a mount: leave everything as it is rather than match every path.
-    if !Path::new(&mount).is_absolute() || Path::new(&mount).parent().is_none() {
+    if !mount.starts_with('/') || Path::new(&mount).parent().is_none() {
         return env;
     }
     env.into_iter()

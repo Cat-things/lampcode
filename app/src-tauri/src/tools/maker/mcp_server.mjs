@@ -11,7 +11,7 @@ const WINDOWS = process.platform === "win32";
 const MAX_OUTPUT = 256 * 1024;
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const RUNTIMES = {
-  python: [WINDOWS ? "python" : "python3", "-B"],
+  python: [WINDOWS ? "python" : "python3", "-B", "-X", "utf8"],
   node: [process.execPath],
   bash: ["bash", "--noprofile", "--norc"],
   powershell: [WINDOWS ? "powershell" : "pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"],

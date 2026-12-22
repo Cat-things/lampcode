@@ -110,14 +110,15 @@ impl Sandbox {
 /// The program for a runtime and its arguments, up to the script's path.
 fn interpreter(runtime: Runtime, dirs: &[PathBuf]) -> Result<(PathBuf, Vec<&'static str>), String> {
     let (names, args): (&[&str], Vec<&'static str>) = match runtime {
-        // -B: no compiled files next to the script.
+        // -B: no compiled files next to the script. UTF-8, because on Windows Python reads and
+        // writes pipes in the system's old code page.
         Runtime::Python => (
             if cfg!(windows) {
                 &["python", "python3"]
             } else {
                 &["python3", "python"]
             },
-            vec!["-B"],
+            vec!["-B", "-X", "utf8"],
         ),
         Runtime::Node => (&["node"], vec![]),
         Runtime::Bash => (&["bash"], vec!["--noprofile", "--norc"]),

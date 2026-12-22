@@ -56,7 +56,7 @@ jobs:
       - name: Rust tests
         run: |
           cargo build --manifest-path app/src-tauri/Cargo.toml --example mock_agent_cli
-          cargo test --manifest-path app/src-tauri/Cargo.toml
+          cargo test --manifest-path app/src-tauri/Cargo.toml --no-fail-fast
       - name: Frontend tests
         run: pnpm --filter lampcode test
       - name: Tauri debug build
