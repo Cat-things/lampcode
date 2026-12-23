@@ -179,6 +179,12 @@ pub(crate) fn history(stored: &[StoredMessage], session_id: &str, files: Option<
         .collect()
 }
 
+/// The user's message the way it was saved and the model gets it: without the keys in it.
+fn as_stored(mut m: StoredMessage) -> StoredMessage {
+    m.content = crate::security::redact(&m.content).into_owned();
+    m
+}
+
 /// The guard (or another check) refused to start this turn. The user's message is still saved,
 /// so the transcript and the composer's text are not lost.
 pub async fn record_refused(
@@ -197,7 +203,9 @@ pub async fn record_refused(
         .append_message(session_id, StoredMessage::new(Role::User, user_text))
         .await
         .map_err(err)?;
-    emit(SessionEvent::UserSaved { message: user });
+    emit(SessionEvent::UserSaved {
+        message: as_stored(user),
+    });
     Ok(())
 }
 
@@ -310,6 +318,7 @@ pub(crate) async fn save_user(
         )
         .await
         .map_err(err)?;
+    let user = as_stored(user);
     emit(SessionEvent::UserSaved { message: user.clone() });
     Ok(user)
 }
