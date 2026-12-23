@@ -333,6 +333,7 @@ impl Db {
             .execute(self.pool())
             .await
             .map_err(db_err)?;
+        self.fold_log().await;
         Ok(())
     }
 

@@ -82,16 +82,21 @@ impl Db {
         Ok(())
     }
 
+    /// Empty the write-ahead log: it keeps the text of a deleted chat until then. When another
+    /// connection is busy this does nothing, and SQLite does it later.
+    pub(super) async fn fold_log(&self) {
+        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(self.pool())
+            .await;
+    }
+
     /// Delete every temporary chat: at startup (left by a crash) and when the app closes.
     pub async fn delete_temporary_sessions(&self) -> Result<u64, StorageError> {
         let r = sqlx::query("DELETE FROM sessions WHERE temporary = 1")
             .execute(self.pool())
             .await
             .map_err(db_err)?;
-        // The write-ahead log still has their text until it is folded into the database.
-        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .execute(self.pool())
-            .await;
+        self.fold_log().await;
         Ok(r.rows_affected())
     }
 
