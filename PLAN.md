@@ -465,7 +465,7 @@ User decision (2026-12-19): a vault the agent can use but never read, modelled o
 
 ## Milestone 8.5: Chats
 
-After the 0.1.0 beta. Rename and pin, branches, temporary chats, automatic deletion, Ctrl+F, `@` files, drafts, `/review` and `/commit`, taskbar flash, Usage page, removed-key note.
+Part of 0.1.0. Rename and pin, branches, temporary chats, automatic deletion, Ctrl+F, `@` files, drafts, `/review` and `/commit`, taskbar flash, Usage page, removed-key note.
 
 ### Milestone 8.5 rulings (2026-12-23)
 - **A branch is a copy**, not a tree. Messages get new ids and `copied = 1`, so the recap doesn't count them twice. "Always allow" choices, undo history and todos stay with the original, and Yolo becomes Ask. Project files are not rolled back; the buttons say so.
