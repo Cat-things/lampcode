@@ -197,6 +197,11 @@ pub struct Settings {
     pub web_fetch: bool,
     /// The search service the agent may use; `None` means no web search.
     pub web_search: Option<crate::web::search::SearchEngine>,
+    /// Chats without a new message for this many days are deleted, except pinned ones. `None`
+    /// keeps everything.
+    pub delete_chats_after_days: Option<u32>,
+    /// Don't flash the taskbar when a turn ends or an approval waits in the background.
+    pub attention_disabled: bool,
 }
 
 /// Most a provider may cost, in USD, counted on this computer. A provider at its cap is skipped.

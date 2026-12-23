@@ -24,6 +24,8 @@ export const DEFAULT_SETTINGS: Settings_Serialize = {
   mcpServers: [],
   webFetch: false,
   webSearch: null,
+  deleteChatsAfterDays: null,
+  attentionDisabled: false,
 };
 
 type Handler = (cmd: string, args: Record<string, unknown>) => unknown;
@@ -77,6 +79,9 @@ export function mockSettings(initial: Partial<Settings_Serialize>, extra?: Handl
       return current;
     }
     if (cmd === "cost_summary") return { session: null, providers: [] };
+    if (cmd === "project_paths") return [];
+    if (cmd === "sessions_expired" || cmd === "sessions_purge") return 0;
+    if (cmd === "usage_report") return { days: [], rows: [] };
     if (cmd === "context_info") return { used: 0, limit: null, keptFrom: null, summary: null };
     if (cmd === "custom_commands" || cmd === "tools_list") return [];
     if (cmd === "mcp_list" || cmd === "vault_list" || cmd === "vault_log" || cmd === "web_search_keys" || cmd === "agent_clis_ready") return [];

@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { commands, type SearchHit, type SessionSummary_Serialize as SessionSummary } from "../../ipc/bindings";
 import { errorText } from "../../lib/format";
-import { IconFolder, IconPlus, IconSearch, IconTrash } from "../../lib/icons";
+import { ContextMenu } from "../../lib/ContextMenu";
+import { IconFolder, IconMore, IconPlus, IconSearch } from "../../lib/icons";
 import { useAppData } from "../../state/AppData";
+import { dropDraft } from "../chat/drafts";
+import { useActivity } from "../chat/live";
 
 export function useSessionSearch(query: string) {
   const [hits, setHits] = useState<SearchHit[] | null>(null);
@@ -27,9 +30,24 @@ export function useSessionSearch(query: string) {
 }
 
 /** Projects with their sessions nested underneath, plus loose chats. */
+/** Shows which chats have a turn running, and which wait for the user. */
+function Activity({ id }: { id: string }) {
+  const state = useActivity(id);
+  if (!state) return null;
+  const waiting = state === "approval";
+  return (
+    <span className={`ml-1 shrink-0 text-xs ${waiting ? "font-medium text-beam" : "text-ink-faint"}`} title={waiting ? "The agent needs your approval" : "The agent is working"}>
+      {waiting ? "Approve" : "Working"}
+    </span>
+  );
+}
+
 export function Sidebar() {
-  const { projects, sessions, view, setView, newChat, reloadSessions } = useAppData();
+  const { projects, sessions: all, view, setView, newChat, reloadSessions } = useAppData();
   const [query, setQuery] = useState("");
+  const [menu, setMenu] = useState<{ session: SessionSummary; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const sessions = all.filter((s) => !s.temporary);
   const [error, setError] = useState<string | null>(null);
   const hits = useSessionSearch(query);
   const current = view.kind === "chat" ? view.sessionId : null;
@@ -47,21 +65,60 @@ export function Sidebar() {
     }
   }
 
-  async function remove(s: SessionSummary) {
+  /** Close the menu, do it, and show the result. */
+  async function act(job: () => Promise<unknown>) {
+    setMenu(null);
     setError(null);
     try {
-      await commands.sessionDelete(s.id);
-      if (current === s.id) newChat(s.projectId);
+      await job();
       await reloadSessions();
     } catch (e) {
       setError(errorText(e));
     }
   }
+  async function remove(s: SessionSummary) {
+    await commands.sessionDelete(s.id);
+    dropDraft(s.id);
+    if (current === s.id) newChat(s.projectId);
+  }
+  function rename(s: SessionSummary, title: string) {
+    // Enter also blurs the box: only the first of the two counts.
+    if (renaming !== s.id) return;
+    setRenaming(null);
+    const t = title.trim();
+    if (t && t !== s.title) void act(() => commands.sessionRename(s.id, t));
+  }
 
-  const loose = sessions.filter((s) => !s.projectId || !projects.some((p) => p.id === s.projectId));
+  const pinned = sessions.filter((s) => s.pinned);
+  const unpinned = sessions.filter((s) => !s.pinned);
+  const loose = unpinned.filter((s) => !s.projectId || !projects.some((p) => p.id === s.projectId));
 
-  const item = (s: SessionSummary) => (
-    <li key={s.id} className="group flex items-center">
+  const item = (s: SessionSummary) => renaming === s.id ? (
+    <li key={s.id}>
+      <input
+        autoFocus
+        aria-label="Chat title"
+        defaultValue={s.title}
+        maxLength={200}
+        onFocus={(e) => e.currentTarget.select()}
+        onBlur={(e) => rename(s, e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Enter") rename(s, e.currentTarget.value);
+          else if (e.key === "Escape") setRenaming(null);
+        }}
+        className="h-7 w-full rounded-md border border-beam/60 bg-night px-2 outline-none"
+      />
+    </li>
+  ) : (
+    <li
+      key={s.id}
+      className="group flex items-center"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({ session: s, x: e.clientX, y: e.clientY });
+      }}
+    >
       <button
         type="button"
         aria-current={current === s.id ? "page" : undefined}
@@ -70,13 +127,18 @@ export function Sidebar() {
       >
         {s.title || "Untitled chat"}
       </button>
+      <Activity id={s.id} />
       <button
         type="button"
-        aria-label={`Delete chat ${s.title || "Untitled chat"}`}
-        onClick={() => void remove(s)}
-        className="ml-0.5 rounded p-1 text-ink-faint opacity-0 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
+        aria-label={`Options for ${s.title || "Untitled chat"}`}
+        aria-haspopup="menu"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setMenu({ session: s, x: r.left, y: r.bottom + 4 });
+        }}
+        className="ml-0.5 rounded p-1 text-ink-faint opacity-0 group-hover:opacity-100 hover:text-ink focus-visible:opacity-100"
       >
-        <IconTrash size={14} />
+        <IconMore size={14} />
       </button>
     </li>
   );
@@ -140,6 +202,12 @@ export function Sidebar() {
           </ul>
         ) : (
           <>
+            {pinned.length > 0 && (
+              <section aria-label="Pinned chats" className="mb-3">
+                <p className="px-2 py-1 text-xs text-ink-faint">Pinned</p>
+                <ul className="flex flex-col gap-0.5">{pinned.map(item)}</ul>
+              </section>
+            )}
             {projects.map((p) => (
               <section key={p.id} aria-label={`Project ${p.name}`} className="mb-3">
                 <div className="group flex items-center gap-1.5 px-2 py-1">
@@ -157,7 +225,7 @@ export function Sidebar() {
                   </button>
                 </div>
                 <ul className="ml-3 flex flex-col gap-0.5 border-l border-line pl-1.5">
-                  {sessions.filter((s) => s.projectId === p.id).map(item)}
+                  {unpinned.filter((s) => s.projectId === p.id).map(item)}
                 </ul>
               </section>
             ))}
@@ -173,6 +241,28 @@ export function Sidebar() {
           </>
         )}
       </nav>
+      {menu && (
+        <ContextMenu
+          label={`${menu.session.title || "Untitled chat"} options`}
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: "Rename",
+              run: () => {
+                setRenaming(menu.session.id);
+                setMenu(null);
+              },
+            },
+            {
+              label: menu.session.pinned ? "Unpin" : "Pin",
+              run: () => void act(() => commands.sessionPin(menu.session.id, !menu.session.pinned)),
+            },
+            { label: "Delete", run: () => void act(() => remove(menu.session)) },
+          ]}
+        />
+      )}
     </aside>
   );
 }

@@ -3,100 +3,68 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commands,
   type ApprovalAnswer,
-  type ApprovalReq_Serialize as ApprovalReq,
-  type CeptionKind,
   type ContextInfo_Serialize as ContextInfo,
   type DraftInfo,
   type ModelRef,
   type SessionEvent_Deserialize,
   type SessionEvent_Serialize as SessionEvent,
-  type StoredMessage_Serialize as StoredMessage,
-  type Usage_Serialize as Usage,
 } from "../../ipc/bindings";
 import { errorText } from "../../lib/format";
 import { modelKey, recordSpeed } from "../models/sortModels";
+import { type ChatState, NEW_CHAT, chatState, endTurn, nameChat, openChat, patchChat, useChatState } from "./live";
 import { putBack } from "./queue";
 
-export type Streaming = {
-  model: ModelRef;
-  text: string;
-  reasoning: string;
-  usage: Usage | null;
-};
-
-/** Notes such as "Switched to X", shown after the message with id `after` (null: before any). */
-export type SwitchNote = { after: string | null; text: string };
-
-export type Ception = { kind: CeptionKind; hops: number };
-
-/** Tools running right now, by call id, with their live output. */
-export type LiveTools = Record<string, { name: string; output: string }>;
+export type { Ception, LiveTools, Streaming, SwitchNote } from "./live";
 
 /** Keep live output bounded: the full result arrives with the tool result. */
 const LIVE_CAP = 20_000;
 
 export function useChat(sessionId: string | null) {
-  const [messages, setMessages] = useState<StoredMessage[]>([]);
-  const [streaming, setStreaming] = useState<Streaming | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [ception, setCeption] = useState<Ception | null>(null);
-  const [approvals, setApprovals] = useState<ApprovalReq[]>([]);
-  const [live, setLive] = useState<LiveTools>({});
-  /** Bumps whenever the agent changed files, its todo list or its commands: the panel refreshes. */
-  const [workspaceTick, setWorkspaceTick] = useState(0);
-  const [switches, setSwitches] = useState<SwitchNote[]>([]);
-  const [context, setContext] = useState<ContextInfo | null>(null);
-  const [compacting, setCompacting] = useState(false);
-  const activeSession = useRef<string | null>(sessionId);
-  /** The session the shown messages belong to: `sessionId`, or the one send() just created. */
-  const [shownSession, setShownSession] = useState<string | null>(sessionId);
-  /** Set while send() creates a session, so loading it doesn't wipe the turn. */
-  const creating = useRef<string | null>(null);
+  /** The chat send() just created, until the page switches to it. */
+  const [created, setCreated] = useState<string | null>(null);
+  const shownSession = sessionId ?? created;
+  const state = useChatState(shownSession ?? NEW_CHAT);
+  const activeSession = useRef<string | null>(shownSession);
+  activeSession.current = shownSession;
 
   useEffect(() => {
-    activeSession.current = sessionId;
-    setShownSession(sessionId);
-    if (creating.current && creating.current === sessionId) return;
-    setStreaming(null);
-    setError(null);
-    setCeption(null);
-    setApprovals([]);
-    setLive({});
-    setSwitches([]);
-    setContext(null);
-    setCompacting(false);
-    if (!sessionId) {
-      setMessages([]);
-      return;
-    }
+    if (sessionId) setCreated(null);
+    const id = sessionId ?? NEW_CHAT;
+    const { load, leave } = openChat(id);
     let alive = true;
-    commands.sessionMessages(sessionId).then(
-      (m) => alive && setMessages(m),
-      (e) => alive && setError(errorText(e)),
-    );
+    if (load)
+      commands.sessionMessages(id).then(
+        (m) => {
+          if (!alive) return;
+          const known = new Set(m.map((x) => x.id));
+          // A message sent while this was loading is already in the list.
+          patchChat(id, (s) => ({ loaded: true, messages: [...m, ...s.messages.filter((x) => !known.has(x.id))] }));
+        },
+        (e) => alive && patchChat(id, { error: errorText(e) }),
+      );
     return () => {
       alive = false;
+      leave();
     };
   }, [sessionId]);
 
   const send = useCallback(
     /** Resolves when the turn is over; `ok` is false when it failed or was stopped. */
-    async (text: string, attachments: DraftInfo[], model: ModelRef, ensureSession: () => Promise<string>) => {
+    async (text: string, attachments: DraftInfo[], model: ModelRef, ensureSession: (created: (id: string) => void) => Promise<string>) => {
       let ok = true;
       let sent = false;
-      setError(null);
-      setCeption(null);
-      setBusy(true);
       let sid = activeSession.current;
+      patchChat(sid ?? NEW_CHAT, { error: null, ception: null, busy: true });
       try {
         if (!sid) {
-          sid = await ensureSession();
-          creating.current = sid;
-          activeSession.current = sid;
-          setShownSession(sid);
+          sid = await ensureSession((id) => {
+            nameChat(id);
+            activeSession.current = id;
+            setCreated(id);
+          });
         }
         const target = sid;
+        const patch = (p: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => patchChat(target, p);
         let lastId: string | null = null;
         let firstDelta = 0;
         let outputTokens = 0;
@@ -105,108 +73,97 @@ export function useChat(sessionId: string | null) {
           if (ev.type === "userSaved") sent = true;
           if (ev.type === "error" || ev.type === "providerCeption") ok = false;
           if (ev.type === "steerReturned") putBack(target, ev.texts);
-          if (activeSession.current !== target) return;
           if ("message" in ev && typeof ev.message === "object") lastId = ev.message.id;
           switch (ev.type) {
             case "context":
-              setCompacting(false);
-              setContext(ev.info);
+              patch({ compacting: false, context: ev.info });
               break;
             case "compacting":
-              setCompacting(true);
+              patch({ compacting: true });
               break;
             case "compactFailed": {
               const after = lastId;
               const text = `Older messages could not be summarised: ${ev.message}`;
-              setCompacting(false);
-              setSwitches((s) => [...s, { after, text }]);
+              patch((s) => ({ compacting: false, switches: [...s.switches, { after, text }] }));
               break;
             }
             case "mcpFailed": {
               const after = lastId;
               const text = `The MCP server ${ev.server} is not available: ${ev.message}`;
-              setSwitches((s) => [...s, { after, text }]);
+              patch((s) => ({ switches: [...s.switches, { after, text }] }));
               break;
             }
             case "userSaved":
-              setMessages((m) => [...m, ev.message]);
+              patch((s) => ({ messages: [...s.messages, ev.message] }));
               break;
             case "started":
-              setStreaming({ model: ev.model, text: "", reasoning: "", usage: null });
+              patch({ streaming: { model: ev.model, text: "", reasoning: "", usage: null } });
               break;
             case "modelSwitched": {
               const text = `Switched to ${ev.to.modelId} (${ev.reason}).`;
               const after = lastId;
-              setSwitches((s) => [...s, { after, text }]);
+              patch((s) => ({ switches: [...s.switches, { after, text }] }));
               break;
             }
             case "textDelta":
               if (!firstDelta) firstDelta = performance.now();
-              setStreaming((s) => (s ? { ...s, text: s.text + ev.text } : s));
+              patch(({ streaming: s }) => ({ streaming: s && { ...s, text: s.text + ev.text } }));
               break;
             case "reasoningDelta":
               if (!firstDelta) firstDelta = performance.now();
-              setStreaming((s) => (s ? { ...s, reasoning: s.reasoning + ev.text } : s));
+              patch(({ streaming: s }) => ({ streaming: s && { ...s, reasoning: s.reasoning + ev.text } }));
               break;
             case "usage":
               outputTokens = ev.usage.output;
-              setStreaming((s) => (s ? { ...s, usage: ev.usage } : s));
+              patch(({ streaming: s }) => ({ streaming: s && { ...s, usage: ev.usage } }));
               break;
             case "finished": {
-              setStreaming(null);
-              setMessages((m) => [...m, ev.message]);
+              patch((s) => ({ streaming: null, messages: [...s.messages, ev.message] }));
               const secs = firstDelta ? (performance.now() - firstDelta) / 1000 : 0;
               if (outputTokens > 20 && secs > 0.2) recordSpeed(modelKey({ providerId: model.providerId, id: model.modelId }), outputTokens / secs);
               break;
             }
             case "error":
-              setStreaming(null);
-              if (ev.saved) {
-                const saved = ev.saved;
-                setMessages((m) => [...m, saved]);
-              }
-              setError(ev.message);
+              patch((s) => ({ streaming: null, error: ev.message, messages: ev.saved ? [...s.messages, ev.saved] : s.messages }));
               break;
             case "providerCeption":
-              setStreaming(null);
-              setCeption({ kind: ev.kind, hops: ev.hops });
+              patch({ streaming: null, ception: { kind: ev.kind, hops: ev.hops } });
               break;
             case "stepSaved":
-              setStreaming(null);
-              setMessages((m) => [...m, ev.message]);
+              patch((s) => ({ streaming: null, messages: [...s.messages, ev.message] }));
               break;
             case "filesChanged":
             case "todos":
-              setWorkspaceTick((n) => n + 1);
+              patch((s) => ({ workspaceTick: s.workspaceTick + 1 }));
               break;
             case "toolStarted":
-              setWorkspaceTick((n) => n + 1);
-              setLive((l) => ({ ...l, [ev.callId]: { name: ev.name, output: "" } }));
+              patch((s) => ({ workspaceTick: s.workspaceTick + 1 }));
+              patch((s) => ({ live: { ...s.live, [ev.callId]: { name: ev.name, output: "" } } }));
               break;
             case "toolOutput":
-              setLive((l) => {
+              patch(({ live: l }) => {
                 const cur = l[ev.callId];
-                if (!cur) return l;
+                if (!cur) return {};
                 const output = (cur.output + ev.text).slice(-LIVE_CAP);
-                return { ...l, [ev.callId]: { ...cur, output } };
+                return { live: { ...l, [ev.callId]: { ...cur, output } } };
               });
               break;
             case "toolResult": {
-              setWorkspaceTick((n) => n + 1);
+              patch((s) => ({ workspaceTick: s.workspaceTick + 1 }));
               const id = ev.message.toolCallId;
-              setMessages((m) => [...m, ev.message]);
+              patch((s) => ({ messages: [...s.messages, ev.message] }));
               if (id)
-                setLive((l) => {
-                  const { [id]: _done, ...rest } = l;
-                  return rest;
+                patch((s) => {
+                  const { [id]: _done, ...rest } = s.live;
+                  return { live: rest };
                 });
               break;
             }
             case "approvalRequested":
-              setApprovals((a) => [...a, ev.request]);
+              patch((s) => ({ approvals: [...s.approvals, ev.request] }));
               break;
             case "approvalResolved":
-              setApprovals((a) => a.filter((r) => r.id !== ev.id));
+              patch((s) => ({ approvals: s.approvals.filter((r) => r.id !== ev.id) }));
               break;
             default:
               break;
@@ -216,14 +173,9 @@ export function useChat(sessionId: string | null) {
         await commands.chatSend(target, model, { text, attachments: attachments.map((a) => a.id) }, channel as unknown as Channel<SessionEvent_Deserialize>);
       } catch (e) {
         ok = false;
-        setStreaming(null);
-        setError(errorText(e));
+        patchChat(sid ?? NEW_CHAT, { error: errorText(e) });
       } finally {
-        creating.current = null;
-        setBusy(false);
-        setCompacting(false);
-        setApprovals([]);
-        setLive({});
+        endTurn(sid ?? NEW_CHAT);
       }
       return { sid, ok, sent };
     },
@@ -234,18 +186,16 @@ export function useChat(sessionId: string | null) {
   const compact = useCallback(async (model: ModelRef) => {
     const sid = activeSession.current;
     if (!sid) return false;
-    setBusy(true);
+    patchChat(sid, { busy: true });
     try {
       const channel = new Channel<SessionEvent>();
       channel.onmessage = (ev) => {
-        if (activeSession.current !== sid) return;
-        if (ev.type === "compacting") setCompacting(true);
-        else if (ev.type === "context") setContext(ev.info);
+        if (ev.type === "compacting") patchChat(sid, { compacting: true });
+        else if (ev.type === "context") patchChat(sid, { context: ev.info });
       };
       return await commands.chatCompact(sid, model, channel as unknown as Channel<SessionEvent_Deserialize>);
     } finally {
-      setCompacting(false);
-      setBusy(false);
+      endTurn(sid);
     }
   }, []);
 
@@ -257,9 +207,15 @@ export function useChat(sessionId: string | null) {
   }, []);
 
   const answer = useCallback((id: string, a: ApprovalAnswer) => {
-    setApprovals((list) => list.filter((r) => r.id !== id));
+    const sid = activeSession.current;
+    if (sid) patchChat(sid, (s) => ({ approvals: s.approvals.filter((r) => r.id !== id) }));
     void commands.approvalRespond(id, a);
   }, []);
 
-  return { messages, streaming, busy, error, ception, approvals, live, workspaceTick, switches, context, setContext, compacting, send, compact, cancel, answer, shownSession, current };
+  const setContext = useCallback((sid: string, context: ContextInfo) => {
+    // Numbers that arrive late must not bring back a chat that was left.
+    if (activeSession.current === sid && chatState(sid).loaded) patchChat(sid, { context });
+  }, []);
+
+  return { ...state, setContext, send, compact, cancel, answer, shownSession, current };
 }

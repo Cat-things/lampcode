@@ -50,6 +50,15 @@ fn log_to_stderr() {
         .try_init();
 }
 
+fn wipe_temporary(app: &tauri::AppHandle) {
+    let db = app.state::<storage::Db>();
+    let media = app.state::<std::sync::Arc<media::MediaStore>>();
+    let cps = app.state::<std::sync::Arc<tools::checkpoint::Checkpoints>>();
+    if let Err(e) = tauri::async_runtime::block_on(ipc::wipe_temporary(&db, &media, &cps)) {
+        tracing::warn!("temporary chats could not be deleted: {e}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     log_to_stderr();
@@ -87,10 +96,12 @@ pub fn run() {
                 data_dir.join("checkpoints"),
             )));
             app.manage(std::sync::Arc::new(media::MediaStore::new(data_dir.join("media"))));
+            app.manage(db.clone());
+            // Left behind when the app was killed.
+            wipe_temporary(app.handle());
             app.manage(std::sync::Arc::new(tools::maker::Maker::new(
                 tools::maker::store::ToolStore::new(db.clone(), data_dir.join("tools")),
             )));
-            app.manage(db);
             app.manage(keys);
             app.manage(mcp::Manager::new(hub.client().clone()));
             app.manage(hub);
@@ -99,6 +110,16 @@ pub fn run() {
             app.manage(ipc::AgentState::default());
             app.manage(ipc::PendingImport::default());
             app.manage(ipc::Drafts::default());
+            // Old chats go at startup and every few hours, when the user asked for that.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    if let Err(e) = ipc::sessions_purge(handle.clone()).await {
+                        tracing::warn!("old chats could not be deleted: {e}");
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(6 * 60 * 60)).await;
+                }
+            });
             // One scan at startup (loopback only); after that only the Rescan button probes.
             if app.state::<Hub>().start_scan() {
                 let handle = app.handle().clone();
@@ -118,6 +139,7 @@ pub fn run() {
             // Commands the agent started must not outlive the app.
             if let tauri::RunEvent::Exit = event {
                 app.state::<ipc::AgentState>().kill_all();
+                wipe_temporary(app);
                 app.state::<std::sync::Arc<mcp::Manager>>().shutdown();
             }
         });

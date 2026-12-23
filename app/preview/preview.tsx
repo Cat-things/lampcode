@@ -34,11 +34,23 @@ const models: Record<string, ReturnType<typeof model>[]> = {
 const now = Date.now();
 const sessions = [
   { id: "s1", projectId: "p1", title: "Why is the router double-rendering", updatedAt: now - 60_000, model: { providerId: "groq", modelId: "llama-3.3-70b-versatile" } },
-  { id: "s2", projectId: "p1", title: "Write tests for the SSE parser", updatedAt: now - 3_600_000, model: null },
+  { id: "s2", projectId: "p1", pinned: true, title: "Write tests for the SSE parser", updatedAt: now - 3_600_000, model: null },
   { id: "s3", projectId: null, title: "Rust lifetimes refresher", updatedAt: now - 86_400_000, model: null },
 ];
+const day = (ago: number) => new Date(now - ago * 86_400_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+/** A month of made-up use, the same on every load. */
+function usage(days: number) {
+  const rows = Array.from({ length: days }, (_, i) => i).flatMap((i) =>
+    [
+      { providerId: "groq", modelId: "llama-3.3-70b-versatile", inputTokens: 9000 * ((i * 7) % 5), outputTokens: 900 * ((i * 7) % 5), costUsd: 0, replies: (i * 7) % 5, unknown: 0 },
+      { providerId: "openrouter", modelId: "anthropic/claude-sonnet-5-5", inputTokens: 21_000 * ((i * 3) % 4), outputTokens: 2400 * ((i * 3) % 4), costUsd: 0.1 * ((i * 3) % 4), replies: (i * 3) % 4, unknown: 0 },
+      { providerId: "openrouter", modelId: "some/new-model", inputTokens: i === 3 ? 5000 : 0, outputTokens: i === 3 ? 400 : 0, costUsd: 0, replies: i === 3 ? 1 : 0, unknown: i === 3 ? 1 : 0 },
+    ].filter((r) => r.replies).map((r) => ({ day: day(i), ...r })),
+  );
+  return { days: Array.from({ length: days }, (_, i) => day(days - 1 - i)), rows };
+}
 const messages = [
-  { id: "m1", role: "user", content: "Why does my React router render twice in dev?", reasoning: null, toolCalls: [], toolCallId: null, model: null, usage: null, cost: null, error: null, attachments: [], createdAt: now },
+  { id: "m1", role: "user", content: "Why does my React router render twice in dev? My key is [REDACTED:groq]", reasoning: null, toolCalls: [], toolCallId: null, model: null, usage: null, cost: null, error: null, attachments: [], createdAt: now },
   {
     id: "m2",
     role: "assistant",
@@ -174,6 +186,16 @@ mockIPC((cmd, args) => {
       return sessions;
     case "session_messages":
       return a.sessionId === "s1" ? messages : [];
+    case "usage_report":
+      return usage(a.days as number);
+    case "project_paths":
+      return ["src/", "src/main.tsx", "src/router.tsx", "src/routes/", "src/routes/cart.tsx", "docs/router notes.md", "package.json"];
+    case "sessions_expired":
+      return 2;
+    case "sessions_purge":
+      return 2;
+    case "session_create":
+      return { id: "new", projectId: a.projectId, title: "", updatedAt: now, model: a.model, mode: "ask", pinned: false, temporary: a.temporary };
     case "sessions_search":
       return [];
     case "catalog_info":

@@ -12,7 +12,7 @@ export function SessionsPage() {
   const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name;
   const rows = hits
     ? hits.map((h) => ({ id: h.sessionId, title: h.title, sub: h.snippet, s: sessions.find((s) => s.id === h.sessionId) }))
-    : sessions.map((s) => ({
+    : sessions.filter((s) => !s.temporary).map((s) => ({
         id: s.id,
         title: s.title,
         sub: `${projectName(s.projectId) ?? "No project"} · ${new Date(s.updatedAt ?? 0).toLocaleString()}`,

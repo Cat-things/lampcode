@@ -7,7 +7,9 @@ import { About } from "./About";
 import { DataControls } from "./DataControls";
 import { KeychainTest } from "./KeychainTest";
 import { NetworkList } from "./NetworkList";
+import { OldChats } from "./OldChats";
 import { SecurityRules } from "./SecurityRules";
+import { Switch } from "./Switch";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -51,6 +53,16 @@ export function SettingsPage() {
         </div>
       </Section>
 
+      <Section title="Notifications">
+        <Switch
+          id="attention-label"
+          label="Flash the taskbar"
+          hint="When a reply is done or needs your approval while you're in another window."
+          on={!settings.attentionDisabled}
+          onChange={(on) => void update({ attentionDisabled: !on })}
+        />
+      </Section>
+
       <Section title="Keys">
         <p className="mb-3 text-ink-muted">
           API keys are stored in your system keychain, or an encrypted file without one. Environment variables like <code>GROQ_API_KEY</code> override
@@ -60,49 +72,23 @@ export function SettingsPage() {
       </Section>
 
       <Section title="Updates">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p id="updates-label">Check for updates on GitHub Releases</p>
-            <p className="text-ink-faint">Off means LampCode never contacts GitHub.</p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={updatesOn}
-            aria-labelledby="updates-label"
-            onClick={() => update({ updateCheck: updatesOn ? "disabled" : "enabled" })}
-            className="relative h-6 w-11 shrink-0 rounded-full border border-line-strong bg-surface-3 transition-colors aria-checked:bg-beam"
-          >
-            <span
-              aria-hidden
-              className={`absolute top-0.5 h-4 w-4 rounded-full bg-ink transition-transform ${updatesOn ? "translate-x-5 bg-beam-ink" : "translate-x-0.5"}`}
-            />
-          </button>
-        </div>
+        <Switch
+          id="updates-label"
+          label="Check for updates on GitHub Releases"
+          hint="Off means LampCode never contacts GitHub."
+          on={updatesOn}
+          onChange={(on) => void update({ updateCheck: on ? "enabled" : "disabled" })}
+        />
         {updatesOn && <CheckNow />}
       </Section>
       <Section title="Year in review">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p id="recap-label">Show my yearly recap</p>
-            <p className="text-ink-faint">
-              Opens once from December 20, built only from this computer's history. Nothing is sent anywhere.
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={recapOn}
-            aria-labelledby="recap-label"
-            onClick={() => update({ recapDisabled: recapOn })}
-            className="relative h-6 w-11 shrink-0 rounded-full border border-line-strong bg-surface-3 transition-colors aria-checked:bg-beam"
-          >
-            <span
-              aria-hidden
-              className={`absolute top-0.5 h-4 w-4 rounded-full bg-ink transition-transform ${recapOn ? "translate-x-5 bg-beam-ink" : "translate-x-0.5"}`}
-            />
-          </button>
-        </div>
+        <Switch
+          id="recap-label"
+          label="Show my yearly recap"
+          hint="Opens once from December 20, built only from this computer's history. Nothing is sent anywhere."
+          on={recapOn}
+          onChange={(on) => void update({ recapDisabled: !on })}
+        />
         {recapOn && recapYear !== null && (
           <button
             type="button"
@@ -126,6 +112,7 @@ export function SettingsPage() {
 
       <Section title="Your data">
         <p className="mb-3 text-ink-muted">Sessions live in a local database on this computer. They are yours to export or delete.</p>
+        <OldChats />
         <DataControls />
       </Section>
 

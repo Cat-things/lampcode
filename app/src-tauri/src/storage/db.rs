@@ -29,6 +29,8 @@ impl Db {
             .filename(path)
             .create_if_missing(true)
             .foreign_keys(true)
+            // Deleted chats are overwritten in the file, not just marked as free space.
+            .pragma("secure_delete", "ON")
             .journal_mode(SqliteJournalMode::Wal);
         let pool = SqlitePoolOptions::new()
             .max_connections(4)

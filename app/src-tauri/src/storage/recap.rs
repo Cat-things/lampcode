@@ -100,7 +100,7 @@ impl Db {
 
         let row = sqlx::query(
             "SELECT COUNT(DISTINCT session_id) AS chats, COUNT(*) AS prompts FROM messages
-             WHERE role = 'user' AND created_at >= ? AND created_at < ?",
+             WHERE role = 'user' AND copied = 0 AND created_at >= ? AND created_at < ?",
         )
         .bind(from)
         .bind(to)
@@ -112,7 +112,7 @@ impl Db {
 
         let per_day = sqlx::query(
             "SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS d, COUNT(*) AS n FROM messages
-             WHERE role = 'user' AND created_at >= ? AND created_at < ? GROUP BY d ORDER BY d",
+             WHERE role = 'user' AND copied = 0 AND created_at >= ? AND created_at < ? GROUP BY d ORDER BY d",
         )
         .bind(from)
         .bind(to)
@@ -135,7 +135,7 @@ impl Db {
 
         let hour: Option<i64> = sqlx::query_scalar(
             "SELECT CAST(strftime('%H', created_at / 1000, 'unixepoch', 'localtime') AS INTEGER) AS h
-             FROM messages WHERE role = 'user' AND created_at >= ? AND created_at < ?
+             FROM messages WHERE role = 'user' AND copied = 0 AND created_at >= ? AND created_at < ?
              GROUP BY h ORDER BY COUNT(*) DESC, h LIMIT 1",
         )
         .bind(from)
@@ -185,7 +185,7 @@ impl Db {
         r.top_project = sqlx::query(
             "SELECT p.name AS name, COUNT(DISTINCT m.session_id) AS chats FROM messages m
              JOIN sessions s ON s.id = m.session_id JOIN projects p ON p.id = s.project_id
-             WHERE m.role = 'user' AND m.created_at >= ? AND m.created_at < ?
+             WHERE m.role = 'user' AND m.copied = 0 AND m.created_at >= ? AND m.created_at < ?
              GROUP BY p.id ORDER BY chats DESC, p.name LIMIT 1",
         )
         .bind(from)
@@ -221,7 +221,7 @@ impl Db {
         r.undos = undos as u32;
 
         let commands: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM messages WHERE role = 'tool' AND created_at >= ? AND created_at < ?
+            "SELECT COUNT(*) FROM messages WHERE role = 'tool' AND copied = 0 AND created_at >= ? AND created_at < ?
              AND json_extract(content_json, '$.tool.name') = 'shell'",
         )
         .bind(from)

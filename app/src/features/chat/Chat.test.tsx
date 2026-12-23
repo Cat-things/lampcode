@@ -9,11 +9,13 @@ import { mockSettings } from "../../test/ipc";
 import { provider } from "../../test/fixtures";
 import { Chat } from "./Chat";
 import { clearQueuesForTest } from "./queue";
+import { clearChatsForTest } from "./live";
 import { expandCustom, parseSlash } from "./slash";
 
 afterEach(() => {
   cleanup();
   clearQueuesForTest();
+  clearChatsForTest();
   localStorage.clear();
   clearMocks();
 });

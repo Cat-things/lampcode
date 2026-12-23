@@ -540,3 +540,43 @@ async fn a_nearly_full_chat_is_summarised_by_the_cheapest_model_first() {
     assert_eq!(info.limit, Some(5_000));
     assert!(info.used < 4_250 && info.kept_from.is_some(), "{info:?}");
 }
+
+#[tokio::test]
+async fn a_pasted_key_is_removed_before_it_is_sent_shown_or_stored() {
+    let server = MockServer::start().await;
+    server.push(Reply::sse(&[
+        r#"{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"#,
+        "[DONE]",
+    ]));
+    // Assembled here, so the source holds nothing shaped like a key.
+    let key = ["gsk", "_", "TESTONLYabcdefghijklmnopqrstuvwxyz0123456789"].concat();
+    let db = Db::open_in_memory().await.unwrap();
+    let model = model("mock", "m-1");
+    let session = db.create_session(None, None).await.unwrap();
+    let events = Mutex::new(Vec::new());
+    let emit = |e: SessionEvent| events.lock().unwrap().push(e);
+    run_turn(
+        TurnInput {
+            db: &db,
+            route: route(&server, &model, None, None),
+            session_id: &session.id,
+            user_text: format!("why does {key} fail"),
+            attachments: vec![],
+            files: None,
+            global_dir: None,
+            cancel: CancellationToken::new(),
+        },
+        &emit,
+    )
+    .await
+    .unwrap();
+    let sent = server.seen()[0].body.to_string();
+    assert!(!sent.contains(&key) && sent.contains("[REDACTED:groq]"), "{sent}");
+    let shown = events.lock().unwrap().iter().find_map(|e| match e {
+        SessionEvent::UserSaved { message } => Some(message.content.clone()),
+        _ => None,
+    });
+    assert_eq!(shown.unwrap(), "why does [REDACTED:groq] fail");
+    let title = db.session(&session.id).await.unwrap().unwrap().title;
+    assert!(!title.contains(&key), "{title}");
+}

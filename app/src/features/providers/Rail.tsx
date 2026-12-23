@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { commands, type ProviderView_Serialize as ProviderView } from "../../ipc/bindings";
+import { ContextMenu } from "../../lib/ContextMenu";
 import { errorText } from "../../lib/format";
 import { useSettings } from "../../settings/SettingsProvider";
 import { orderProviders, useAppData } from "../../state/AppData";
@@ -121,7 +122,9 @@ export function ProviderRail({
       )}
       {menu && (
         <ContextMenu
-          menu={menu}
+          label={`${menu.provider.name} options`}
+          x={menu.x}
+          y={menu.y}
           onClose={() => setMenu(null)}
           items={[
             {
@@ -154,46 +157,6 @@ export function ProviderRail({
         />
       )}
       {keyFor && <KeyDialog provider={keyFor} onClose={() => setKeyFor(null)} onSaved={() => void reloadProviders()} />}
-    </div>
-  );
-}
-
-function ContextMenu({ menu, items, onClose }: { menu: Menu; items: { label: string; run: () => void }[]; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [onClose]);
-  return (
-    <div
-      ref={ref}
-      role="menu"
-      aria-label={`${menu.provider.name} options`}
-      style={{ left: menu.x, top: menu.y }}
-      onKeyDown={(e) => {
-        const btns = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-        const i = btns.indexOf(document.activeElement as HTMLButtonElement);
-        if (e.key === "Escape") onClose();
-        if (e.key === "ArrowDown") btns[(i + 1) % btns.length]?.focus();
-        if (e.key === "ArrowUp") btns[(i - 1 + btns.length) % btns.length]?.focus();
-      }}
-      className="fixed z-50 min-w-40 rounded-lg border border-line-strong bg-surface-2 p-1 shadow-xl"
-    >
-      {items.map((it) => (
-        <button
-          key={it.label}
-          role="menuitem"
-          type="button"
-          onClick={it.run}
-          className="block w-full rounded-md px-3 py-1.5 text-left hover:bg-surface-3 focus:bg-surface-3"
-        >
-          {it.label}
-        </button>
-      ))}
     </div>
   );
 }

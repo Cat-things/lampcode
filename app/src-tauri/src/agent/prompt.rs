@@ -75,6 +75,7 @@ How to work:
 - Edit with edit_file or multi_edit (exact text replacement); use write_file only for new files or full rewrites.
 - Run commands with the shell tool ({shell}). Commands can not read input, so pass flags that avoid prompts.
 - Long-running servers and watchers go in the background (background: true).
+- In the user's messages, @path names a file or folder in the project. Read it when it matters.
 - When something fails, read the error and fix the cause instead of retrying blindly.
 - Keep replies short. Use Markdown, and fenced code blocks with a language tag.
 

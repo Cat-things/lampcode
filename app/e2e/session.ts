@@ -17,6 +17,7 @@ const ELEMENT = "element-6066-11e4-a52e-4f735466cecf";
 const PORT = 4444;
 // The encrypted key file is slow on purpose, and slower in a debug build.
 const WAIT = 40_000;
+const TEMPORARY = "zebra-crossing-at-noon";
 const PASSPHRASE = "a passphrase for the test";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -213,6 +214,12 @@ export async function runSession(key: string, screenshots?: string): Promise<Ses
     await d.click(button("Send"));
     await d.find('//section[@aria-label="Approval needed"]');
     await shot("approval");
+    await d.click(button("Settings"));
+    await d.gone('//section[@aria-label="Approval needed"]');
+    await d.click(button("Home"));
+    await d.click('//aside//button[contains(., "Is this working")]');
+    await d.find('//section[@aria-label="Approval needed"]');
+    console.log("ok: an approval waits while another page is open");
     check(readFileSync(join(project, "greeting.txt"), "utf8") === "hello world\n", "nothing changes before the approval");
     await d.click(button("Allow once"));
     await d.find('//*[contains(text(),"The greeting is changed.")]');
@@ -222,6 +229,23 @@ export async function runSession(key: string, screenshots?: string): Promise<Ses
     await d.click(button("Send"));
     await d.find('//*[contains(text(),"put back 1 file")]');
     check(readFileSync(join(project, "greeting.txt"), "utf8") === "hello world\n", "undo puts the file back");
+
+    const stored = () => {
+      const file = join(env.XDG_DATA_HOME!, "dev.lampstudios.lampcode/lampcode.db");
+      return [file, `${file}-wal`].some((f) => existsSync(f) && readFileSync(f).includes(TEMPORARY));
+    };
+    await d.click(button("New chat in project"));
+    await d.click(button("Temporary"));
+    await d.type(box, TEMPORARY);
+    await d.click(button("Send"));
+    await d.find(button("Keep this chat"));
+    await d.find('//*[contains(text(),"The greeting is changed.")]');
+    check(stored(), "an open temporary chat is in the database");
+    await d.click(button("New chat in project"));
+    await d.gone(button("Keep this chat"));
+    // Deleting takes a moment after the page has changed.
+    for (let i = 0; i < 40 && stored(); i++) await sleep(150);
+    check(!stored(), "nothing of a temporary chat is left in the database after leaving it");
   }
 
   try {

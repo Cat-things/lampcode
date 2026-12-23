@@ -104,6 +104,16 @@ export const IconTrash = (p: P) => (
     <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
   </Svg>
 );
+export const IconChart = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 20h16M7 16v-5M12 16V5M17 16V9" />
+  </Svg>
+);
+export const IconMore = (p: P) => (
+  <Svg {...p} strokeWidth={2.6}>
+    <path d="M6 12h.01M12 12h.01M18 12h.01" />
+  </Svg>
+);
 export const IconKey = (p: P) => (
   <Svg {...p}>
     <circle cx="8" cy="15.5" r="4" />
