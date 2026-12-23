@@ -56,7 +56,9 @@ Open a project folder, pick a model and ask for something. The agent reads your 
 
 **The agent.** It reads, writes and edits files (multi-edits apply atomically), searches with gitignore-aware glob and grep, and runs PowerShell or bash in a real PTY with timeouts, background processes and cancel. Every file it touches is snapshotted first, outside your `.git`, so `/undo` reverts a turn and the timeline restores to before any earlier one.
 
-**Context.** The agent follows `AGENTS.md`, `CLAUDE.md` and `LAMPCODE.md` in your project, and notes you save with `/remember`. When a chat gets close to the model's limit, older messages are summarised for the model while the transcript stays whole. Drop in files or paste screenshots, queue messages while the agent works, or steer it with Alt+Enter. Type `/` for commands, or add your own as Markdown files in `.lampcode/commands/`.
+**Context.** The agent follows `AGENTS.md`, `CLAUDE.md` and `LAMPCODE.md` in your project, and notes you save with `/remember`. When a chat gets close to the model's limit, older messages are summarised for the model while the transcript stays whole. Drop in files or paste screenshots, queue messages while the agent works, or steer it with Alt+Enter. Point at a file with `@`. Type `/` for commands such as `/review`, or add your own as Markdown files in `.lampcode/commands/`.
+
+**Chats.** Rename, pin, search and export them. Branch a chat after any answer, or edit a message and send it to another model without losing the original. Temporary chats are wiped when you leave them, and old chats can be deleted automatically. The Usage page shows tokens and cost per day and per model, counted on your computer.
 
 **The workspace panel.** Ctrl+J opens a live terminal for the agent's commands, a diff of every change with per-file revert, a file browser with a quick editor, and the agent's todo list. Resize it or pop it out into its own window.
 

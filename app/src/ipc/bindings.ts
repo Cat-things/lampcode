@@ -152,6 +152,18 @@ export const commands = {
 	chainSave: (chain: Chain, replaces: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_save", { chain, replaces }, options),
 	chainDelete: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Settings_Serialize>("chain_delete", { name }, options),
 	costSummary: (sessionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CostSummary_Serialize>("cost_summary", { sessionId }, options),
+	sessionPin: (sessionId: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_pin", { sessionId, pinned }, options),
+	/**  Turn a temporary chat into an ordinary one. */
+	sessionKeep: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_keep", { sessionId }, options),
+	/**  Branch a chat after a message, or `before` it. The original is not changed. */
+	sessionBranch: (sessionId: string, messageId: string, before: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Branch_Serialize>("session_branch", { sessionId, messageId, before }, options),
+	/**  How many chats "delete after `days` days" would remove right now. */
+	sessionsExpired: (days: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("sessions_expired", { days }, options),
+	/**  Delete the chats the user's setting says are too old. Does nothing when it is off. */
+	sessionsPurge: (options?: InvokeOptions) => __TAURI_INVOKE<number>("sessions_purge", undefined, options),
+	projectPaths: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("project_paths", { projectId }, options),
+	/**  Tokens and cost per day and model, counted on this computer. */
+	usageReport: (days: number, options?: InvokeOptions) => __TAURI_INVOKE<UsageReport>("usage_report", { days }, options),
 	mcpList: (options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize[]>("mcp_list", undefined, options),
 	mcpSave: (input: McpInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize>("mcp_save", { input }, options),
 	mcpDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<McpServerView_Serialize[]>("mcp_delete", { id }, options),
@@ -237,7 +249,7 @@ export const commands = {
 	projectPick: (options?: InvokeOptions) => __TAURI_INVOKE<Project | null>("project_pick", undefined, options),
 	projectRemove: (projectId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("project_remove", { projectId }, options),
 	sessionsList: (options?: InvokeOptions) => __TAURI_INVOKE<SessionSummary_Serialize[]>("sessions_list", undefined, options),
-	sessionCreate: (projectId: string | null, model: ModelRef | null, options?: InvokeOptions) => __TAURI_INVOKE<SessionSummary_Serialize>("session_create", { projectId, model }, options),
+	sessionCreate: (projectId: string | null, model: ModelRef | null, temporary: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SessionSummary_Serialize>("session_create", { projectId, model, temporary }, options),
 	sessionRename: (sessionId: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_rename", { sessionId, title }, options),
 	sessionDelete: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("session_delete", { sessionId }, options),
 	sessionMessages: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<StoredMessage_Serialize[]>("session_messages", { sessionId }, options),
@@ -489,6 +501,27 @@ export type BlockedAttempt = {
 	reason: string,
 	/**  Unix seconds. */
 	at: number | null,
+};
+
+/**  A new chat made from the start of another one. */
+export type Branch = Branch_Serialize | Branch_Deserialize;
+
+/**  A new chat made from the start of another one. */
+export type Branch_Deserialize = {
+	/**  `None` when nothing came before the message: a new chat is the same thing. */
+	session?: SessionSummary_Deserialize | null,
+	/**  The message the branch stops in front of, to edit or send again. */
+	text: string,
+	attachments: DraftInfo[],
+};
+
+/**  A new chat made from the start of another one. */
+export type Branch_Serialize = {
+	/**  `None` when nothing came before the message: a new chat is the same thing. */
+	session: SessionSummary_Serialize | null,
+	/**  The message the branch stops in front of, to edit or send again. */
+	text: string,
+	attachments: DraftInfo[],
 };
 
 export type CeptionKind = 
@@ -1529,6 +1562,9 @@ export type SessionSummary_Deserialize = {
 	updatedAt: number | null,
 	model?: ModelRef | null,
 	mode: Mode,
+	pinned: boolean,
+	/**  Left out of search and exports, and deleted when the user leaves the chat. */
+	temporary: boolean,
 };
 
 export type SessionSummary_Serialize = {
@@ -1539,6 +1575,9 @@ export type SessionSummary_Serialize = {
 	updatedAt: number | null,
 	model: ModelRef | null,
 	mode: Mode,
+	pinned: boolean,
+	/**  Left out of search and exports, and deleted when the user leaves the chat. */
+	temporary: boolean,
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -1636,6 +1675,13 @@ export type Settings_Deserialize = {
 	webFetch?: boolean,
 	/**  The search service the agent may use; `None` means no web search. */
 	webSearch?: SearchEngine | null,
+	/**
+	 *  Chats without a new message for this many days are deleted, except pinned ones. `None`
+	 *  keeps everything.
+	 */
+	deleteChatsAfterDays?: number | null,
+	/**  Don't flash the taskbar when a turn ends or an approval waits in the background. */
+	attentionDisabled?: boolean,
 };
 
 /**  App settings. Never holds secrets: keys live in the key store. */
@@ -1692,6 +1738,13 @@ export type Settings_Serialize = {
 	webFetch: boolean,
 	/**  The search service the agent may use; `None` means no web search. */
 	webSearch: SearchEngine | null,
+	/**
+	 *  Chats without a new message for this many days are deleted, except pinned ones. `None`
+	 *  keeps everything.
+	 */
+	deleteChatsAfterDays: number | null,
+	/**  Don't flash the taskbar when a turn ends or an approval waits in the background. */
+	attentionDisabled: boolean,
 };
 
 export type ShellChunk = {
@@ -1955,6 +2008,27 @@ export type UpdateInfo = {
 };
 
 export type Usage = Usage_Serialize | Usage_Deserialize;
+
+export type UsageReport = {
+	/**  Every day of the period, oldest first, also those without usage. */
+	days: string[],
+	rows: UsageRow[],
+};
+
+/**  One model on one day. */
+export type UsageRow = {
+	/**  `YYYY-MM-DD`, local time. */
+	day: string,
+	providerId: string,
+	modelId: string,
+	inputTokens: number | null,
+	outputTokens: number | null,
+	costUsd: number | null,
+	/**  Answers and generations. */
+	replies: number | null,
+	/**  Those whose price is unknown, so not part of `cost_usd`. */
+	unknown: number | null,
+};
 
 export type Usage_Deserialize = {
 	/**  Every prompt token, cached ones included. */

@@ -463,6 +463,20 @@ User decision (2026-12-19): a vault the agent can use but never read, modelled o
 - **The packages carry the licenses of all libraries**, collected at release time.
 - **The `.deb` and `.rpm` are called `lamp-code`.** Tauri derives that from the product name and has no setting for it.
 
+## Milestone 8.5: Chats
+
+After the 0.1.0 beta. Rename and pin, branches, temporary chats, automatic deletion, Ctrl+F, `@` files, drafts, `/review` and `/commit`, taskbar flash, Usage page, removed-key note.
+
+### Milestone 8.5 rulings (2026-12-23)
+- **A branch is a copy**, not a tree. Messages get new ids and `copied = 1`, so the recap doesn't count them twice. "Always allow" choices, undo history and todos stay with the original, and Yolo becomes Ask. Project files are not rolled back; the buttons say so.
+- **Temporary chats are in the database while they are open**, because the agent loop reads its history from there. They skip the search index and the export, and are deleted when another chat opens, when the app closes, and at the next start after a crash. `secure_delete` is on, so SQLite overwrites deleted text. Usage totals stay.
+- **Drafts live in memory only.** They can hold a pasted key, so they never go to localStorage or the database.
+- **No warning before sending a key.** The key never leaves: the message is redacted before it is saved and sent. A note under the message says so.
+- **Checkpoint labels were not redacted.** They are built from the redacted message now. Old labels are not rewritten.
+- **Live chat state moved out of the chat view** (`features/chat/live.ts`), one per chat. Before, events of a chat that was not on screen were dropped, approvals included.
+- **`/review` and `/commit` are prompts**, and a command file with the same name wins. `/commit` never commits by itself.
+- **Not tested:** the taskbar flash on a real desktop.
+
 ## Milestone 9: Website
 
 ### Task 9.1: Design doc first

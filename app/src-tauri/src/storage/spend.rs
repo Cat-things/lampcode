@@ -33,6 +33,35 @@ pub struct ProviderSpend {
     pub unknown: i64,
 }
 
+/// One model on one day.
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageRow {
+    /// `YYYY-MM-DD`, local time.
+    pub day: String,
+    pub provider_id: String,
+    pub model_id: String,
+    #[specta(type = f64)]
+    pub input_tokens: i64,
+    #[specta(type = f64)]
+    pub output_tokens: i64,
+    pub cost_usd: f64,
+    /// Answers and generations.
+    #[specta(type = f64)]
+    pub replies: i64,
+    /// Those whose price is unknown, so not part of `cost_usd`.
+    #[specta(type = f64)]
+    pub unknown: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageReport {
+    /// Every day of the period, oldest first, also those without usage.
+    pub days: Vec<String>,
+    pub rows: Vec<UsageRow>,
+}
+
 fn start_ms(day: NaiveDate) -> i64 {
     let midnight = day.and_hms_opt(0, 0, 0).expect("midnight is a valid time");
     // Midnight can be skipped by a clock change: the first valid hour counts then.
@@ -77,6 +106,42 @@ impl Db {
                 unknown: r.get("unknown"),
             })
             .collect())
+    }
+
+    /// The last `days` days, today included.
+    pub async fn usage(&self, days: u32) -> Result<UsageReport, StorageError> {
+        let today = Local::now().date_naive();
+        let first = today - chrono::Duration::days(i64::from(days.clamp(1, 366)) - 1);
+        let rows = sqlx::query(
+            "SELECT date(at / 1000, 'unixepoch', 'localtime') AS day, provider_id, model_id,
+                    SUM(input_tokens) AS tin, SUM(output_tokens) AS tout, SUM(cost_usd) AS cost,
+                    COUNT(*) AS replies, SUM(cost_known = 0) AS unknown
+             FROM spend WHERE at >= ? GROUP BY day, provider_id, model_id ORDER BY day, provider_id, model_id",
+        )
+        .bind(start_ms(first))
+        .fetch_all(self.pool())
+        .await
+        .map_err(db_err)?;
+        Ok(UsageReport {
+            days: first
+                .iter_days()
+                .take_while(|d| *d <= today)
+                .map(|d| d.to_string())
+                .collect(),
+            rows: rows
+                .iter()
+                .map(|r| UsageRow {
+                    day: r.get("day"),
+                    provider_id: r.get("provider_id"),
+                    model_id: r.get("model_id"),
+                    input_tokens: r.get("tin"),
+                    output_tokens: r.get("tout"),
+                    cost_usd: r.get("cost"),
+                    replies: r.get("replies"),
+                    unknown: r.get("unknown"),
+                })
+                .collect(),
+        })
     }
 
     pub async fn session_cost(&self, session_id: &str) -> Result<SessionCost, StorageError> {
@@ -147,6 +212,14 @@ mod tests {
         assert_eq!(rows[0].unknown, 1);
         let c = db.session_cost(&s).await.unwrap();
         assert_eq!((c.input_tokens, c.output_tokens, c.unknown), (30, 15, 1));
+        let u = db.usage(7).await.unwrap();
+        assert_eq!((u.days.len(), u.rows.len()), (7, 1));
+        assert_eq!(u.days.last(), Some(&u.rows[0].day));
+        assert_eq!(
+            (u.rows[0].replies, u.rows[0].unknown, u.rows[0].input_tokens),
+            (3, 1, 30)
+        );
+        assert!((u.rows[0].cost_usd - 1.1).abs() < 1e-9);
 
         let caps = |daily, monthly| {
             let c = SpendCap { daily, monthly };

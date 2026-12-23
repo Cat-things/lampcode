@@ -260,3 +260,12 @@ select {
     animation: none;
   }
 }
+
+/* Ctrl+F in a chat. */
+::highlight(chat-find) {
+  background-color: color-mix(in srgb, var(--beam) 30%, transparent);
+}
+::highlight(chat-find-current) {
+  background-color: var(--beam);
+  color: var(--beam-ink);
+}

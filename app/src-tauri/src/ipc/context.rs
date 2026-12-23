@@ -175,6 +175,33 @@ impl Drafts {
         Ok(image)
     }
 
+    /// Drafts of what an earlier message had attached, to send it again. An image that is gone is
+    /// left out.
+    pub(super) fn again(
+        &self,
+        old: &[Attachment],
+        session_id: &str,
+        media: &MediaStore,
+    ) -> Result<Vec<DraftInfo>, String> {
+        old.iter()
+            .filter_map(|a| match a {
+                Attachment::Text { name, text, truncated } => Some(Draft::Text {
+                    name: name.clone(),
+                    text: text.clone(),
+                    truncated: *truncated,
+                }),
+                Attachment::Image { name, file } => {
+                    media.read(session_id, file).ok().map(|(bytes, mime)| Draft::Image {
+                        name: name.clone(),
+                        bytes,
+                        mime,
+                    })
+                }
+            })
+            .map(|d| self.add(d))
+            .collect()
+    }
+
     /// Turn drafts into stored attachments of `session_id`.
     pub(super) fn take(&self, ids: &[String], session_id: &str, media: &MediaStore) -> Result<Vec<Attachment>, String> {
         let mut items = self.items.lock().unwrap();

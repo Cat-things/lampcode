@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   commands,
   type KeyFile,
@@ -8,14 +8,16 @@ import {
   type ProvidersState_Serialize as ProvidersState,
   type SessionSummary_Serialize as SessionSummary,
 } from "../ipc/bindings";
+import { draftKey, dropDraft } from "../features/chat/drafts";
 import { errorText } from "../lib/format";
 
 export type View =
-  | { kind: "chat"; sessionId: string | null; projectId: string | null }
+  | { kind: "chat"; sessionId: string | null; projectId: string | null; temporary?: boolean }
   | { kind: "sessions" }
   | { kind: "providers"; providerId?: string }
   | { kind: "extensions" }
   | { kind: "tools" }
+  | { kind: "usage" }
   | { kind: "vault" }
   | { kind: "settings" };
 
@@ -27,10 +29,15 @@ type Ctx = {
   projects: Project[];
   error: string | null;
   view: View;
+  /** Opening another chat deletes the temporary one. Other pages leave it alone. */
   setView: (v: View) => void;
   reloadProviders: () => Promise<void>;
   reloadSessions: () => Promise<void>;
-  newChat: (projectId?: string | null) => void;
+  newChat: (projectId?: string | null, temporary?: boolean) => void;
+  /** Back to the temporary chat if there is one, else a new chat. */
+  home: () => void;
+  /** Turn the open temporary chat into an ordinary one. */
+  keepChat: () => Promise<void>;
   /** Default model for new chats: last used, else nothing. */
   defaultModel: ModelRef | null;
 };
@@ -42,7 +49,8 @@ export function AppDataProvider({ children, lastModel }: { children: ReactNode; 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<View>({ kind: "chat", sessionId: null, projectId: null });
+  const [view, show] = useState<View>({ kind: "chat", sessionId: null, projectId: null });
+  const temp = useRef<Extract<View, { kind: "chat" }> | null>(null);
 
   const reloadProviders = useCallback(async () => {
     try {
@@ -67,9 +75,39 @@ export function AppDataProvider({ children, lastModel }: { children: ReactNode; 
     void reloadSessions();
   }, [reloadProviders, reloadSessions]);
 
-  const newChat = useCallback((projectId: string | null = null) => {
-    setView({ kind: "chat", sessionId: null, projectId });
-  }, []);
+  const setView = useCallback(
+    (v: View) => {
+      if (v.kind === "chat") {
+        const old = temp.current;
+        const next = v.temporary ? v : null;
+        temp.current = next;
+        // The chat that was just started gets its id this way: that isn't leaving it.
+        if (old && old.sessionId !== v.sessionId) {
+          dropDraft(draftKey(old.sessionId, old.projectId, true));
+          // If this fails, the chat goes when the app closes.
+          if (old.sessionId) commands.sessionDelete(old.sessionId).then(reloadSessions, () => {});
+        }
+      }
+      show(v);
+    },
+    [reloadSessions],
+  );
+
+  const newChat = useCallback(
+    (projectId: string | null = null, temporary = false) => setView({ kind: "chat", sessionId: null, projectId, temporary }),
+    [setView],
+  );
+  const home = useCallback(() => setView(temp.current ?? { kind: "chat", sessionId: null, projectId: null }), [setView]);
+  const keepChat = useCallback(async () => {
+    const t = temp.current;
+    if (!t?.sessionId) return;
+    await commands.sessionKeep(t.sessionId);
+    if (temp.current?.sessionId === t.sessionId) {
+      temp.current = null;
+      show((v) => (v.kind === "chat" && v.sessionId === t.sessionId ? { ...v, temporary: false } : v));
+    }
+    await reloadSessions();
+  }, [reloadSessions]);
 
   return (
     <AppDataContext.Provider
@@ -85,6 +123,8 @@ export function AppDataProvider({ children, lastModel }: { children: ReactNode; 
         reloadProviders,
         reloadSessions,
         newChat,
+        home,
+        keepChat,
         defaultModel: lastModel,
       }}
     >

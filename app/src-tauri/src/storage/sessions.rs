@@ -30,6 +30,9 @@ pub struct SessionSummary {
     pub updated_at: i64,
     pub model: Option<ModelRef>,
     pub mode: Mode,
+    pub pinned: bool,
+    /// Left out of search and exports, and deleted when the user leaves the chat.
+    pub temporary: bool,
 }
 
 /// What the transcript shows for a tool result besides its text.
@@ -148,7 +151,7 @@ pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-fn new_id() -> String {
+pub(super) fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
@@ -189,6 +192,8 @@ fn summary(r: &sqlx::sqlite::SqliteRow) -> SessionSummary {
             .zip(model)
             .map(|(provider_id, model_id)| ModelRef { provider_id, model_id }),
         mode: parse_mode(&r.get::<String, _>("mode")),
+        pinned: r.get("pinned"),
+        temporary: r.get("temporary"),
     }
 }
 
@@ -274,12 +279,14 @@ impl Db {
             updated_at: now,
             model: model.cloned(),
             mode: Mode::Ask,
+            pinned: false,
+            temporary: false,
         })
     }
 
     pub async fn sessions(&self) -> Result<Vec<SessionSummary>, StorageError> {
         let rows = sqlx::query(
-            "SELECT id, project_id, title, updated_at, provider_id, model_id, mode FROM sessions ORDER BY updated_at DESC",
+            "SELECT id, project_id, title, updated_at, provider_id, model_id, mode, pinned, temporary FROM sessions ORDER BY updated_at DESC",
         )
         .fetch_all(self.pool())
         .await
@@ -289,7 +296,7 @@ impl Db {
 
     pub async fn session(&self, id: &str) -> Result<Option<SessionSummary>, StorageError> {
         let row = sqlx::query(
-            "SELECT id, project_id, title, updated_at, provider_id, model_id, mode FROM sessions WHERE id = ?",
+            "SELECT id, project_id, title, updated_at, provider_id, model_id, mode, pinned, temporary FROM sessions WHERE id = ?",
         )
         .bind(id)
         .fetch_optional(self.pool())
@@ -456,7 +463,12 @@ impl Db {
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
-        if !text.trim().is_empty() {
+        let temporary: bool = sqlx::query_scalar("SELECT temporary FROM sessions WHERE id = ?")
+            .bind(session_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?;
+        if !temporary && !text.trim().is_empty() {
             sqlx::query("INSERT INTO messages_fts (text, message_id, session_id) VALUES (?, ?, ?)")
                 .bind(&text)
                 .bind(&msg.id)
@@ -504,7 +516,7 @@ impl Db {
              FROM messages_fts JOIN sessions s ON s.id = messages_fts.session_id
              WHERE messages_fts MATCH ?
              UNION ALL
-             SELECT id, title, title, -1000.0 FROM sessions WHERE title LIKE ? ESCAPE '\\'
+             SELECT id, title, title, -1000.0 FROM sessions WHERE title LIKE ? ESCAPE '\\' AND temporary = 0
              ORDER BY rank LIMIT 100",
         )
         .bind(&fts)

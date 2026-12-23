@@ -1,18 +1,21 @@
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { commands, type AttachResult, type CustomCommand, type DraftInfo, type Mode, type ModelRef } from "../../ipc/bindings";
+import { commands, type AttachResult, type CustomCommand, type DraftInfo, type Mode, type ModelRef, type StoredMessage_Serialize as StoredMessage } from "../../ipc/bindings";
 import { useAppData } from "../../state/AppData";
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { ContextMeter } from "./ContextMeter";
 import { MODES, ModeSwitch } from "./ModeSwitch";
-import { Message, StreamingMessage } from "./Message";
+import { FindBar } from "./FindBar";
+import { Message, MessageActions, StreamingMessage, type MessageAction } from "./Message";
 import { ProviderCeptionCard } from "./ProviderCeptionCard";
 import { ThinkingLine } from "./ThinkingLine";
 import { QueueList } from "./QueueList";
 import { ToolBlock } from "./ToolBlock";
+import { draftKey, moveDraft, setDraftFiles, setDraftText, useDraftFiles } from "./drafts";
 import { enqueue, hold, takeNext, useQueue } from "./queue";
-import { INIT_PROMPT, allCommands, expandCustom, makeToolPrompt, parseSlash } from "./slash";
+import { INIT_PROMPT, allCommands, expandCustom, isBuiltin, makeToolPrompt, parseSlash } from "./slash";
+import { NEW_CHAT, delivering } from "./live";
 import { useChat } from "./useChat";
 import { costText } from "./costText";
 import { ErrorBoundary } from "../../lib/ErrorBoundary";
@@ -43,14 +46,23 @@ function store(key: string, value: string) {
   }
 }
 
-export function Chat({ sessionId, projectId }: { sessionId: string | null; projectId: string | null }) {
-  const { sessions, projects, providers, defaultModel, setView, newChat, reloadSessions } = useAppData();
+export function Chat({ sessionId, projectId, temporary = false }: { sessionId: string | null; projectId: string | null; temporary?: boolean }) {
+  const { sessions, projects, providers, defaultModel, setView, newChat, reloadSessions, keepChat } = useAppData();
   const session = sessions.find((s) => s.id === sessionId);
   const project = projects.find((p) => p.id === (session?.projectId ?? projectId));
   const chat = useChat(sessionId);
   const { messages, streaming, busy, error, ception, approvals, live, workspaceTick, switches, context, compacting, cancel, answer, shownSession } = chat;
   const queue = useQueue(shownSession);
-  const [drafts, setDrafts] = useState<DraftInfo[]>([]);
+  const key = draftKey(shownSession, projectId, temporary);
+  const drafts = useDraftFiles(key);
+  // For callbacks that finish later: files go to the chat on screen then.
+  const keyNow = useRef(key);
+  keyNow.current = key;
+  const setDrafts = (next: (d: DraftInfo[]) => DraftInfo[]) => setDraftFiles(keyNow.current, next);
+  const [find, setFind] = useState(0);
+  const transcript = useRef<HTMLDivElement>(null);
+  /** A message to send as soon as its branch is on screen. */
+  const resend = useRef<{ sid: string | null; text: string; files: DraftInfo[]; using: ModelRef } | null>(null);
   const [dropping, setDropping] = useState(false);
   const [custom, setCustom] = useState<CustomCommand[]>([]);
   const [pickModel, setPickModel] = useState(0);
@@ -113,7 +125,21 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
     return () => window.removeEventListener("keydown", onKey);
   }, [project]);
 
-  useEffect(() => setNotice(null), [sessionId]);
+  useEffect(() => {
+    setNotice(null);
+    setFind(0);
+  }, [sessionId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // The editor has its own search.
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
+      e.preventDefault();
+      setFind((n) => n + 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [model, setModel] = useState<ModelRef | null>(session?.model ?? defaultModel);
   const [mode, setMode] = useState<Mode>(session?.mode ?? "ask");
 
@@ -136,24 +162,26 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
     if (session?.model) setModel(session.model);
   }, [session?.model]);
 
+  const finding = find > 0;
   useEffect(() => {
-    bottom.current?.scrollIntoView?.({ block: "end" });
+    if (!finding) bottom.current?.scrollIntoView?.({ block: "end" });
+    // Closing the search must not jump away from what it found.
   }, [messages.length, streaming?.text, approvals.length, notice]);
 
-  const { setContext } = chat;
+  const { loaded, setContext } = chat;
   const sid = session?.id;
   useEffect(() => {
     // During a turn the numbers come with its events.
-    if (!sid || !model || busy) return;
+    if (!sid || !model || busy || !loaded) return;
     let alive = true;
     commands.contextInfo(sid, model).then(
-      (c) => alive && setContext(c),
+      (c) => alive && setContext(sid, c),
       () => {},
     );
     return () => {
       alive = false;
     };
-  }, [sid, model, busy, setContext]);
+  }, [sid, model, busy, loaded, setContext]);
 
   useEffect(() => {
     let alive = true;
@@ -194,16 +222,18 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
   const modelProvider = providers.find((p) => p.id === model?.providerId);
   const modelUnavailable = model && modelProvider && (!modelProvider.configured || modelProvider.disabled);
 
-  /** Set from the first message to the end of the queue, also between two turns. */
-  const delivering = useRef(false);
-
   /** Send a message, then whatever was queued meanwhile. */
   async function deliver(text: string, attachments: DraftInfo[], using: ModelRef) {
-    delivering.current = true;
+    let at = chat.current() ?? NEW_CHAT;
+    const moved = (id: string) => {
+      delivering.delete(at);
+      delivering.add((at = id));
+    };
+    moved(at);
     try {
-      await deliverAll(text, attachments, using);
+      await deliverAll(text, attachments, using, moved);
     } finally {
-      delivering.current = false;
+      delivering.delete(at);
     }
   }
 
@@ -212,19 +242,22 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
     if (next && model) void deliver(next.text, next.attachments, model);
   }
 
-  async function deliverAll(text: string, attachments: DraftInfo[], using: ModelRef) {
+  async function deliverAll(text: string, attachments: DraftInfo[], using: ModelRef, moved: (id: string) => void) {
     let next: { text: string; attachments: DraftInfo[] } | null = { text, attachments };
     while (next) {
       const message: { text: string; attachments: DraftInfo[] } = next;
-      const { sid, ok, sent } = await chat.send(message.text, message.attachments, using, async () => {
-        const s = await commands.sessionCreate(projectId, using);
+      const { sid, ok, sent } = await chat.send(message.text, message.attachments, using, async (created) => {
+        const s = await commands.sessionCreate(projectId, using, temporary);
+        moved(s.id);
+        moveDraft(draftKey(null, projectId, temporary), s.id);
+        created(s.id);
         if (mode !== "ask") await commands.sessionSetMode(s.id, mode);
-        setView({ kind: "chat", sessionId: s.id, projectId });
+        setView({ kind: "chat", sessionId: s.id, projectId, temporary });
         return s.id;
       });
       await reloadSessions();
       // Refused before it was saved: the attachments are still there to send again.
-      if (!sent && !ok) setDrafts((d) => [...message.attachments, ...d]);
+      if (!sent && !ok) setDraftFiles(draftKey(sid, projectId, temporary), (d) => [...message.attachments, ...d]);
       if (!sid) return;
       if (!ok) hold(sid, true);
       // The user moved to another chat: its queue waits there.
@@ -233,13 +266,58 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
     }
   }
 
+  /** Branch the chat here. With `before`, the message itself is edited or sent again there. */
+  async function branch(m: StoredMessage, before?: "edit" | "resend") {
+    if (!shownSession || (before === "resend" && !model)) return;
+    try {
+      const b = await commands.sessionBranch(shownSession, m.id, !!before);
+      const sid = b.session?.id ?? null;
+      const to = project?.id ?? null;
+      if (before === "edit") {
+        const k = draftKey(sid, to);
+        setDraftText(k, b.text);
+        setDraftFiles(k, () => b.attachments);
+      } else if (before && model) resend.current = { sid, text: b.text, files: b.attachments, using: model };
+      await reloadSessions();
+      setView({ kind: "chat", sessionId: sid, projectId: to });
+    } catch (e) {
+      failed(e);
+    }
+  }
+  useEffect(() => {
+    const r = resend.current;
+    if (!r || !loaded || sessionId !== r.sid) return;
+    resend.current = null;
+    void deliver(r.text, r.files, r.using);
+    // Only when the branch has loaded.
+  }, [loaded, sessionId]);
+
+  function actionsFor(m: StoredMessage): MessageAction[] {
+    if (!m.content) return [];
+    const copy = {
+      label: "Copy",
+      title: "Copy the message",
+      run: () => void navigator.clipboard.writeText(m.content).catch(() => setNotice({ text: "The message could not be copied.", error: true })),
+    };
+    if (busy || temporary) return [copy];
+    const files = project ? " The project's files stay as they are now." : "";
+    if (m.role !== "user") return [copy, { label: "Branch", title: `Continue from here in a new chat.${files}`, run: () => void branch(m) }];
+    return [
+      copy,
+      { label: "Edit", title: `Change it and send it in a new branch.${files}`, run: () => void branch(m, "edit") },
+      { label: "Try again", title: `Send it again in a new branch, to the model picked below.${files}`, run: () => void branch(m, "resend") },
+    ];
+  }
+
   function sendMessage(text: string) {
     if (!model) return false;
-    const files = drafts;
-    setDrafts([]);
-    setNotice(null);
     const sid = chat.current();
-    if ((busy || delivering.current) && sid) enqueue(sid, text, files);
+    // The chat is being created: the text stays in the box for a moment longer.
+    if (!sid && delivering.has(NEW_CHAT)) return false;
+    const files = drafts;
+    setDrafts(() => []);
+    setNotice(null);
+    if (sid && (busy || delivering.has(sid))) enqueue(sid, text, files);
     else void deliver(text, files, model);
     return true;
   }
@@ -254,12 +332,20 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
   function onSend(text: string): boolean {
     const cmd = parseSlash(text);
     if (!cmd) return sendMessage(text);
-    const own = slash.some((c) => c.name === cmd.name) ? custom.find((c) => c.name === cmd.name) : undefined;
+    const own = isBuiltin(slash, cmd.name) ? undefined : custom.find((c) => c.name === cmd.name);
     if (!slash.some((c) => c.name === cmd.name)) {
       setNotice({ text: `There is no /${cmd.name} command. Type /help for the list.`, error: true });
       return false;
     }
     if (own) return sendMessage(expandCustom(own.body, cmd.args));
+    const prompt = slash.find((c) => c.name === cmd.name)?.prompt;
+    if (prompt) {
+      if (!project) {
+        setNotice({ text: `/${cmd.name} works on a project's changes. Open one first.`, error: true });
+        return true;
+      }
+      return sendMessage(expandCustom(prompt, cmd.args));
+    }
     if (cmd.name === "init") {
       if (!project) {
         setNotice({ text: "/init writes AGENTS.md into a project folder. Open one first.", error: true });
@@ -357,7 +443,9 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
     }
   }
 
-  const empty = messages.length === 0 && !streaming && !busy;
+  const empty = loaded && messages.length === 0 && !streaming && !busy;
+  const asked = useMemo(() => messages.filter((m) => m.role === "user" && m.content).map((m) => m.content).reverse(), [messages]);
+  const listPaths = useMemo(() => (project ? () => commands.projectPaths(project.id) : undefined), [project?.id]);
   return (
     <div className="flex h-full min-h-0">
     <div className="relative flex min-w-0 flex-1 flex-col">
@@ -368,6 +456,17 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
       )}
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-5">
         <h1 className="min-w-0 flex-1 truncate font-medium">{session?.title || (project ? `New chat in ${project.name}` : "New chat")}</h1>
+        {empty && !shownSession && (
+          <button
+            type="button"
+            aria-pressed={temporary}
+            title="A temporary chat is deleted when you leave it"
+            onClick={() => setView({ kind: "chat", sessionId: null, projectId, temporary: !temporary })}
+            className="h-8 shrink-0 rounded-md px-2 text-sm text-ink-muted hover:bg-surface-2 hover:text-ink aria-pressed:bg-surface-3 aria-pressed:text-ink"
+          >
+            Temporary
+          </button>
+        )}
         {project && (
           <button
             type="button"
@@ -385,6 +484,20 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
           Yolo mode is on: edits and commands run without asking. Secret files still ask.
         </p>
       )}
+      {temporary && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-surface-1 px-5 py-1.5 text-sm">
+          <span className="min-w-0 flex-1 basis-64">
+            Temporary chat: it is deleted when you open another chat or close LampCode.
+            {project && " Changes to the project's files stay."}
+          </span>
+          {shownSession && (
+            <button type="button" onClick={() => void keepChat().catch(failed)} className="h-8 rounded-md border border-line-strong px-3">
+              Keep this chat
+            </button>
+          )}
+        </div>
+      )}
+      {finding && <FindBar root={transcript} content={messages} focus={find} onClose={() => setFind(0)} />}
       {waiting > 0 && (
         <div role="status" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-surface-1 px-5 py-1.5 text-sm">
           <span className="min-w-0 flex-1 basis-64">
@@ -400,7 +513,7 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-3xl flex-col gap-5 px-5 py-6">
+        <div ref={transcript} className="mx-auto flex max-w-3xl flex-col gap-5 px-5 py-6">
           {empty && (
             <div className="mt-[18vh] text-center">
               <p className="text-2xl font-semibold">What are we building?</p>
@@ -417,7 +530,12 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
                     <p className="mt-1 text-[13px] whitespace-pre-wrap text-ink-muted">{context.summary}</p>
                   </details>
                 )}
-                {m.role !== "tool" && <Message message={m} sessionId={shownSession} />}
+                {m.role !== "tool" && (m.content || m.reasoning || m.error || m.attachments.length > 0 || m.toolCalls.length === 0) && (
+                  <div className="group flex flex-col">
+                    <Message message={m} sessionId={shownSession} />
+                    <MessageActions actions={actionsFor(m)} end={m.role === "user"} />
+                  </div>
+                )}
                 {m.toolCalls.map((c) => (
                   <ToolBlock key={c.id} call={c} result={results.get(c.id)} live={live[c.id]} sessionId={shownSession} canSave={!!project} />
                 ))}
@@ -476,6 +594,9 @@ export function Chat({ sessionId, projectId }: { sessionId: string | null; proje
           />
         )}
         <Composer
+          draftKey={key}
+          history={asked}
+          listPaths={listPaths}
           meter={<ContextMeter info={context} />}
           commands={slash}
           attachments={drafts}

@@ -1,7 +1,9 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DraftInfo, ModelRef } from "../../ipc/bindings";
 import { IconPlus, IconSend, IconStop } from "../../lib/icons";
 import { ModelPicker } from "../models/ModelPicker";
+import { setDraftText, useDraftText } from "./drafts";
+import { insertMention, matchPaths, mentionAt } from "./mentions";
 import type { SlashCommand } from "./slash";
 
 export function Composer({
@@ -19,7 +21,16 @@ export function Composer({
   onPasteImage,
   onRemoveAttachment,
   pickModel,
+  draftKey,
+  history,
+  listPaths,
 }: {
+  /** Which chat's unsent text this is. */
+  draftKey: string;
+  /** What the user sent in this chat, newest first: Up brings it back. */
+  history: string[];
+  /** The project's files for `@`; none in a chat without a project. */
+  listPaths?: () => Promise<string[]>;
   extra?: ReactNode;
   meter?: ReactNode;
   model: ModelRef | null;
@@ -38,9 +49,16 @@ export function Composer({
   /** Opens the model picker when it changes. */
   pickModel: number;
 }) {
-  const [text, setText] = useState("");
+  const text = useDraftText(draftKey);
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [paths, setPaths] = useState<string[]>([]);
+  /** Where the `@` is whose list was closed with Esc. */
+  const [closedAt, setClosedAt] = useState<number | null>(null);
+  /** Which history entry is in the box, -1 for the user's own text. */
+  const [recalled, setRecalled] = useState(-1);
+  const moveCaret = useRef<number | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -50,22 +68,72 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
 
+  // A new chat gets its id while its first turn runs: an approval may have the focus by then.
+  const running = useRef(busy);
+  running.current = busy;
   useEffect(() => {
-    area.current?.focus();
-  }, []);
+    if (!running.current) area.current?.focus();
+    setActive(0);
+    setDismissed(false);
+    setClosedAt(null);
+    setRecalled(-1);
+  }, [draftKey]);
+
+  useLayoutEffect(() => {
+    if (moveCaret.current === null) return;
+    area.current?.setSelectionRange(moveCaret.current, moveCaret.current);
+    setCaret(moveCaret.current);
+    moveCaret.current = null;
+  }, [text]);
 
   const typed = /^\/([\w-]*)$/.exec(text)?.[1]?.toLowerCase();
   const matches = useMemo(
     () => (typed === undefined || dismissed ? [] : commands.filter((c) => c.name.startsWith(typed))),
     [typed, dismissed, commands],
   );
-  const open = matches.length > 0;
-  const current = matches[Math.min(active, matches.length - 1)];
+  const mention = listPaths ? mentionAt(text, Math.min(caret, text.length)) : null;
+  const mentioning = !!mention;
+  useEffect(() => {
+    if (!mentioning || !listPaths) {
+      setClosedAt(null);
+      return;
+    }
+    let alive = true;
+    listPaths().then(
+      (p) => alive && setPaths(p ?? []),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [mentioning, listPaths]);
+  const query = mention && mention.start !== closedAt ? mention.query : null;
+  const files = useMemo(() => (query === null ? [] : matchPaths(paths, query)), [query, paths]);
+
+  const options = matches.length
+    ? matches.map((c) => ({ id: `slash-${c.name}`, name: `/${c.name}`, args: c.args, hint: c.description, run: () => choose(c) }))
+    : files.map((p) => ({ id: `mention-${p}`, name: p, args: undefined, hint: "", run: () => pick(p) }));
+  const open = options.length > 0;
+  const current = options[Math.min(active, options.length - 1)];
 
   function change(t: string) {
-    setText(t);
+    setDraftText(draftKey, t);
     setActive(0);
     setDismissed(false);
+    setRecalled(-1);
+  }
+  function pick(path: string) {
+    if (!mention) return;
+    const next = insertMention(text, mention, path);
+    moveCaret.current = next.caret;
+    change(next.text);
+    area.current?.focus();
+  }
+  function recall(i: number) {
+    const t = i < 0 ? "" : history[i];
+    moveCaret.current = t.length;
+    change(t);
+    setRecalled(i);
   }
 
   const hasContent = text.trim().length > 0 || attachments.length > 0;
@@ -94,13 +162,13 @@ export function Composer({
         <ul
           id="slash-list"
           role="listbox"
-          aria-label="Commands"
+          aria-label={matches.length ? "Commands" : "Project files"}
           className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-72 overflow-y-auto rounded-xl border border-line-strong bg-surface-2 p-1 shadow-2xl"
         >
-          {matches.map((c) => (
+          {options.map((c) => (
             <li
-              key={c.name}
-              id={`slash-${c.name}`}
+              key={c.id}
+              id={c.id}
               role="option"
               aria-selected={c === current}
               ref={(el) => {
@@ -108,14 +176,14 @@ export function Composer({
               }}
               // Keep the focus in the text box.
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => choose(c)}
+              onClick={c.run}
               className="flex cursor-pointer items-baseline gap-3 rounded-md px-3 py-1.5 hover:bg-surface-3 aria-selected:bg-surface-3"
             >
-              <span className="shrink-0 font-mono text-[13px]">
-                /{c.name}
+              <span className={`font-mono text-[13px] ${c.hint ? "shrink-0" : "truncate"}`}>
+                {c.name}
                 {c.args && <span className="text-ink-faint"> {c.args}</span>}
               </span>
-              <span className="truncate text-sm text-ink-muted">{c.description}</span>
+              {c.hint && <span className="truncate text-sm text-ink-muted">{c.hint}</span>}
             </li>
           ))}
         </ul>
@@ -147,15 +215,21 @@ export function Composer({
         rows={1}
         value={text}
         aria-controls={open ? "slash-list" : undefined}
-        aria-activedescendant={open ? `slash-${current.name}` : undefined}
+        aria-activedescendant={open ? current.id : undefined}
         placeholder={
           busy
             ? "Enter to queue, Alt+Enter to steer the agent now."
             : model
-              ? "Ask anything, or type / for commands."
+              ? listPaths
+                ? "Ask anything. Type / for commands, @ for files."
+                : "Ask anything, or type / for commands."
               : "Pick a model first."
         }
-        onChange={(e) => change(e.target.value)}
+        onChange={(e) => {
+          setCaret(e.target.selectionStart);
+          change(e.target.value);
+        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => {
           const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
           if (!images.length) return;
@@ -167,13 +241,20 @@ export function Composer({
           if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
             e.preventDefault();
             const step = e.key === "ArrowDown" ? 1 : -1;
-            setActive((a) => (a + step + matches.length) % matches.length);
+            setActive((a) => (Math.min(a, options.length - 1) + step + options.length) % options.length);
           } else if (open && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
             e.preventDefault();
-            choose(current);
+            current.run();
           } else if (open && e.key === "Escape") {
             e.preventDefault();
-            setDismissed(true);
+            if (matches.length) setDismissed(true);
+            else setClosedAt(mention?.start ?? null);
+          } else if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && (text === "" || recalled >= 0) && recalled + 1 < history.length && !text.slice(0, e.currentTarget.selectionStart).includes("\n")) {
+            e.preventDefault();
+            recall(recalled + 1);
+          } else if (e.key === "ArrowDown" && !e.shiftKey && !e.altKey && recalled >= 0 && !text.slice(e.currentTarget.selectionEnd).includes("\n")) {
+            e.preventDefault();
+            recall(recalled - 1);
           } else if (e.key === "Enter" && e.altKey && busy) {
             e.preventDefault();
             if (!text.trim()) return;

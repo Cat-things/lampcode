@@ -30,6 +30,25 @@ function Reasoning({ text, live }: { text: string; live?: boolean }) {
   );
 }
 
+/** The backend takes keys out of a message before it is saved and sent. */
+const REMOVED = /\[REDACTED:[\w-]+\]/;
+const hadKey = (m: StoredMessage) => REMOVED.test(m.content) || m.attachments.some((a) => a.kind === "text" && REMOVED.test(a.text));
+
+export type MessageAction = { label: string; title: string; run: () => void };
+
+/** Shown in the gap under a message while it is hovered or focused. */
+export function MessageActions({ actions, end }: { actions: MessageAction[]; end: boolean }) {
+  return (
+    <div className={`-mb-5 flex h-5 gap-3 text-xs opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 ${end ? "justify-end pr-2" : ""}`}>
+      {actions.map((a) => (
+        <button key={a.label} type="button" title={a.title} onClick={a.run} className="text-ink-faint hover:text-ink focus-visible:text-ink">
+          {a.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Message({ message: m, sessionId }: { message: StoredMessage; sessionId: string | null }) {
   // A step that only called tools: its tool blocks say everything.
   if (m.role === "assistant" && !m.content && !m.reasoning && !m.error && m.toolCalls.length > 0) return null;
@@ -49,6 +68,11 @@ export function Message({ message: m, sessionId }: { message: StoredMessage; ses
               </li>
             ))}
           </ul>
+        )}
+        {hadKey(m) && (
+          <p role="note" className="mt-2 border-t border-line-strong pt-1.5 text-xs text-ink-muted">
+            LampCode took out something that looks like a key, so the model can't see it.
+          </p>
         )}
       </article>
     );

@@ -10,10 +10,13 @@ export const SHORTCUTS: { keys: string; what: string }[] = [
   { keys: "Ctrl+K", what: "Command palette" },
   { keys: "Ctrl+N", what: "New chat" },
   { keys: "Ctrl+Shift+F", what: "Search chats" },
+  { keys: "Ctrl+F", what: "Find in this chat" },
   { keys: "Ctrl+,", what: "Settings" },
   { keys: "Enter / Shift+Enter", what: "Send / new line" },
   { keys: "Alt+Enter", what: "Steer the agent while it works (Enter queues)" },
   { keys: "/", what: "Commands (in the composer)" },
+  { keys: "@", what: "Point at a project file (in the composer)" },
+  { keys: "Up", what: "Bring back your last message (in an empty composer)" },
   { keys: "Esc", what: "Stop the reply (in the composer)" },
   { keys: "Alt+Up / Alt+Down", what: "Move a provider in the rail" },
 ];
@@ -36,6 +39,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     };
     const base: PaletteAction[] = [
       { id: "new", label: "New chat", hint: "Ctrl+N", run: go(() => newChat(null)) },
+      { id: "temporary", label: "New temporary chat", run: go(() => newChat(null, true)) },
       {
         id: "open",
         label: "Open project folder...",
@@ -50,6 +54,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       { id: "sessions", label: "Go to Sessions", run: go(() => setView({ kind: "sessions" })) },
       { id: "providers", label: "Go to Providers", run: go(() => setView({ kind: "providers" })) },
       { id: "tools", label: "Go to Tools", run: go(() => setView({ kind: "tools" })) },
+      { id: "usage", label: "Go to Usage", run: go(() => setView({ kind: "usage" })) },
       { id: "settings", label: "Go to Settings", hint: "Ctrl+,", run: go(() => setView({ kind: "settings" })) },
       {
         id: "theme",
@@ -63,7 +68,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           : [];
       })(),
       ...projects.map((p) => ({ id: `p-${p.id}`, label: `New chat in ${p.name}`, run: go(() => newChat(p.id)) })),
-      ...sessions.slice(0, 50).map((s) => ({
+      ...sessions.filter((s) => !s.temporary).slice(0, 50).map((s) => ({
         id: `s-${s.id}`,
         label: `Open: ${s.title || "Untitled chat"}`,
         run: go(() => setView({ kind: "chat", sessionId: s.id, projectId: s.projectId })),

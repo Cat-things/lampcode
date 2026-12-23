@@ -75,6 +75,21 @@ impl MediaStore {
         Ok((bytes, mime))
     }
 
+    /// Give another session its own copy of a file. A missing file is skipped: the transcript
+    /// already says so where it is shown.
+    pub fn copy(&self, from: &str, to: &str, file: &str) -> Result<(), String> {
+        let (from, to) = (self.path(from, file)?, self.path(to, file)?);
+        if !from.is_file() {
+            return Ok(());
+        }
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("could not create the media folder: {e}"))?;
+        }
+        std::fs::copy(from, to)
+            .map(|_| ())
+            .map_err(|e| format!("could not copy an attached file: {e}"))
+    }
+
     pub fn delete_session(&self, session_id: &str) -> Result<(), String> {
         let dir = self.session_dir(session_id)?;
         match std::fs::remove_dir_all(&dir) {

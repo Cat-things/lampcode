@@ -43,6 +43,7 @@ use tauri::{AppHandle, Manager, Runtime, State, Wry};
 use tauri_specta::{Builder, collect_commands};
 use tokio_util::sync::CancellationToken;
 
+mod chats;
 mod context;
 mod mcp;
 mod tools;
@@ -51,6 +52,7 @@ mod vault;
 mod web;
 mod workspace;
 
+pub use chats::{sessions_purge, wipe_temporary};
 pub use context::Drafts;
 
 /// Path of the generated bindings, relative to `src-tauri/`.
@@ -834,10 +836,17 @@ async fn session_create(
     db: State<'_, Db>,
     project_id: Option<String>,
     model: Option<ModelRef>,
+    temporary: bool,
 ) -> Result<SessionSummary, String> {
-    db.create_session(project_id.as_deref(), model.as_ref())
+    let mut s = db
+        .create_session(project_id.as_deref(), model.as_ref())
         .await
-        .map_err(ui_err)
+        .map_err(ui_err)?;
+    if temporary {
+        db.make_temporary(&s.id).await.map_err(ui_err)?;
+        s.temporary = true;
+    }
+    Ok(s)
 }
 
 #[tauri::command]
@@ -1311,8 +1320,13 @@ async fn chat_send(
     let attachments = drafts.take(&attachments, &session_id, &media)?;
     let files = Some(Arc::clone(&*media));
     let global_dir = instructions::global_dir();
+    let flash = !settings.attention_disabled;
     let emit = |ev: SessionEvent| {
+        let waiting = matches!(ev, SessionEvent::ApprovalRequested { .. });
         let _ = on_event.send(ev);
+        if waiting && flash {
+            chats::call_for_attention(&app);
+        }
     };
     // Sessions in a project folder get the agent with tools; agent CLIs are agents themselves,
     // and chats without a folder stay plain chat.
@@ -1379,6 +1393,9 @@ async fn chat_send(
             };
             let _ = run_turn(input, &emit).await;
         }
+    }
+    if flash {
+        chats::call_for_attention(&app);
     }
     Ok(())
 }
@@ -1456,7 +1473,8 @@ struct ExportedSession {
 async fn data_export<R: Runtime>(app: AppHandle<R>, db: State<'_, Db>) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let mut sessions = Vec::new();
-    for summary in db.sessions().await.map_err(ui_err)? {
+    let all = db.sessions().await.map_err(ui_err)?;
+    for summary in all.into_iter().filter(|s| !s.temporary) {
         let messages = db.messages(&summary.id).await.map_err(ui_err)?;
         sessions.push(ExportedSession { summary, messages });
     }
@@ -1640,6 +1658,13 @@ pub fn builder() -> Builder<Wry> {
         chain_save,
         chain_delete,
         cost_summary,
+        chats::session_pin,
+        chats::session_keep,
+        chats::session_branch,
+        chats::sessions_expired,
+        chats::sessions_purge,
+        chats::project_paths,
+        chats::usage_report,
         mcp::mcp_list,
         mcp::mcp_save,
         mcp::mcp_delete,

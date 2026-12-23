@@ -1,5 +1,6 @@
 //! Local SQLite storage in the app data dir.
 
+pub mod chats;
 pub mod db;
 pub mod recap;
 pub mod sessions;

@@ -28,7 +28,7 @@ async fn project_root(db: &Db, session_id: &str) -> Result<Guard, String> {
 }
 
 /// Undo and restore rewrite files the agent may be about to touch: not while it's working.
-fn ensure_idle(turns: &Turns, session_id: &str) -> Result<(), String> {
+pub(super) fn ensure_idle(turns: &Turns, session_id: &str) -> Result<(), String> {
     if turns.0.lock().unwrap().contains_key(session_id) {
         return Err("Wait for the agent to finish (or stop it) first.".into());
     }
