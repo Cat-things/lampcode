@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { commands, type Recap_Serialize as Recap } from "../../ipc/bindings";
 import { errorText } from "../../lib/format";
 import { useSettings } from "../../settings/SettingsProvider";
@@ -47,7 +47,8 @@ export function RecapLauncher({ now = () => new Date() }: { now?: () => Date }) 
     );
   }, [settings, now, load, update]);
 
-  useEffect(() => {
+  // A layout effect: the listener is there as soon as the page is.
+  useLayoutEffect(() => {
     const open = () => {
       if (settings.recapDisabled) return;
       const year = recapYearFor(now()) ?? now().getFullYear();
