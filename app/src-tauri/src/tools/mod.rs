@@ -36,6 +36,8 @@ pub enum Effect {
     Exec {
         command: String,
         cwd: PathCheck,
+        /// Why the command looks like it uses a secret file, when it does.
+        secret: Option<String>,
     },
     /// Generates images or video with a paid model (and may save them into the project).
     Generate(Box<media::GenerateEffect>),

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use specta::Type;
 use sqlx::Row;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// One checkpoint, for the timeline.
@@ -39,7 +39,8 @@ pub struct CheckpointInfo {
 pub struct RestoreReport {
     /// Files written back or removed.
     pub restored: Vec<String>,
-    /// Files that had been changed since the agent last wrote them (by hand or by a command).
+    /// Files that had been changed after the agent wrote them (by hand or by a command), since its
+    /// last turn or between two of the turns being reverted.
     /// They were restored too; the list is there so the user knows what was overwritten.
     pub changed_since: Vec<String>,
     /// Checkpoints that are now undone.
@@ -354,27 +355,32 @@ impl Checkpoints {
             .expect("checked by the caller");
         let targets: Vec<&CpRow> = rows[start..].iter().filter(|r| !r.undone).collect();
         let mut report = RestoreReport::default();
-        let mut seen = HashSet::new();
-        // Newest first: the first time a path comes up, compare with what the agent left there;
-        // the oldest checkpoint is applied last, so its "before" is what ends up on disk.
+        // What each file held right after the checkpoint being looked at: what the next later
+        // checkpoint found there or, for the newest one, what is on disk now.
+        let mut next: HashMap<&str, Option<String>> = HashMap::new();
+        let mut changed = BTreeSet::new();
+        // Newest first: the oldest checkpoint is applied last, so its "before" is what ends up on
+        // disk.
         for cp in targets.iter().rev() {
             for f in &cp.files {
                 let path = key_path(root, &f.path);
-                if seen.insert(f.path.clone()) {
-                    let now = read_opt(&path)?.map(|b| hash(&b));
-                    if now != f.after {
-                        report.changed_since.push(f.path.clone());
-                    }
+                let found = match next.remove(f.path.as_str()) {
+                    Some(id) => id,
+                    None => read_opt(&path)?.map(|b| hash(&b)),
+                };
+                if found != f.after {
+                    changed.insert(f.path.clone());
                 }
+                next.insert(&f.path, f.before.clone());
                 self.write_back(&path, f.before.as_deref())?;
             }
         }
         report.restored = {
-            let mut v: Vec<String> = seen.into_iter().collect();
+            let mut v: Vec<String> = next.into_keys().map(String::from).collect();
             v.sort();
             v
         };
-        report.changed_since.sort();
+        report.changed_since = changed.into_iter().collect();
         for cp in &targets {
             sqlx::query("UPDATE checkpoints SET undone = 1 WHERE id = ?")
                 .bind(&cp.id)

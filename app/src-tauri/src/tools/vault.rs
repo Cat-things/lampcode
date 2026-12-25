@@ -33,6 +33,8 @@ pub enum VaultUseKind {
     Command {
         command: String,
         cwd: crate::security::guard::PathCheck,
+        /// Why the command looks like it uses a secret file, when it does.
+        secret: Option<String>,
     },
     Request {
         method: String,

@@ -159,11 +159,9 @@ impl VaultScope {
 
 impl VaultEntry {
     pub fn allows_command(&self, command: &str) -> bool {
-        use crate::agent::permissions::{AllowRule, command_allowed};
-        self.scope
-            .commands
-            .iter()
-            .any(|p| p == "*" || command_allowed(command, &[AllowRule::Command { prefix: p.clone() }]))
+        // The user typed the scope, so a bare `curl` or `*` means what it says.
+        use crate::agent::permissions::has_prefix;
+        self.scope.commands.iter().any(|p| p == "*" || has_prefix(command, p))
     }
     pub fn allows_host(&self, host: &str) -> bool {
         self.scope.hosts.contains(&normalize_host(host))
