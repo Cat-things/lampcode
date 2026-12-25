@@ -219,4 +219,56 @@ mod tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn danger_is_caught_inside_quotes_and_behind_a_path() {
+        for (cmd, id) in [
+            ("bash -c \"rm -rf src\"", "rm-recursive"),
+            ("sh -c 'rm -r src'", "rm-recursive"),
+            ("/bin/rm -rf src", "rm-recursive"),
+            ("\\rm -rf src", "rm-recursive"),
+            ("\"rm\" -rf src", "rm-recursive"),
+            ("bash -c 'sudo id'", "elevation"),
+            ("/usr/bin/sudo id", "elevation"),
+            ("C:\\Windows\\System32\\runas.exe /user:x cmd", "elevation"),
+            ("sh -c \"dd if=/dev/zero of=/dev/sda\"", "dd"),
+            ("/bin/dd if=/dev/zero of=/dev/sda", "dd"),
+            ("cmd /c \"format c:\"", "format"),
+        ] {
+            assert_eq!(hit(cmd).as_deref(), Some(id), "{cmd}");
+        }
+        for cmd in [
+            "cat docs/sudo.md",
+            "ls /etc/sudoers.d",
+            "cp docs/rm.md out -r",
+            "./scripts/rm-cache.sh -r",
+            "echo 'hello there'",
+        ] {
+            assert_eq!(hit(cmd), None, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn find_and_git_clean_deletes_are_caught() {
+        for cmd in [
+            "find . -delete",
+            "find . -name '*.log' -delete",
+            "find . -type f -exec rm {} +",
+            "find . -exec /bin/rm -f {} +",
+        ] {
+            assert_eq!(hit(cmd).as_deref(), Some("find-delete"), "{cmd}");
+        }
+        for cmd in ["git clean -fdx", "git clean -xdf", "git -C sub clean --force"] {
+            assert_eq!(hit(cmd).as_deref(), Some("git-clean"), "{cmd}");
+        }
+        for cmd in [
+            "find . -name delete",
+            "find . -name '*.rs' -exec wc -l {} +",
+            "git clean -n",
+            "git clean --dry-run",
+            "git log --grep clean --format=%h",
+        ] {
+            assert_eq!(hit(cmd), None, "{cmd}");
+        }
+    }
 }

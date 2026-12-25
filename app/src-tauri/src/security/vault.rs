@@ -336,4 +336,18 @@ mod tests {
         assert!(!format!("{:?} {:?}", used.mask(), v).contains("canary"));
         assert_eq!(used.mask().apply("x canary-value-123"), "x [vault:T]");
     }
+
+    #[test]
+    fn a_scope_the_user_typed_may_still_be_a_bare_program() {
+        let e = VaultEntry {
+            name: "T".into(),
+            scope: VaultScope {
+                commands: vec!["curl".into(), "python".into()],
+                hosts: vec![],
+            },
+            hint: String::new(),
+        };
+        assert!(e.allows_command("curl https://api.example"));
+        assert!(e.allows_command("python deploy.py"));
+    }
 }

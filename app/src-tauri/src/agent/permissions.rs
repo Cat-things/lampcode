@@ -924,4 +924,154 @@ mod tests {
         assert!(asks(&run(Mode::Ask, McpPolicy::Mode, false, &rule("delete"))));
         assert!(asks(&run(Mode::Ask, McpPolicy::Ask, false, &rule("search"))));
     }
+
+    /// Decide a command the way the agent loop does: through the shell tool itself.
+    fn shell(root: &std::path::Path, mode: Mode, command: &str, allow: &[AllowRule]) -> Decision {
+        use crate::tools::Tool;
+        let ctx = crate::tools::fs::tests::ctx(root);
+        let args = serde_json::json!({ "command": command });
+        let effect = crate::tools::shell::Shell.effect(&args, &ctx).unwrap();
+        let rules = Rules {
+            danger: DangerList::defaults(),
+            allow,
+        };
+        decide(mode, &effect, &rules)
+    }
+
+    /// The rule the card for `command` offers.
+    fn offered(root: &std::path::Path, command: &str) -> AllowRule {
+        match shell(root, Mode::Ask, command, &[]) {
+            Decision::Ask(req) => req.always.expect("offers always allow"),
+            d => panic!("{command} must ask: {d:?}"),
+        }
+    }
+
+    #[test]
+    fn always_allowing_one_harmless_command_never_covers_a_different_one() {
+        let dir = tempfile::tempdir().unwrap();
+        for (approved, later) in [
+            ("bash ./build.sh", "bash -c \"echo pwned\""),
+            ("bash ./build.sh", "bash ./other.sh"),
+            ("/bin/bash ./build.sh", "/bin/bash ./other.sh"),
+            ("bash build", "bash other"),
+            ("FOO=1 bash ./build.sh", "FOO=1 bash ./other.sh"),
+            ("python ./a.py", "python -c \"print(1)\""),
+            ("python3.12 ./a.py", "python3.12 ./b.py"),
+            ("node ./a.js", "node -e \"1\""),
+            ("powershell.exe ./a.ps1", "powershell.exe ./b.ps1"),
+            ("env FOO=1 make", "env bash ./x.sh"),
+            ("npx prettier", "npx something-else"),
+            ("npm exec prettier", "npm exec something-else"),
+            ("docker run alpine", "docker run evil"),
+            ("cat ./notes.txt", "cat /etc/passwd"),
+            ("cat ./notes.txt", "cat ./notes.txt /etc/passwd"),
+            ("find . -name x", "find . -name x -exec touch {} +"),
+            ("grep -r foo src", "grep -r foo /etc"),
+            ("curl https://a.example", "curl https://b.example"),
+            ("git -C sub status", "git push origin main"),
+            ("npm --prefix web test", "npm run deploy"),
+        ] {
+            let rule = [offered(dir.path(), approved)];
+            assert_eq!(
+                shell(dir.path(), Mode::Ask, approved, &rule),
+                Decision::Run,
+                "{approved} itself is remembered"
+            );
+            assert_ne!(
+                shell(dir.path(), Mode::Ask, later, &rule),
+                Decision::Run,
+                "allowing `{approved}` must not allow `{later}`"
+            );
+        }
+    }
+
+    #[test]
+    fn always_allow_still_covers_other_arguments_of_a_subcommand() {
+        let dir = tempfile::tempdir().unwrap();
+        for (approved, later) in [
+            ("cargo test --lib", "cargo test --all"),
+            ("git status", "git status --short"),
+            ("npm test", "npm test -- --watch=false"),
+            ("ls -la", "ls src"),
+        ] {
+            let rule = [offered(dir.path(), approved)];
+            assert_eq!(shell(dir.path(), Mode::Ask, later, &rule), Decision::Run, "{later}");
+        }
+    }
+
+    #[test]
+    fn a_bare_interpreter_rule_saved_by_an_older_version_is_not_trusted() {
+        let dir = tempfile::tempdir().unwrap();
+        for p in ["bash", "python", "cat", "git"] {
+            let rule = [AllowRule::Command { prefix: p.into() }];
+            let cmd = format!("{p} something");
+            assert_ne!(shell(dir.path(), Mode::Ask, &cmd, &rule), Decision::Run, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn commands_that_name_a_secret_file_ask_in_every_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".env"), "TOKEN=x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.path().join(".env"), dir.path().join("notes.txt")).unwrap();
+        let mut cmds = vec![
+            "cat .env",
+            "cat ./.env.local",
+            "cat \".env\"",
+            "cat .e\"\"nv",
+            "bash -c 'cat .env'",
+            "cat <.env",
+            "node --env-file=.env app.js",
+            "cat ~/.ssh/id_ed25519",
+            "cat $HOME/.aws/credentials",
+            "tar czf out.tgz src .env",
+            "cp \"$HOME/.config/google-chrome/Default/Cookies\" x",
+            "cp \"AppData/Local/Google/Chrome/User Data/Default/Cookies\" x",
+        ];
+        if cfg!(unix) {
+            cmds.push("cat notes.txt");
+        }
+        let allow = [
+            AllowRule::Command {
+                prefix: "cat .env".into(),
+            },
+            AllowRule::Command {
+                prefix: "tar czf".into(),
+            },
+        ];
+        for cmd in cmds {
+            for mode in [Mode::Ask, Mode::AcceptEdits, Mode::Auto, Mode::Yolo] {
+                let d = shell(dir.path(), mode, cmd, &allow);
+                let Decision::Ask(req) = d else {
+                    panic!("{mode:?} / {cmd} must ask, got {d:?}")
+                };
+                assert_eq!(req.always, None, "{cmd}: one at a time");
+                assert!(
+                    req.danger.as_deref().is_some_and(|w| w.contains("secrets")),
+                    "{cmd} says why"
+                );
+                assert!(
+                    matches!(req.kind, ApprovalKind::Command { ref command, .. } if command == cmd),
+                    "the card shows the real command"
+                );
+            }
+            assert_eq!(short(&shell(dir.path(), Mode::Plan, cmd, &allow)), D::Deny);
+        }
+    }
+
+    #[test]
+    fn ordinary_commands_are_not_mistaken_for_secret_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        for cmd in [
+            "cat .env.example",
+            "cargo test",
+            "ls -la",
+            "node -e \"console.log(process.env.HOME)\"",
+            "cat src/environment.ts",
+            "echo 'the key is here'",
+        ] {
+            assert_eq!(shell(dir.path(), Mode::Auto, cmd, &[]), Decision::Run, "{cmd}");
+        }
+    }
 }

@@ -682,4 +682,33 @@ mod tests {
         assert_eq!(path_key(root, &root.join("src").join("a.rs")), "src/a.rs");
         assert_eq!(key_path(root, "src/a.rs"), root.join("src/a.rs"));
     }
+
+    #[tokio::test]
+    async fn restore_reports_a_hand_edit_made_between_two_turns() {
+        let t = setup().await;
+        std::fs::write(t.p("a.txt"), "orig").unwrap();
+        std::fs::write(t.p("b.txt"), "orig").unwrap();
+        t.agent_writes("t1", "a.txt", Some("agent 1")).await;
+        t.agent_writes("t1", "b.txt", Some("agent 1")).await;
+        std::fs::write(t.p("a.txt"), "hand edit").unwrap();
+        t.agent_writes("t2", "a.txt", Some("agent 2")).await;
+        t.agent_writes("t2", "b.txt", Some("agent 2")).await;
+
+        let first = t.cps.list(&t.session).await.unwrap()[0].id.clone();
+        let r = t.cps.restore(&t.session, &first, t.root.path()).await.unwrap();
+        assert_eq!(t.read("a.txt").as_deref(), Some("orig"));
+        assert_eq!(r.changed_since, vec!["a.txt"], "only the hand-edited file, once");
+    }
+
+    #[tokio::test]
+    async fn undoing_only_the_last_turn_keeps_an_earlier_hand_edit_and_does_not_report_it() {
+        let t = setup().await;
+        std::fs::write(t.p("a.txt"), "orig").unwrap();
+        t.agent_writes("t1", "a.txt", Some("agent 1")).await;
+        std::fs::write(t.p("a.txt"), "hand edit").unwrap();
+        t.agent_writes("t2", "a.txt", Some("agent 2")).await;
+        let r = t.cps.undo_last_turn(&t.session, t.root.path()).await.unwrap();
+        assert_eq!(t.read("a.txt").as_deref(), Some("hand edit"));
+        assert!(r.changed_since.is_empty());
+    }
 }
