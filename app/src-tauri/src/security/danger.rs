@@ -22,11 +22,15 @@ pub struct DangerRule {
 /// command before it.
 const ARGS: &str = r"[^;&|\n]*";
 
+/// Where a program name can start: after a separator, inside quotes (`bash -c "rm ..."`), or at
+/// the end of a path (`/bin/rm`, `\rm`).
+const START: &str = r#"(^|[\s;&|(`"'/\\])"#;
+
 fn builtin() -> Vec<(&'static str, String, &'static str)> {
     vec![
         (
             "rm-recursive",
-            format!(r"(^|[\s;&|(`])rm\b{ARGS}(\s-[a-z]*r|\s--recursive)"),
+            format!(r#"{START}rm(\.exe)?["']?(\s{ARGS})?(\s-[a-z]*r|\s--recursive)"#),
             "Recursive delete",
         ),
         (
@@ -35,9 +39,14 @@ fn builtin() -> Vec<(&'static str, String, &'static str)> {
             "Recursive delete",
         ),
         ("del-s", format!(r"\b(del|erase|rd|rmdir)\b{ARGS}\s/s\b"), "Recursive delete"),
-        ("format", r"(^|[\s;&|(])format(\.com)?\s+[a-z]:|\bformat-volume\b".into(), "Formats a drive"),
+        (
+            "find-delete",
+            format!(r"\bfind\b{ARGS}\s-(delete\b|(exec|execdir|ok|okdir)\s+(\S*/)?rm\s)"),
+            "Deletes every file it finds",
+        ),
+        ("format", format!(r"{START}format(\.com)?\s+[a-z]:|\bformat-volume\b"), "Formats a drive"),
         ("mkfs", r"\bmkfs(\.[a-z0-9]+)?\b".into(), "Formats a drive"),
-        ("dd", format!(r"(^|[\s;&|(])dd\s{ARGS}\b(of|if)="), "Raw disk write"),
+        ("dd", format!(r"{START}dd\s{ARGS}\b(of|if)="), "Raw disk write"),
         (
             "git-push-force",
             format!(r"\bgit\b{ARGS}\bpush\b{ARGS}(\s--force(-with-lease)?\b|\s-[a-z]*f\b|\s\+\S)"),
@@ -47,6 +56,11 @@ fn builtin() -> Vec<(&'static str, String, &'static str)> {
             "git-reset-hard",
             format!(r"\bgit\b{ARGS}\breset\b{ARGS}\s--hard\b"),
             "Discards uncommitted work",
+        ),
+        (
+            "git-clean",
+            format!(r"\bgit\b{ARGS}\sclean\b{ARGS}(\s-[a-z]*f|\s--force\b)"),
+            "Deletes files git doesn't track",
         ),
         (
             "pipe-to-shell",
@@ -60,7 +74,9 @@ fn builtin() -> Vec<(&'static str, String, &'static str)> {
         ),
         (
             "elevation",
-            r"(^|[\s;&|(`])(sudo|doas|pkexec|runas)\b|\bstart-process\b[^\n]*-verb\s+runas\b|\bsu\s+-?\s*(root)?\s*-c\b".into(),
+            format!(
+                r#"{START}(sudo|doas|pkexec|runas)(\.exe)?($|[\s"'`;&|)])|\bstart-process\b[^\n]*-verb\s+runas\b|\bsu\s+-?\s*(root)?\s*-c\b"#
+            ),
             "Runs with administrator rights",
         ),
         (
@@ -218,5 +234,57 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn danger_is_caught_inside_quotes_and_behind_a_path() {
+        for (cmd, id) in [
+            ("bash -c \"rm -rf src\"", "rm-recursive"),
+            ("sh -c 'rm -r src'", "rm-recursive"),
+            ("/bin/rm -rf src", "rm-recursive"),
+            ("\\rm -rf src", "rm-recursive"),
+            ("\"rm\" -rf src", "rm-recursive"),
+            ("bash -c 'sudo id'", "elevation"),
+            ("/usr/bin/sudo id", "elevation"),
+            ("C:\\Windows\\System32\\runas.exe /user:x cmd", "elevation"),
+            ("sh -c \"dd if=/dev/zero of=/dev/sda\"", "dd"),
+            ("/bin/dd if=/dev/zero of=/dev/sda", "dd"),
+            ("cmd /c \"format c:\"", "format"),
+        ] {
+            assert_eq!(hit(cmd).as_deref(), Some(id), "{cmd}");
+        }
+        for cmd in [
+            "cat docs/sudo.md",
+            "ls /etc/sudoers.d",
+            "cp docs/rm.md out -r",
+            "./scripts/rm-cache.sh -r",
+            "echo 'hello there'",
+        ] {
+            assert_eq!(hit(cmd), None, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn find_and_git_clean_deletes_are_caught() {
+        for cmd in [
+            "find . -delete",
+            "find . -name '*.log' -delete",
+            "find . -type f -exec rm {} +",
+            "find . -exec /bin/rm -f {} +",
+        ] {
+            assert_eq!(hit(cmd).as_deref(), Some("find-delete"), "{cmd}");
+        }
+        for cmd in ["git clean -fdx", "git clean -xdf", "git -C sub clean --force"] {
+            assert_eq!(hit(cmd).as_deref(), Some("git-clean"), "{cmd}");
+        }
+        for cmd in [
+            "find . -name delete",
+            "find . -name '*.rs' -exec wc -l {} +",
+            "git clean -n",
+            "git clean --dry-run",
+            "git log --grep clean --format=%h",
+        ] {
+            assert_eq!(hit(cmd), None, "{cmd}");
+        }
     }
 }

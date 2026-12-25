@@ -1449,7 +1449,8 @@ export type RestoreReport = {
 	/**  Files written back or removed. */
 	restored: string[],
 	/**
-	 *  Files that had been changed since the agent last wrote them (by hand or by a command).
+	 *  Files that had been changed after the agent wrote them (by hand or by a command), since its
+	 *  last turn or between two of the turns being reverted.
 	 *  They were restored too; the list is there so the user knows what was overwritten.
 	 */
 	changedSince: string[],

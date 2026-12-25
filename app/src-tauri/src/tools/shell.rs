@@ -81,18 +81,30 @@ impl Tool for Shell {
             return Err("command is empty".into());
         }
         let cwd = ctx.check(a.cwd.as_deref().unwrap_or("."))?;
+        let secret = cwd
+            .secret
+            .clone()
+            .map(|p| (cwd.display.clone(), p))
+            .or_else(|| ctx.guard.secret_in_command(&a.command, &cwd.path))
+            .map(|(word, pattern)| {
+                format!(
+                    "Uses {word}, which looks like it contains secrets ({pattern}). The model gets what this prints"
+                )
+            });
         if !a.vault.is_empty() {
             return Ok(Effect::Vault(Box::new(VaultEffect {
                 entries: pick(&a.vault, ctx)?,
                 action: VaultUseKind::Command {
                     command: a.command,
                     cwd,
+                    secret,
                 },
             })));
         }
         Ok(Effect::Exec {
             command: a.command,
             cwd,
+            secret,
         })
     }
     async fn run(&self, args: Value, ctx: &ToolCtx) -> ToolOutput {

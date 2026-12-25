@@ -197,20 +197,77 @@ fn has_shell_syntax(s: &str) -> bool {
     s.contains(['\n', '\r', ';', '&', '|', '<', '>', '`']) || s.contains("$(") || s.contains("${")
 }
 
-pub fn command_allowed(cmd: &str, allow: &[AllowRule]) -> bool {
+/// Is `cmd` equal to `prefix`, or `prefix` followed by plain arguments?
+pub fn has_prefix(cmd: &str, prefix: &str) -> bool {
     let cmd = cmd.trim();
-    if has_shell_syntax(cmd) {
-        return allow
-            .iter()
-            .any(|r| matches!(r, AllowRule::Command { prefix } if prefix == cmd));
+    cmd == prefix || (!has_shell_syntax(cmd) && cmd.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(' ')))
+}
+
+/// Programs whose arguments decide everything: they run other programs or code, or touch any file
+/// or address they are given. "Always allow" covers only the exact command.
+#[rustfmt::skip]
+const BROAD: &[&str] = &[
+    // Shells and programs that start other programs.
+    "bash", "sh", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh", "iex", "invoke-expression",
+    "start-process", "env", "xargs", "exec", "eval", "command", "nohup", "nice", "time", "timeout", "watch",
+    "npx", "pnpx", "bunx", "uvx", "pipx", "source", ".", "&",
+    // Interpreters.
+    "python", "py", "pypy", "node", "deno", "bun", "tsx", "ts-node", "perl", "ruby", "php", "lua", "osascript",
+    // Files.
+    "cat", "bat", "less", "more", "head", "tail", "type", "gc", "get-content", "grep", "egrep", "fgrep", "rg", "ag",
+    "find", "fd", "sed", "awk", "gawk", "tee", "cp", "mv", "rm", "ln", "del", "copy", "move", "copy-item",
+    "move-item", "remove-item", "set-content", "chmod", "chown", "tar", "zip", "unzip",
+    // The network.
+    "curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod", "ssh", "scp", "sftp", "rsync", "nc",
+];
+
+/// Programs that do unrelated things per subcommand, so the bare name says nothing.
+#[rustfmt::skip]
+const SUBCOMMANDS: &[&str] = &[
+    "git", "gh", "npm", "pnpm", "yarn", "cargo", "go", "uv", "pip", "poetry", "dotnet", "docker", "podman",
+    "docker-compose", "kubectl", "helm", "terraform", "aws", "gcloud", "az", "systemctl", "make", "just",
+];
+
+/// Subcommands that run whatever comes next.
+#[rustfmt::skip]
+const RUNNERS: &[(&str, &[&str])] = &[
+    ("npm", &["exec", "x"]), ("pnpm", &["exec", "dlx"]), ("yarn", &["exec", "dlx"]), ("uv", &["run", "tool"]),
+    ("poetry", &["run"]), ("docker", &["run", "exec"]), ("podman", &["run", "exec"]), ("kubectl", &["run", "exec"]),
+    ("go", &["run"]),
+];
+
+/// A program's plain name: `"/bin/Bash"`, `python3.12` and `node.exe` are `bash`, `python` and `node`.
+fn program_name(word: &str) -> String {
+    let word = word.trim_matches(['"', '\'']).to_lowercase();
+    let name = word.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    match name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.') {
+        "" => name.to_string(),
+        base => base.to_string(),
     }
-    allow.iter().any(|r| match r {
-        AllowRule::Command { prefix } => {
-            cmd == prefix
-                || cmd
-                    .strip_prefix(prefix.as_str())
-                    .is_some_and(|rest| rest.starts_with(' '))
+}
+
+/// Would remembering `prefix` with any arguments allow far more than the user saw on the card?
+fn too_broad(prefix: &str) -> bool {
+    let mut words = prefix.split_whitespace();
+    let first = words.next().unwrap_or_default();
+    // `FOO=1 bash x`: the program comes later, and a variable can change what it does.
+    if first.contains('=') {
+        return true;
+    }
+    let program = program_name(first);
+    BROAD.contains(&program.as_str())
+        || match words.next() {
+            None => SUBCOMMANDS.contains(&program.as_str()),
+            Some(sub) => RUNNERS.iter().any(|(p, subs)| *p == program && subs.contains(&sub)),
         }
+}
+
+pub fn command_allowed(cmd: &str, allow: &[AllowRule]) -> bool {
+    allow.iter().any(|r| match r {
+        // Checked here too, not only when a rule is made: chats keep rules from older versions.
+        AllowRule::Command { prefix } if too_broad(prefix) => cmd.trim() == prefix,
+        AllowRule::Command { prefix } => has_prefix(cmd, prefix),
         _ => false,
     })
 }
@@ -222,7 +279,8 @@ fn file_allowed(path: &PathCheck, allow: &[AllowRule]) -> bool {
 }
 
 /// The prefix "Always allow" offers for a command: the program and its subcommand (`cargo test`,
-/// `git status`, `ls`), or the exact command when it uses shell syntax.
+/// `git status`, `ls`), or the exact command when it uses shell syntax or the prefix would cover
+/// too much.
 pub fn suggest_prefix(cmd: &str) -> String {
     let cmd = cmd.trim();
     if has_shell_syntax(cmd) {
@@ -238,7 +296,7 @@ pub fn suggest_prefix(cmd: &str) -> String {
         out.push(' ');
         out.push_str(w);
     }
-    out
+    if too_broad(&out) { cmd.to_string() } else { out }
 }
 
 fn ask(kind: ApprovalKind, danger: Option<String>, always: Option<AllowRule>) -> Decision {
@@ -416,14 +474,13 @@ listed in full. Only the user can change this, on the Vault page.",
         ))
     };
     match &v.action {
-        VaultUseKind::Command { command, cwd } => {
+        VaultUseKind::Command { command, cwd, secret } => {
             if let Some(e) = v.entries.iter().find(|e| !e.allows_command(command)) {
                 return refused(e, "command", &e.scope.commands);
             }
-            let danger = rules
-                .danger
-                .matches(command)
-                .map(|r| r.reason)
+            let danger = secret
+                .clone()
+                .or_else(|| rules.danger.matches(command).map(|r| r.reason))
                 .or_else(|| (!cwd.inside).then(|| "Runs outside the project folder".to_string()));
             let entries = v.names();
             let remembered = rules.allow.iter().any(|r| match r {
@@ -577,17 +634,17 @@ pub fn decide(mode: Mode, effect: &Effect, rules: &Rules) -> Decision {
                 _ => Decision::Run,
             }
         }
-        Effect::Exec { command, cwd } => {
+        Effect::Exec { command, cwd, secret } => {
             if mode == Mode::Plan {
                 return Decision::Deny(PLAN_DENIED.into());
             }
-            if mode == Mode::Yolo {
+            // Secret files ask in Yolo too, whichever tool reads them.
+            if mode == Mode::Yolo && secret.is_none() {
                 return Decision::Run;
             }
-            let danger = rules
-                .danger
-                .matches(command)
-                .map(|r| r.reason)
+            let danger = secret
+                .clone()
+                .or_else(|| rules.danger.matches(command).map(|r| r.reason))
                 .or_else(|| (!cwd.inside).then(|| "Runs outside the project folder".to_string()));
             let kind = ApprovalKind::Command {
                 command: command.clone(),
@@ -656,6 +713,7 @@ mod tests {
                 Effect::Exec {
                     command: "cargo test".into(),
                     cwd: here.clone(),
+                    secret: None,
                 },
             ),
             (
@@ -663,6 +721,7 @@ mod tests {
                 Effect::Exec {
                     command: "rm -rf build".into(),
                     cwd: here.clone(),
+                    secret: None,
                 },
             ),
             ("secret read", Effect::Read(vec![path(".env", true, true)])),
@@ -722,6 +781,7 @@ mod tests {
                 &Effect::Exec {
                     command: c.into(),
                     cwd: here.clone(),
+                    secret: None,
                 },
                 &rules,
             ))
@@ -736,7 +796,7 @@ mod tests {
         assert_eq!(suggest_prefix("git status"), "git status");
         assert_eq!(suggest_prefix("ls -la"), "ls");
         assert_eq!(suggest_prefix("pnpm run build:web"), "pnpm run");
-        assert_eq!(suggest_prefix("cat ./x.txt"), "cat");
+        assert_eq!(suggest_prefix("cat ./x.txt"), "cat ./x.txt");
         assert_eq!(suggest_prefix("make && ./run"), "make && ./run");
     }
 
@@ -755,6 +815,7 @@ mod tests {
             &Effect::Exec {
                 command: "sudo ls".into(),
                 cwd: here,
+                secret: None,
             },
             &rules,
         ) else {
@@ -772,6 +833,7 @@ mod tests {
             &Effect::Exec {
                 command: "ls".into(),
                 cwd: outside_cwd,
+                secret: None,
             },
             &rules,
         );
@@ -923,5 +985,155 @@ mod tests {
         assert_eq!(run(Mode::Ask, McpPolicy::Mode, false, &rule("search")), Decision::Run);
         assert!(asks(&run(Mode::Ask, McpPolicy::Mode, false, &rule("delete"))));
         assert!(asks(&run(Mode::Ask, McpPolicy::Ask, false, &rule("search"))));
+    }
+
+    /// Decide a command the way the agent loop does: through the shell tool itself.
+    fn shell(root: &std::path::Path, mode: Mode, command: &str, allow: &[AllowRule]) -> Decision {
+        use crate::tools::Tool;
+        let ctx = crate::tools::fs::tests::ctx(root);
+        let args = serde_json::json!({ "command": command });
+        let effect = crate::tools::shell::Shell.effect(&args, &ctx).unwrap();
+        let rules = Rules {
+            danger: DangerList::defaults(),
+            allow,
+        };
+        decide(mode, &effect, &rules)
+    }
+
+    /// The rule the card for `command` offers.
+    fn offered(root: &std::path::Path, command: &str) -> AllowRule {
+        match shell(root, Mode::Ask, command, &[]) {
+            Decision::Ask(req) => req.always.expect("offers always allow"),
+            d => panic!("{command} must ask: {d:?}"),
+        }
+    }
+
+    #[test]
+    fn always_allowing_one_harmless_command_never_covers_a_different_one() {
+        let dir = tempfile::tempdir().unwrap();
+        for (approved, later) in [
+            ("bash ./build.sh", "bash -c \"echo pwned\""),
+            ("bash ./build.sh", "bash ./other.sh"),
+            ("/bin/bash ./build.sh", "/bin/bash ./other.sh"),
+            ("bash build", "bash other"),
+            ("FOO=1 bash ./build.sh", "FOO=1 bash ./other.sh"),
+            ("python ./a.py", "python -c \"print(1)\""),
+            ("python3.12 ./a.py", "python3.12 ./b.py"),
+            ("node ./a.js", "node -e \"1\""),
+            ("powershell.exe ./a.ps1", "powershell.exe ./b.ps1"),
+            ("env FOO=1 make", "env bash ./x.sh"),
+            ("npx prettier", "npx something-else"),
+            ("npm exec prettier", "npm exec something-else"),
+            ("docker run alpine", "docker run evil"),
+            ("cat ./notes.txt", "cat /etc/passwd"),
+            ("cat ./notes.txt", "cat ./notes.txt /etc/passwd"),
+            ("find . -name x", "find . -name x -exec touch {} +"),
+            ("grep -r foo src", "grep -r foo /etc"),
+            ("curl https://a.example", "curl https://b.example"),
+            ("git -C sub status", "git push origin main"),
+            ("npm --prefix web test", "npm run deploy"),
+        ] {
+            let rule = [offered(dir.path(), approved)];
+            assert_eq!(
+                shell(dir.path(), Mode::Ask, approved, &rule),
+                Decision::Run,
+                "{approved} itself is remembered"
+            );
+            assert_ne!(
+                shell(dir.path(), Mode::Ask, later, &rule),
+                Decision::Run,
+                "allowing `{approved}` must not allow `{later}`"
+            );
+        }
+    }
+
+    #[test]
+    fn always_allow_still_covers_other_arguments_of_a_subcommand() {
+        let dir = tempfile::tempdir().unwrap();
+        for (approved, later) in [
+            ("cargo test --lib", "cargo test --all"),
+            ("git status", "git status --short"),
+            ("npm test", "npm test -- --watch=false"),
+            ("ls -la", "ls src"),
+        ] {
+            let rule = [offered(dir.path(), approved)];
+            assert_eq!(shell(dir.path(), Mode::Ask, later, &rule), Decision::Run, "{later}");
+        }
+    }
+
+    #[test]
+    fn a_bare_interpreter_rule_saved_by_an_older_version_is_not_trusted() {
+        let dir = tempfile::tempdir().unwrap();
+        for p in ["bash", "python", "cat", "git"] {
+            let rule = [AllowRule::Command { prefix: p.into() }];
+            let cmd = format!("{p} something");
+            assert_ne!(shell(dir.path(), Mode::Ask, &cmd, &rule), Decision::Run, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn commands_that_name_a_secret_file_ask_in_every_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".env"), "TOKEN=x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.path().join(".env"), dir.path().join("notes.txt")).unwrap();
+        let mut cmds = vec![
+            "cat .env",
+            "cat ./.env.local",
+            "cat \".env\"",
+            "cat .e\"\"nv",
+            "bash -c 'cat .env'",
+            "cat <.env",
+            "node --env-file=.env app.js",
+            "cat ~/.ssh/id_ed25519",
+            "cat $HOME/.aws/credentials",
+            "tar czf out.tgz src .env",
+            "cp \"$HOME/.config/google-chrome/Default/Cookies\" x",
+            "cp \"AppData/Local/Google/Chrome/User Data/Default/Cookies\" x",
+        ];
+        if cfg!(unix) {
+            cmds.push("cat notes.txt");
+        }
+        let allow = [
+            AllowRule::Command {
+                prefix: "cat .env".into(),
+            },
+            AllowRule::Command {
+                prefix: "tar czf".into(),
+            },
+        ];
+        for cmd in cmds {
+            for mode in [Mode::Ask, Mode::AcceptEdits, Mode::Auto, Mode::Yolo] {
+                let d = shell(dir.path(), mode, cmd, &allow);
+                let Decision::Ask(req) = d else {
+                    panic!("{mode:?} / {cmd} must ask, got {d:?}")
+                };
+                assert_eq!(req.always, None, "{cmd}: one at a time");
+                assert!(
+                    req.danger.as_deref().is_some_and(|w| w.contains("secrets")),
+                    "{cmd} says why"
+                );
+                assert!(
+                    matches!(req.kind, ApprovalKind::Command { ref command, .. } if command == cmd),
+                    "the card shows the real command"
+                );
+            }
+            assert_eq!(short(&shell(dir.path(), Mode::Plan, cmd, &allow)), D::Deny);
+        }
+    }
+
+    #[test]
+    fn ordinary_commands_are_not_mistaken_for_secret_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        for cmd in [
+            "cat .env.example",
+            "cargo test",
+            "ls -la",
+            "node -e \"console.log(process.env.HOME)\"",
+            "cat src/environment.ts",
+            "echo 'the key is here'",
+        ] {
+            assert_eq!(shell(dir.path(), Mode::Auto, cmd, &[]), Decision::Run, "{cmd}");
+        }
     }
 }

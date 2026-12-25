@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use specta::Type;
 use sqlx::Row;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// One checkpoint, for the timeline.
@@ -39,7 +39,8 @@ pub struct CheckpointInfo {
 pub struct RestoreReport {
     /// Files written back or removed.
     pub restored: Vec<String>,
-    /// Files that had been changed since the agent last wrote them (by hand or by a command).
+    /// Files that had been changed after the agent wrote them (by hand or by a command), since its
+    /// last turn or between two of the turns being reverted.
     /// They were restored too; the list is there so the user knows what was overwritten.
     pub changed_since: Vec<String>,
     /// Checkpoints that are now undone.
@@ -354,27 +355,32 @@ impl Checkpoints {
             .expect("checked by the caller");
         let targets: Vec<&CpRow> = rows[start..].iter().filter(|r| !r.undone).collect();
         let mut report = RestoreReport::default();
-        let mut seen = HashSet::new();
-        // Newest first: the first time a path comes up, compare with what the agent left there;
-        // the oldest checkpoint is applied last, so its "before" is what ends up on disk.
+        // What each file held right after the checkpoint being looked at: what the next later
+        // checkpoint found there or, for the newest one, what is on disk now.
+        let mut next: HashMap<&str, Option<String>> = HashMap::new();
+        let mut changed = BTreeSet::new();
+        // Newest first: the oldest checkpoint is applied last, so its "before" is what ends up on
+        // disk.
         for cp in targets.iter().rev() {
             for f in &cp.files {
                 let path = key_path(root, &f.path);
-                if seen.insert(f.path.clone()) {
-                    let now = read_opt(&path)?.map(|b| hash(&b));
-                    if now != f.after {
-                        report.changed_since.push(f.path.clone());
-                    }
+                let found = match next.remove(f.path.as_str()) {
+                    Some(id) => id,
+                    None => read_opt(&path)?.map(|b| hash(&b)),
+                };
+                if found != f.after {
+                    changed.insert(f.path.clone());
                 }
+                next.insert(&f.path, f.before.clone());
                 self.write_back(&path, f.before.as_deref())?;
             }
         }
         report.restored = {
-            let mut v: Vec<String> = seen.into_iter().collect();
+            let mut v: Vec<String> = next.into_keys().map(String::from).collect();
             v.sort();
             v
         };
-        report.changed_since.sort();
+        report.changed_since = changed.into_iter().collect();
         for cp in &targets {
             sqlx::query("UPDATE checkpoints SET undone = 1 WHERE id = ?")
                 .bind(&cp.id)
@@ -681,5 +687,34 @@ mod tests {
         let root = Path::new(if cfg!(windows) { r"C:\p" } else { "/p" });
         assert_eq!(path_key(root, &root.join("src").join("a.rs")), "src/a.rs");
         assert_eq!(key_path(root, "src/a.rs"), root.join("src/a.rs"));
+    }
+
+    #[tokio::test]
+    async fn restore_reports_a_hand_edit_made_between_two_turns() {
+        let t = setup().await;
+        std::fs::write(t.p("a.txt"), "orig").unwrap();
+        std::fs::write(t.p("b.txt"), "orig").unwrap();
+        t.agent_writes("t1", "a.txt", Some("agent 1")).await;
+        t.agent_writes("t1", "b.txt", Some("agent 1")).await;
+        std::fs::write(t.p("a.txt"), "hand edit").unwrap();
+        t.agent_writes("t2", "a.txt", Some("agent 2")).await;
+        t.agent_writes("t2", "b.txt", Some("agent 2")).await;
+
+        let first = t.cps.list(&t.session).await.unwrap()[0].id.clone();
+        let r = t.cps.restore(&t.session, &first, t.root.path()).await.unwrap();
+        assert_eq!(t.read("a.txt").as_deref(), Some("orig"));
+        assert_eq!(r.changed_since, vec!["a.txt"], "only the hand-edited file, once");
+    }
+
+    #[tokio::test]
+    async fn undoing_only_the_last_turn_keeps_an_earlier_hand_edit_and_does_not_report_it() {
+        let t = setup().await;
+        std::fs::write(t.p("a.txt"), "orig").unwrap();
+        t.agent_writes("t1", "a.txt", Some("agent 1")).await;
+        std::fs::write(t.p("a.txt"), "hand edit").unwrap();
+        t.agent_writes("t2", "a.txt", Some("agent 2")).await;
+        let r = t.cps.undo_last_turn(&t.session, t.root.path()).await.unwrap();
+        assert_eq!(t.read("a.txt").as_deref(), Some("hand edit"));
+        assert!(r.changed_since.is_empty());
     }
 }

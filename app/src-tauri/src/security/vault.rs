@@ -159,11 +159,9 @@ impl VaultScope {
 
 impl VaultEntry {
     pub fn allows_command(&self, command: &str) -> bool {
-        use crate::agent::permissions::{AllowRule, command_allowed};
-        self.scope
-            .commands
-            .iter()
-            .any(|p| p == "*" || command_allowed(command, &[AllowRule::Command { prefix: p.clone() }]))
+        // The user typed the scope, so a bare `curl` or `*` means what it says.
+        use crate::agent::permissions::has_prefix;
+        self.scope.commands.iter().any(|p| p == "*" || has_prefix(command, p))
     }
     pub fn allows_host(&self, host: &str) -> bool {
         self.scope.hosts.contains(&normalize_host(host))
@@ -335,5 +333,19 @@ mod tests {
         used.add(&[("T".into(), v.clone())]);
         assert!(!format!("{:?} {:?}", used.mask(), v).contains("canary"));
         assert_eq!(used.mask().apply("x canary-value-123"), "x [vault:T]");
+    }
+
+    #[test]
+    fn a_scope_the_user_typed_may_still_be_a_bare_program() {
+        let e = VaultEntry {
+            name: "T".into(),
+            scope: VaultScope {
+                commands: vec!["curl".into(), "python".into()],
+                hosts: vec![],
+            },
+            hint: String::new(),
+        };
+        assert!(e.allows_command("curl https://api.example"));
+        assert!(e.allows_command("python deploy.py"));
     }
 }

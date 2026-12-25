@@ -161,6 +161,33 @@ impl Guard {
         self.set.matches(s).first().map(|&i| self.patterns[i].clone())
     }
 
+    /// The first word of a shell command that names a secret file, with the pattern it matches.
+    ///
+    /// Words are read a few ways (quotes as separators, quotes and escapes removed, quoted parts
+    /// whole) and looked up from `cwd`, so links to secrets count too. A command can still reach a
+    /// secret without naming it (`cat *`, a script): this is a check on the text, not a sandbox.
+    pub fn secret_in_command(&self, command: &str, cwd: &Path) -> Option<(String, String)> {
+        const ESCAPED_SPACE: char = '\0';
+        let quote = |c: char| matches!(c, '"' | '\'' | '`');
+        let separator = |c: char| c.is_whitespace() || ";|&<>(){}=,:$@".contains(c);
+        let marked = command.replace("\\ ", "\0");
+        let bare: String = marked.chars().filter(|&c| !quote(c) && c != '\\').collect();
+        marked
+            .split(|c| separator(c) || quote(c))
+            .chain(bare.split(separator))
+            .chain(marked.split(quote))
+            .map(|w| w.trim().replace(ESCAPED_SPACE, " "))
+            .filter(|w| !w.is_empty())
+            .find_map(|w| {
+                let linked = || {
+                    let path = cwd.join(&w);
+                    path.exists().then(|| self.check_path(&path).ok()?.secret).flatten()
+                };
+                let pattern = self.secret_pattern(Path::new(&w)).or_else(linked)?;
+                Some((w, pattern))
+            })
+    }
+
     /// Resolve `raw` (absolute, or relative to the project) and classify it.
     pub fn check_path(&self, raw: &Path) -> Result<PathCheck, String> {
         let joined = if raw.is_absolute() {
